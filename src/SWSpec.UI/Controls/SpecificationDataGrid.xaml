@@ -21,29 +21,48 @@
                         <Path Data="{StaticResource Icon.AddRow}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="Добавить заголовок раздела" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <MenuItem Header="Дублировать строку (Ctrl+D)" Command="{Binding DataContext.DuplicateRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <MenuItem Header="Добавить раздел ЕСКД">
+                    <MenuItem Header="Документация" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Documentation" />
+                    <MenuItem Header="Комплексы" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Complexes" />
+                    <MenuItem Header="Сборочные единицы" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="AssemblyUnits" />
+                    <MenuItem Header="Детали" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Parts" />
+                    <MenuItem Header="Стандартные изделия" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="StandardProducts" />
+                    <MenuItem Header="Прочие изделия" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="OtherProducts" />
+                    <MenuItem Header="Материалы" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Materials" />
+                    <MenuItem Header="Комплекты" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Kits" />
+                </MenuItem>
                 <MenuItem Header="Вставить пустую строку" Command="{Binding DataContext.AddBlankRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <MenuItem Header="Вставить резервную строку" Command="{Binding DataContext.AddReserveRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                 <Separator />
-                <MenuItem Header="Переместить вверх" Command="{Binding DataContext.MoveRowUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                <MenuItem Header="Переключить формат БЧ" Command="{Binding DataContext.ToggleBchCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <MenuItem Header="Фиксировать / разблокировать позицию" Command="{Binding DataContext.TogglePositionLockCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <Separator />
+                <MenuItem Header="Переместить вверх (Alt+↑)" Command="{Binding DataContext.MoveRowUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
                     <MenuItem.Icon>
                         <Path Data="{StaticResource Icon.ArrowUp}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="Переместить вниз" Command="{Binding DataContext.MoveRowDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                <MenuItem Header="Переместить вниз (Alt+↓)" Command="{Binding DataContext.MoveRowDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
                     <MenuItem.Icon>
                         <Path Data="{StaticResource Icon.ArrowDown}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
                 </MenuItem>
                 <Separator />
-                <MenuItem Header="Удалить строку" Command="{Binding DataContext.DeleteRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
-                    <MenuItem.Icon>
-                        <Path Data="{StaticResource Icon.Trash}" Fill="{DynamicResource Brush.Danger}" Width="14" Height="14" Stretch="Uniform" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <Separator />
+                <MenuItem Header="Сортировать по ГОСТ 2.106" Command="{Binding DataContext.SortAllSectionsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <MenuItem Header="Автоперенос длинных строк" Command="{Binding DataContext.WrapLongLinesCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                 <MenuItem Header="Перенумеровать позиции" Command="{Binding DataContext.RenumberCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
                     <MenuItem.Icon>
                         <Path Data="{StaticResource Icon.NumberedList}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="Отменить (Ctrl+Z)" Command="{Binding DataContext.UndoCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <MenuItem Header="Повторить (Ctrl+Y)" Command="{Binding DataContext.RedoCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <Separator />
+                <MenuItem Header="Удалить строку" Command="{Binding DataContext.DeleteRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                    <MenuItem.Icon>
+                        <Path Data="{StaticResource Icon.Trash}" Fill="{DynamicResource Brush.Danger}" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
                 </MenuItem>
             </ContextMenu>
@@ -87,6 +106,52 @@
                             Command="{Binding AddBlankRowCommand}"
                             ToolTip="Вставить пустую строку">
                         <TextBlock Text="+ Пропуск" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.ToolbarButton}"
+                            Command="{Binding AddReserveRowCommand}"
+                            ToolTip="Вставить резервную строку">
+                        <TextBlock Text="+ Резерв" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.ToolbarButton}"
+                            Command="{Binding DuplicateRowCommand}"
+                            ToolTip="Дублировать выбранную строку (Ctrl+D)">
+                        <TextBlock Text="Дубль" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Primary}" />
+                    </Button>
+
+                    <Rectangle Width="1" Height="18" Fill="{DynamicResource Brush.Surface.Border}" Margin="6,0" />
+
+                    <Button Style="{StaticResource Style.ToolbarButton}"
+                            Command="{Binding ToggleBchCommand}"
+                            ToolTip="Переключить формат БЧ">
+                        <TextBlock Text="БЧ" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Primary}" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.ToolbarButton}"
+                            Command="{Binding SortAllSectionsCommand}"
+                            ToolTip="Сортировать строки внутри разделов">
+                        <TextBlock Text="Сорт." VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Primary}" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.ToolbarButton}"
+                            Command="{Binding WrapLongLinesCommand}"
+                            ToolTip="Автоперенос длинных строк">
+                        <TextBlock Text="Перенос" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Primary}" />
+                    </Button>
+
+                    <Rectangle Width="1" Height="18" Fill="{DynamicResource Brush.Surface.Border}" Margin="6,0" />
+
+                    <Button Style="{StaticResource Style.ToolbarButton}"
+                            Command="{Binding UndoCommand}"
+                            ToolTip="Отменить (Ctrl+Z)">
+                        <TextBlock Text="↶" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Primary}" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.ToolbarButton}"
+                            Command="{Binding RedoCommand}"
+                            ToolTip="Повторить (Ctrl+Y)">
+                        <TextBlock Text="↷" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Primary}" />
                     </Button>
 
                     <Rectangle Width="1" Height="18" Fill="{DynamicResource Brush.Surface.Border}" Margin="6,0" />
@@ -136,7 +201,8 @@
 
         <!-- Locked 1:1 Fixed-Width Specification DataGrid (Width=775, left-aligned on empty canvas) -->
         <Grid Grid.Row="1" Background="{DynamicResource Brush.Window.Background}">
-            <DataGrid ItemsSource="{Binding Rows}"
+            <DataGrid x:Name="SpecGrid"
+                      ItemsSource="{Binding Rows}"
                       SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
                       SelectedIndex="{Binding SelectedIndex, Mode=TwoWay}"
                       Style="{StaticResource Style.SpecificationDataGrid}"

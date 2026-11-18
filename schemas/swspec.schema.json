@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/DJEscHGL/sw-spec/schemas/swspec.schema.json",
+  "title": "SW-Specification Document (.swspec)",
+  "description": "Открытый формат файла спецификации ЕСКД по ГОСТ 2.106-96 / ГОСТ 2.104-2006 для SW-Specification (версия схемы 2.0).",
+  "type": "object",
+  "required": ["format", "schema_version", "document", "rows"],
+  "properties": {
+    "format": {
+      "type": "string",
+      "const": "swspec",
+      "description": "Сигнатура формата файла SW-Specification."
+    },
+    "schema_version": {
+      "type": "string",
+      "enum": ["1.0", "2.0"],
+      "description": "Версия схемы данных."
+    },
+    "app_version": {
+      "type": "string",
+      "description": "Версия приложения, сохранившего файл."
+    },
+    "created_at": {
+      "type": "string",
+      "description": "Дата и время первичного создания файла (ISO 8601)."
+    },
+    "saved_at": {
+      "type": "string",
+      "description": "Дата и время последнего сохранения файла (ISO 8601)."
+    },
+    "language": {
+      "type": "string",
+      "default": "ru-RU",
+      "description": "Код языка документа (ru-RU / en-US)."
+    },
+    "form_type": {
+      "type": "string",
+      "enum": ["Single", "GroupVariantA", "GroupVariantB", "GroupVariantV", "GroupVariantG"],
+      "default": "Single",
+      "description": "Тип бланка спецификации по ГОСТ 2.106-96."
+    },
+    "min_pages": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1
+    },
+    "source_assembly": {
+      "type": ["string", "null"],
+      "description": "Устаревшее поле v1.0 (дублируется в cad_source.assembly_path)."
+    },
+    "active_configuration": {
+      "type": ["string", "null"],
+      "description": "Устаревшее поле v1.0 (дублируется в cad_source.active_configuration)."
+    },
+    "cad_source": {
+      "type": "object",
+      "description": "Сведения о связанной сборке SolidWorks.",
+      "properties": {
+        "assembly_path": { "type": "string" },
+        "active_configuration": { "type": "string" },
+        "solidworks_version": { "type": "string" },
+        "last_synced_at": { "type": ["string", "null"] }
+      }
+    },
+    "layout": {
+      "type": "object",
+      "description": "Настройки пагинации, автопереноса и резервных позиций данного документа.",
+      "properties": {
+        "max_lines_first_page": { "type": "integer", "minimum": 10, "maximum": 40, "default": 26 },
+        "max_lines_subsequent_pages": { "type": "integer", "minimum": 10, "maximum": 45, "default": 30 },
+        "empty_lines_after_header": { "type": "integer", "minimum": 0, "maximum": 5, "default": 1 },
+        "empty_lines_between_sections": { "type": "integer", "minimum": 0, "maximum": 5, "default": 1 },
+        "auto_wrap": { "type": "boolean", "default": true },
+        "profile_name": { "type": "string", "default": "default" },
+        "reserves_by_section": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 50 }
+        }
+      }
+    },
+    "document": {
+      "type": "object",
+      "description": "Данные основной и дополнительной надписи (штамп ГОСТ 2.104-2006).",
+      "properties": {
+        "designation": { "type": "string" },
+        "name": { "type": "string" },
+        "company": { "type": "string" },
+        "department": { "type": ["string", "null"] },
+        "developer": { "type": "string" },
+        "developed_date": { "type": ["string", "null"] },
+        "checker": { "type": "string" },
+        "checked_date": { "type": ["string", "null"] },
+        "tech_checker": { "type": ["string", "null"] },
+        "tech_checked_date": { "type": ["string", "null"] },
+        "norm_checker": { "type": "string" },
+        "norm_checked_date": { "type": ["string", "null"] },
+        "approver": { "type": "string" },
+        "approved_date": { "type": ["string", "null"] },
+        "letter1": { "type": ["string", "null"] },
+        "letter2": { "type": ["string", "null"] },
+        "letter3": { "type": ["string", "null"] },
+        "primary_application": { "type": ["string", "null"] },
+        "reference_number": { "type": ["string", "null"] },
+        "inv_num_orig": { "type": ["string", "null"] },
+        "inv_num_repl": { "type": ["string", "null"] },
+        "inv_num_dup": { "type": ["string", "null"] },
+        "sheet_format": { "type": ["string", "null"], "default": "А4" }
+      }
+    },
+    "configurations": {
+      "type": ["array", "null"],
+      "description": "Список исполнений для групповых спецификаций.",
+      "items": {
+        "type": "object",
+        "required": ["name", "suffix"],
+        "properties": {
+          "name": { "type": "string" },
+          "suffix": { "type": "string" },
+          "designation": { "type": "string" },
+          "is_base": { "type": "boolean" },
+          "include": { "type": "boolean", "default": true }
+        }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "description": "Упорядоченный список всех строк таблицы спецификации.",
+      "items": {
+        "type": "object",
+        "required": ["type"],
+        "properties": {
+          "id": { "type": ["string", "null"] },
+          "type": {
+            "type": "string",
+            "enum": ["section", "empty", "row"]
+          },
+          "kind": {
+            "type": ["string", "null"],
+            "enum": [
+              "Component",
+              "SectionHeader",
+              "Blank",
+              "Reserve",
+              "WrappedContinuation",
+              "VariableDataHeader",
+              "ConfigurationHeader",
+              null
+            ]
+          },
+          "section": { "type": ["string", "null"] },
+          "format": { "type": ["string", "null"] },
+          "zone": { "type": ["string", "null"] },
+          "pos": { "type": ["string", "null"] },
+          "position_directive": { "type": ["string", "null"] },
+          "is_position_locked": { "type": ["boolean", "null"] },
+          "designation": { "type": ["string", "null"] },
+          "name": { "type": ["string", "null"] },
+          "qty": { "type": ["string", "null"] },
+          "numeric_qty": { "type": ["number", "null"] },
+          "unit": { "type": ["string", "null"] },
+          "note": { "type": ["string", "null"] },
+          "group_key": { "type": ["string", "null"] },
+          "execution_suffix": { "type": ["string", "null"] },
+          "is_modified": { "type": ["boolean", "null"] },
+          "config_quantities": {
+            "type": ["object", "null"],
+            "additionalProperties": { "type": "string" }
+          },
+          "cad_link": {
+            "type": ["object", "null"],
+            "properties": {
+              "component_id": { "type": ["string", "null"] },
+              "file_path": { "type": ["string", "null"] },
+              "configuration": { "type": ["string", "null"] },
+              "is_linked": { "type": "boolean" },
+              "wrap_breaks_raw": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    }
+  }
+}

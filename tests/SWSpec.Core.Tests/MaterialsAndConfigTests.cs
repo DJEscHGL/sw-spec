@@ -135,7 +135,7 @@ public sealed class MaterialsAndConfigTests
         var json = serializer.Serialize(doc);
 
         json.Should().Contain("\"format\": \"swspec\"");
-        json.Should().Contain("\"schema_version\": \"1.0\"");
+        json.Should().Contain("\"schema_version\": \"2.0\"");
         json.Should().Contain("\"designation\": \"АБВГ.301182.001\"");
         json.Should().Contain("\"type\": \"section\"");
 

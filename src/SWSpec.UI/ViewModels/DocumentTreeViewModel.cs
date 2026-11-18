@@ -1,11 +1,13 @@
-using System;
+﻿using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using SWSpec.Core.Enums;
 
 namespace SWSpec.UI.ViewModels;
 
 /// <summary>
-/// Элемент дерева структуры документа, представляющий раздел ЕСКД или группировку.
+/// Элемент дерева структуры документа, представляющий раздел ЕСКД (ГОСТ 2.106-96).
 /// </summary>
 public class DocumentSectionNode : ViewModelBase
 {
@@ -15,25 +17,22 @@ public class DocumentSectionNode : ViewModelBase
     private bool _isSelected;
     private string _icon = "Folder";
 
-    public DocumentSectionNode(string name, string icon = "Folder")
+    public DocumentSectionNode(SectionType sectionType, string name, string icon = "Folder")
     {
+        SectionType = sectionType;
         _name = name;
         _icon = icon;
         Children = new ObservableCollection<DocumentSectionNode>();
     }
 
-    /// <summary>
-    /// Наименование раздела (например: "Документация", "Сборочные единицы", "Детали").
-    /// </summary>
+    public SectionType SectionType { get; }
+
     public string Name
     {
         get => _name;
         set => SetField(ref _name, value);
     }
 
-    /// <summary>
-    /// Количество записей/строк в данном разделе.
-    /// </summary>
     public int ItemCount
     {
         get => _itemCount;
@@ -46,46 +45,31 @@ public class DocumentSectionNode : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// Строковое представление с указанием количества строк: "Детали (12)".
-    /// </summary>
     public string DisplayName => ItemCount > 0 ? $"{Name} ({ItemCount})" : Name;
 
-    /// <summary>
-    /// Иконка раздела для отображения в дереве.
-    /// </summary>
     public string Icon
     {
         get => _icon;
         set => SetField(ref _icon, value);
     }
 
-    /// <summary>
-    /// Развернут ли узел в дереве.
-    /// </summary>
     public bool IsExpanded
     {
         get => _isExpanded;
         set => SetField(ref _isExpanded, value);
     }
 
-    /// <summary>
-    /// Выбран ли данный узел.
-    /// </summary>
     public bool IsSelected
     {
         get => _isSelected;
         set => SetField(ref _isSelected, value);
     }
 
-    /// <summary>
-    /// Вложенные подразделы или компоненты.
-    /// </summary>
     public ObservableCollection<DocumentSectionNode> Children { get; }
 }
 
 /// <summary>
-/// ViewModel для левой панели структуры документа: иерархия разделов ЕСКД, список исполнений и счетчик строк.
+/// ViewModel для левой панели структуры документа: иерархия 8 разделов ЕСКД, список исполнений и навигация.
 /// </summary>
 public class DocumentTreeViewModel : ViewModelBase
 {
@@ -103,107 +87,86 @@ public class DocumentTreeViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Иерархическая коллекция разделов спецификации по ГОСТ 2.106.
+    /// Событие навигации при выборе раздела пользователем в дереве.
     /// </summary>
+    public event EventHandler<SectionType>? SectionNavigationRequested;
+
     public ObservableCollection<DocumentSectionNode> Sections { get; }
 
-    /// <summary>
-    /// Выбранный раздел в дереве.
-    /// </summary>
     public DocumentSectionNode? SelectedSection
     {
         get => _selectedSection;
-        set => SetField(ref _selectedSection, value);
+        set
+        {
+            if (SetField(ref _selectedSection, value) && value != null)
+            {
+                SectionNavigationRequested?.Invoke(this, value.SectionType);
+            }
+        }
     }
 
-    /// <summary>
-    /// Список доступных конфигураций/исполнений сборочной единицы.
-    /// </summary>
     public ObservableCollection<string> Configurations { get; }
 
-    /// <summary>
-    /// Активная выбранная конфигурация.
-    /// </summary>
     public string? SelectedConfiguration
     {
         get => _selectedConfiguration;
         set => SetField(ref _selectedConfiguration, value);
     }
 
-    /// <summary>
-    /// Общее количество строк во всем документе спецификации.
-    /// </summary>
     public int LineCount
     {
         get => _lineCount;
-        set => SetField(ref _lineCount, value);
+        set
+        {
+            if (SetField(ref _lineCount, value))
+            {
+                OnPropertyChanged(nameof(TotalLineCount));
+            }
+        }
     }
 
-    /// <summary>
-    /// Псевдоним для совместимости привязок общего числа строк.
-    /// </summary>
     public int TotalLineCount => LineCount;
 
-    /// <summary>
-    /// Инициализирует стандартную иерархию разделов ГОСТ 2.106-96.
-    /// </summary>
     private void InitializeDefaultSections()
     {
         Sections.Clear();
-        var defaultSections = new[]
+        var defaultSections = new (SectionType Type, string Icon)[]
         {
-            ("Документация", "Document", 2),
-            ("Комплексы", "Boxes", 0),
-            ("Сборочные единицы", "Package", 1),
-            ("Детали", "Cog", 4),
-            ("Стандартные изделия", "Nut", 3),
-            ("Прочие изделия", "Layers", 0),
-            ("Материалы", "Cube", 1),
-            ("Комплекты", "Archive", 0)
+            (SectionType.Documentation,    "Document"),
+            (SectionType.Complexes,        "Boxes"),
+            (SectionType.AssemblyUnits,    "Package"),
+            (SectionType.Parts,            "Cog"),
+            (SectionType.StandardProducts, "Nut"),
+            (SectionType.OtherProducts,    "Layers"),
+            (SectionType.Materials,        "Cube"),
+            (SectionType.Kits,             "Archive")
         };
 
-        int total = 0;
-        foreach (var (name, icon, count) in defaultSections)
+        foreach (var (secType, icon) in defaultSections)
         {
-            var node = new DocumentSectionNode(name, icon)
-            {
-                ItemCount = count
-            };
-            Sections.Add(node);
-            total += count;
+            Sections.Add(new DocumentSectionNode(secType, secType.GetRussianTitle(), icon));
         }
-
-        LineCount = total;
-        SelectedSection = Sections.FirstOrDefault();
     }
 
-    /// <summary>
-    /// Инициализирует базовый список исполнений.
-    /// </summary>
     private void InitializeDefaultConfigurations()
     {
         Configurations.Clear();
         Configurations.Add("По умолчанию (00)");
-        Configurations.Add("Исполнение -01");
-        Configurations.Add("Исполнение -02");
         SelectedConfiguration = Configurations.FirstOrDefault();
     }
 
-    /// <summary>
-    /// Обновляет счетчики строк и разделов на основе коллекции строк таблицы.
-    /// </summary>
-    /// <param name="rows">Коллекция строк таблицы спецификации.</param>
-    public void UpdateFromRows(System.Collections.Generic.IEnumerable<SpecificationRowViewModel> rows)
+    public void UpdateFromRows(IEnumerable<SpecificationRowViewModel> rows)
     {
         var rowList = rows.ToList();
-        LineCount = rowList.Count(r => !r.IsSectionHeader && !r.IsBlankRow);
+        LineCount = rowList.Count(r => !r.IsSectionHeader && !r.IsBlankRow && !r.IsReserveRow);
 
         foreach (var section in Sections)
         {
-            section.ItemCount = rowList.Count(r => 
-                !r.IsSectionHeader && 
-                !r.IsBlankRow && 
-                string.Equals(r.Section, section.Name, StringComparison.OrdinalIgnoreCase));
+            section.ItemCount = rowList.Count(r =>
+                !r.IsSectionHeader &&
+                !r.IsBlankRow &&
+                !r.IsReserveRow &&
+                r.SectionType == section.SectionType);
         }
 
         OnPropertyChanged(nameof(TotalLineCount));

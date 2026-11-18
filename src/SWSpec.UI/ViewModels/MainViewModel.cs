@@ -1,80 +1,114 @@
-using System;
-using System.Linq;
+﻿using System;
+using System.IO;
+using System.Windows;
 using System.Windows.Input;
+using Microsoft.Win32;
+using SWSpec.Core.Configuration;
+using SWSpec.Core.Enums;
+using SWSpec.Core.Models;
+using SWSpec.Core.Services;
 using SWSpec.UI.Services;
 
 namespace SWSpec.UI.ViewModels;
 
 /// <summary>
-/// Главная ViewModel приложения SW-Specification, координирующая дочерние подсистемы:
-/// дерево структуры документа, табличный редактор, векторный предпросмотр листа,
-/// команды интеграции с CAD и сервис динамической смены тем.
+/// Главная ViewModel приложения SW-Specification:
+/// полный жизненный цикл документов .swspec v2.0 (создание, открытие, атомарное сохранение, IsDirty),
+/// редактирование таблицы и основной надписи (штампа), навигация по дереву разделов и предпросмотр 1:1.
 /// </summary>
 public class MainViewModel : ViewModelBase
 {
-    private string _windowTitle = "SW-Specification — Редактор спецификаций ЕСКД";
+    private const string SwSpecFileFilter = "SW-Specification (*.swspec)|*.swspec|JSON (*.json)|*.json|Все файлы (*.*)|*.*";
+
+    private readonly SwSpecFileSerializer _serializer = new();
+    private SpecificationDocument _document = new();
+    private string _currentFilePath = string.Empty;
+    private bool _isDirty;
+    private bool _isLoading;
+
+    private string _windowTitle = "SW-Specification";
     private string _activeTheme = "Dark";
     private bool _isUpdateBannerVisible;
-    private string _updateVersionText = "Доступно обновление v1.1.0: поддержка SolidWorks 2026 и экспорт PDF";
+    private string _updateVersionText = string.Empty;
     private string _statusMessage = "Готов к работе";
-    private bool _isSolidWorksConnected = true;
+    private bool _isSolidWorksConnected;
     private string _activeConfiguration = "По умолчанию (00)";
     private int _selectedTabIndex;
     private string _selectedPositionText = "Строка не выбрана";
 
     public MainViewModel()
     {
-        // Инициализация дочерних ViewModel
+        ConfigManager = TryCreateConfigManager();
+
         DocumentTree = new DocumentTreeViewModel();
-        TableEditor = new TableEditorViewModel();
+        TableEditor  = new TableEditorViewModel();
         SheetPreview = new SheetPreviewViewModel();
 
-        // Подписка на изменение темы оформления
         _activeTheme = ThemeManager.Instance.CurrentTheme.ToString();
         ThemeManager.Instance.ThemeChanged += OnThemeChanged;
 
-        // Связывание событий таблицы с деревом и предпросмотром
         TableEditor.RowsChanged += OnTableRowsChanged;
         TableEditor.PropertyChanged += OnTableEditorPropertyChanged;
         DocumentTree.PropertyChanged += OnDocumentTreePropertyChanged;
+        DocumentTree.SectionNavigationRequested += OnSectionNavigationRequested;
 
-        // Команды работы с файлами
-        NewCommand = new RelayCommand(ExecuteNewDocument);
-        CreateCommand = NewCommand; // Алиас
-        OpenCommand = new RelayCommand(ExecuteOpenDocument);
-        SaveCommand = new RelayCommand(ExecuteSaveDocument);
-        SaveAsCommand = new RelayCommand(ExecuteSaveAsDocument);
+        // Команды файлов (.swspec v2.0)
+        NewCommand       = new RelayCommand(ExecuteNewDocument);
+        CreateCommand    = NewCommand;
+        OpenCommand      = new RelayCommand(ExecuteOpenDocument);
+        SaveCommand      = new RelayCommand(ExecuteSaveDocument);
+        SaveAsCommand    = new RelayCommand(ExecuteSaveAsDocument);
         ExportPdfCommand = new RelayCommand(ExecuteExportPdf);
+        EditStampCommand = new RelayCommand(ExecuteEditStamp);
 
-        // Команды моста SolidWorks (CAD Bridge)
-        ReadAssemblyCommand = new RelayCommand(ExecuteReadAssembly);
+        // Команды SolidWorks
+        ReadAssemblyCommand  = new RelayCommand(ExecuteReadAssembly);
         SyncPositionsCommand = new RelayCommand(ExecuteSyncPositions);
         UpdateDrawingCommand = new RelayCommand(ExecuteUpdateDrawing);
 
-        // Команды интерфейса и сервисов
-        ToggleThemeCommand = new RelayCommand(ExecuteToggleTheme);
-        CheckUpdatesCommand = new RelayCommand(ExecuteCheckUpdates);
+        // Команды интерфейса
+        ToggleThemeCommand         = new RelayCommand(ExecuteToggleTheme);
+        CheckUpdatesCommand        = new RelayCommand(ExecuteCheckUpdates);
         DismissUpdateBannerCommand = new RelayCommand(() => IsUpdateBannerVisible = false);
-        ApplyUpdateCommand = new RelayCommand(ExecuteApplyUpdate);
+        ApplyUpdateCommand         = new RelayCommand(ExecuteApplyUpdate);
 
-        // Первичная синхронизация данных
         SyncInitialData();
+        UpdateWindowTitle();
     }
+
+    public ConfigManager? ConfigManager { get; }
+
+    public event EventHandler<StampData>? EditStampRequested;
+    public event EventHandler<SpecificationRowViewModel>? ScrollToRowRequested;
 
     #region Свойства главного окна
 
-    /// <summary>
-    /// Заголовок окна приложения.
-    /// </summary>
-    public string WindowTitle
+    public string WindowTitle { get => _windowTitle; set => SetField(ref _windowTitle, value); }
+
+    public string CurrentFilePath
     {
-        get => _windowTitle;
-        set => SetField(ref _windowTitle, value);
+        get => _currentFilePath;
+        set
+        {
+            if (SetField(ref _currentFilePath, value))
+            {
+                UpdateWindowTitle();
+            }
+        }
     }
 
-    /// <summary>
-    /// Наименование активной темы ("Dark" / "Light").
-    /// </summary>
+    public bool IsDirty
+    {
+        get => _isDirty;
+        set
+        {
+            if (SetField(ref _isDirty, value))
+            {
+                UpdateWindowTitle();
+            }
+        }
+    }
+
     public string ActiveTheme
     {
         get => _activeTheme;
@@ -87,41 +121,11 @@ public class MainViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// Флаг темной темы для простых триггеров в XAML.
-    /// </summary>
     public bool IsDarkTheme => string.Equals(ActiveTheme, "Dark", StringComparison.OrdinalIgnoreCase);
+    public bool IsUpdateBannerVisible { get => _isUpdateBannerVisible; set => SetField(ref _isUpdateBannerVisible, value); }
+    public string UpdateVersionText { get => _updateVersionText; set => SetField(ref _updateVersionText, value); }
+    public string StatusMessage { get => _statusMessage; set => SetField(ref _statusMessage, value); }
 
-    /// <summary>
-    /// Флаг видимости баннера уведомления об обновлении.
-    /// </summary>
-    public bool IsUpdateBannerVisible
-    {
-        get => _isUpdateBannerVisible;
-        set => SetField(ref _isUpdateBannerVisible, value);
-    }
-
-    /// <summary>
-    /// Текст версии и описания доступного обновления.
-    /// </summary>
-    public string UpdateVersionText
-    {
-        get => _updateVersionText;
-        set => SetField(ref _updateVersionText, value);
-    }
-
-    /// <summary>
-    /// Текст текущего статуса приложения в строке состояния (Status Bar).
-    /// </summary>
-    public string StatusMessage
-    {
-        get => _statusMessage;
-        set => SetField(ref _statusMessage, value);
-    }
-
-    /// <summary>
-    /// Флаг наличия активного подключения к процессу SolidWorks.
-    /// </summary>
     public bool IsSolidWorksConnected
     {
         get => _isSolidWorksConnected;
@@ -134,62 +138,19 @@ public class MainViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// Отображаемый статус подключения к SolidWorks для Status Bar.
-    /// </summary>
     public string SolidWorksStatusText => IsSolidWorksConnected
-        ? "SolidWorks 2024 SP2.0 (Подключен)"
-        : "SolidWorks: нет подключения";
+        ? "SolidWorks подключен"
+        : "Автономный режим";
 
-    /// <summary>
-    /// Наименование активной конфигурации изделия.
-    /// </summary>
-    public string ActiveConfiguration
-    {
-        get => _activeConfiguration;
-        set => SetField(ref _activeConfiguration, value);
-    }
-
-    /// <summary>
-    /// Индекс активной рабочей вкладки:
-    /// 0 — Табличный редактор;
-    /// 1 — Векторный предпросмотр листа 1:1 по ГОСТ 2.106 / 2.104.
-    /// </summary>
-    public int SelectedTabIndex
-    {
-        get => _selectedTabIndex;
-        set => SetField(ref _selectedTabIndex, value);
-    }
-
-    /// <summary>
-    /// Информация о выбранной позиции для статус-бара.
-    /// </summary>
-    public string SelectedPositionText
-    {
-        get => _selectedPositionText;
-        set => SetField(ref _selectedPositionText, value);
-    }
+    public string ActiveConfiguration { get => _activeConfiguration; set => SetField(ref _activeConfiguration, value); }
+    public int SelectedTabIndex { get => _selectedTabIndex; set => SetField(ref _selectedTabIndex, value); }
+    public string SelectedPositionText { get => _selectedPositionText; set => SetField(ref _selectedPositionText, value); }
 
     #endregion
 
-    #region Дочерние ViewModel
-
-    /// <summary>
-    /// ViewModel левой панели структуры документа (дерево разделов и исполнений).
-    /// </summary>
     public DocumentTreeViewModel DocumentTree { get; }
-
-    /// <summary>
-    /// ViewModel центральной рабочей области: табличный редактор спецификации.
-    /// </summary>
     public TableEditorViewModel TableEditor { get; }
-
-    /// <summary>
-    /// ViewModel векторного предпросмотра чертежного бланка 1:1.
-    /// </summary>
     public SheetPreviewViewModel SheetPreview { get; }
-
-    #endregion
 
     #region Команды
 
@@ -199,6 +160,7 @@ public class MainViewModel : ViewModelBase
     public ICommand SaveCommand { get; }
     public ICommand SaveAsCommand { get; }
     public ICommand ExportPdfCommand { get; }
+    public ICommand EditStampCommand { get; }
 
     public ICommand ReadAssemblyCommand { get; }
     public ICommand SyncPositionsCommand { get; }
@@ -211,18 +173,123 @@ public class MainViewModel : ViewModelBase
 
     #endregion
 
-    #region Обработчики событий и команд
-
-    private void OnThemeChanged(object? sender, AppTheme newTheme)
+    /// <summary>
+    /// Применяет обновленные данные штампа после закрытия окна редактирования основной надписи.
+    /// </summary>
+    public void ApplyEditedStamp(StampData updatedStamp)
     {
-        ActiveTheme = newTheme.ToString();
+        ArgumentNullException.ThrowIfNull(updatedStamp);
+        _document.Stamp = updatedStamp.Clone();
+        SheetPreview.LoadFromStamp(_document.Stamp);
+        IsDirty = true;
+        StatusMessage = $"Основная надпись обновлена ({_document.Stamp.Designation})";
     }
+
+    /// <summary>
+    /// Запрашивает у пользователя подтверждение при наличии несохраненных изменений.
+    /// Возвращает true, если действие можно продолжить.
+    /// </summary>
+    public bool ConfirmDiscardUnsavedChanges()
+    {
+        if (!IsDirty)
+        {
+            return true;
+        }
+
+        var answer = MessageBox.Show(
+            "В текущей спецификации есть несохраненные изменения. Сохранить перед продолжением?",
+            "SW-Specification",
+            MessageBoxButton.YesNoCancel,
+            MessageBoxImage.Question);
+
+        if (answer == MessageBoxResult.Cancel)
+        {
+            return false;
+        }
+
+        if (answer == MessageBoxResult.Yes)
+        {
+            return SaveCurrentOrPrompt();
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Загружает документ из указанного файла <c>.swspec</c> с предварительной валидацией.
+    /// </summary>
+    public bool OpenFile(string filePath)
+    {
+        var (loaded, validation) = _serializer.ValidateAndLoadFromFile(filePath);
+        if (!validation.IsValid || loaded == null)
+        {
+            MessageBox.Show(
+                "Не удалось открыть файл спецификации:\n" + string.Join("\n", validation.Errors),
+                "Ошибка открытия .swspec",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            return false;
+        }
+
+        _isLoading = true;
+        try
+        {
+            _document = loaded;
+            SheetPreview.LoadFromStamp(_document.Stamp);
+            TableEditor.LoadFromDocument(_document);
+            DocumentTree.UpdateFromRows(TableEditor.Rows);
+            SheetPreview.UpdateFromSpecification(TableEditor.Rows);
+            CurrentFilePath = filePath;
+            IsDirty = false;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+
+        var warnSuffix = validation.Warnings.Count > 0 ? $" (предупреждений: {validation.Warnings.Count})" : string.Empty;
+        StatusMessage = $"Открыт файл {Path.GetFileName(filePath)} [v{validation.DetectedSchemaVersion}]{warnSuffix}";
+        return true;
+    }
+
+    /// <summary>
+    /// Атомарно сохраняет текущий документ в указанный путь <c>.swspec</c>.
+    /// </summary>
+    public bool SaveToFile(string filePath)
+    {
+        try
+        {
+            _document.Stamp = SheetPreview.ExportToStamp();
+            TableEditor.ExportToDocument(_document);
+            _serializer.SaveToFile(_document, filePath, createBackup: true);
+
+            CurrentFilePath = filePath;
+            IsDirty = false;
+            StatusMessage = $"Сохранено: {Path.GetFileName(filePath)} (.swspec v{SwSpecFileSerializer.CurrentSchemaVersion})";
+            return true;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(
+                $"Ошибка сохранения файла спецификации:\n{ex.Message}",
+                "Ошибка сохранения",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+            return false;
+        }
+    }
+
+    private void OnThemeChanged(object? sender, AppTheme newTheme) => ActiveTheme = newTheme.ToString();
 
     private void OnTableRowsChanged(object? sender, EventArgs e)
     {
         DocumentTree.UpdateFromRows(TableEditor.Rows);
         SheetPreview.UpdateFromSpecification(TableEditor.Rows);
-        StatusMessage = $"Таблица обновлена. Всего строк: {TableEditor.TotalRowsCount}";
+        if (!_isLoading)
+        {
+            IsDirty = true;
+            StatusMessage = $"Строк в таблице: {TableEditor.TotalRowsCount} | Листов: {SheetPreview.TotalPages}";
+        }
     }
 
     private void OnTableEditorPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -235,87 +302,167 @@ public class MainViewModel : ViewModelBase
 
     private void OnDocumentTreePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(DocumentTree.SelectedConfiguration))
+        if (e.PropertyName == nameof(DocumentTree.SelectedConfiguration) &&
+            DocumentTree.SelectedConfiguration != null)
         {
-            if (DocumentTree.SelectedConfiguration != null)
-            {
-                ActiveConfiguration = DocumentTree.SelectedConfiguration;
-            }
+            ActiveConfiguration = DocumentTree.SelectedConfiguration;
+        }
+    }
+
+    private void OnSectionNavigationRequested(object? sender, SectionType sectionType)
+    {
+        var targetRow = TableEditor.FindSectionHeaderRow(sectionType);
+        if (targetRow != null)
+        {
+            TableEditor.SelectedRow = targetRow;
+            ScrollToRowRequested?.Invoke(this, targetRow);
+            StatusMessage = $"Переход к разделу «{sectionType.GetRussianTitle()}»";
         }
     }
 
     private void SyncInitialData()
     {
-        DocumentTree.UpdateFromRows(TableEditor.Rows);
-        SheetPreview.UpdateFromSpecification(TableEditor.Rows);
-        SelectedPositionText = TableEditor.SelectedPositionInfo;
+        _isLoading = true;
+        try
+        {
+            _document.Stamp = SheetPreview.ExportToStamp();
+            DocumentTree.UpdateFromRows(TableEditor.Rows);
+            SheetPreview.UpdateFromSpecification(TableEditor.Rows);
+            SelectedPositionText = TableEditor.SelectedPositionInfo;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
     }
 
     private void ExecuteNewDocument()
     {
-        TableEditor.ClearAllRows();
-        StatusMessage = "Создан новый документ спецификации";
+        if (!ConfirmDiscardUnsavedChanges()) return;
+
+        _isLoading = true;
+        try
+        {
+            _document = new SpecificationDocument
+            {
+                Stamp = new StampData { Name = "Спецификация" }
+            };
+            ConfigManager?.LoadProfile("default").ApplyTo(_document.Stamp, overwriteExisting: false);
+            SheetPreview.LoadFromStamp(_document.Stamp);
+            TableEditor.ClearAllRows();
+            TableEditor.AddSectionHeaderByParameter(SectionType.Documentation);
+            TableEditor.AddBlankRow();
+            CurrentFilePath = string.Empty;
+            IsDirty = false;
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+
+        StatusMessage = "Создана новая спецификация";
     }
 
     private void ExecuteOpenDocument()
     {
-        StatusMessage = "Открытие файла спецификации (.spfx, .json)...";
+        if (!ConfirmDiscardUnsavedChanges()) return;
+
+        var dialog = new OpenFileDialog
+        {
+            Title  = "Открыть спецификацию (.swspec)",
+            Filter = SwSpecFileFilter
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            OpenFile(dialog.FileName);
+        }
     }
 
-    private void ExecuteSaveDocument()
+    private void ExecuteSaveDocument() => SaveCurrentOrPrompt();
+
+    private void ExecuteSaveAsDocument() => PromptAndSaveAs();
+
+    private bool SaveCurrentOrPrompt() =>
+        !string.IsNullOrWhiteSpace(CurrentFilePath)
+            ? SaveToFile(CurrentFilePath)
+            : PromptAndSaveAs();
+
+    private bool PromptAndSaveAs()
     {
-        StatusMessage = "Спецификация успешно сохранена";
+        var defaultName = string.IsNullOrWhiteSpace(SheetPreview.DocumentDesignation)
+            ? "specification.swspec"
+            : $"{SheetPreview.DocumentDesignation.Trim()}.swspec";
+
+        var dialog = new SaveFileDialog
+        {
+            Title      = "Сохранить спецификацию (.swspec)",
+            Filter     = SwSpecFileFilter,
+            DefaultExt = SwSpecFileSerializer.FileExtension,
+            FileName   = !string.IsNullOrWhiteSpace(CurrentFilePath) ? Path.GetFileName(CurrentFilePath) : defaultName
+        };
+
+        return dialog.ShowDialog() == true && SaveToFile(dialog.FileName);
     }
 
-    private void ExecuteSaveAsDocument()
+    private void ExecuteEditStamp()
     {
-        StatusMessage = "Сохранение спецификации в файл...";
+        var currentStamp = SheetPreview.ExportToStamp();
+        EditStampRequested?.Invoke(this, currentStamp);
     }
 
     private void ExecuteExportPdf()
     {
-        StatusMessage = "Экспорт бланков спецификации в PDF по ГОСТ 2.106 завершен";
+        StatusMessage = "Экспорт бланков спецификации в PDF по ГОСТ 2.106...";
     }
 
     private void ExecuteReadAssembly()
     {
-        StatusMessage = "Чтение компонентов активной сборки SolidWorks...";
-        // При чтении сборки обновляется таблица и статус
         TableEditor.RenumberPositions();
-        IsSolidWorksConnected = true;
-        StatusMessage = $"Сборка SolidWorks успешно зачитана. Загружено строк: {TableEditor.TotalRowsCount}";
+        StatusMessage = $"Таблица обновлена. Строк: {TableEditor.TotalRowsCount}";
     }
 
-    private void ExecuteSyncPositions()
-    {
-        StatusMessage = "Запись проставленных номеров позиций в свойства компонентов SolidWorks...";
-        IsSolidWorksConnected = true;
-        StatusMessage = "Номера позиций успешно синхронизированы со сборкой SolidWorks";
-    }
+    private void ExecuteSyncPositions() =>
+        StatusMessage = "Позиции подготовлены к синхронизации с SolidWorks";
 
-    private void ExecuteUpdateDrawing()
-    {
-        StatusMessage = "Обновление позиционных выносок на сборочном чертеже...";
-        StatusMessage = "Позиционные выноски на сборочном чертеже обновлены";
-    }
+    private void ExecuteUpdateDrawing() =>
+        StatusMessage = "Позиционные выноски подготовлены к обновлению";
 
-    private void ExecuteToggleTheme()
-    {
-        ThemeManager.Instance.ToggleTheme();
-    }
+    private void ExecuteToggleTheme() => ThemeManager.Instance.ToggleTheme();
 
     private void ExecuteCheckUpdates()
     {
-        StatusMessage = "Проверка обновлений на GitHub Releases API...";
-        IsUpdateBannerVisible = true;
-        StatusMessage = "Обнаружена новая версия v1.1.0";
+        StatusMessage = "Проверка обновлений GitHub Releases...";
     }
 
     private void ExecuteApplyUpdate()
     {
-        StatusMessage = "Запуск процесса обновления через SWSpec.Updater...";
         IsUpdateBannerVisible = false;
     }
 
-    #endregion
+    private void UpdateWindowTitle()
+    {
+        var fileLabel = string.IsNullOrWhiteSpace(CurrentFilePath)
+            ? (string.IsNullOrWhiteSpace(SheetPreview?.DocumentDesignation) ? "Новый документ" : SheetPreview.DocumentDesignation)
+            : Path.GetFileName(CurrentFilePath);
+        var dirtyStar = IsDirty ? "*" : string.Empty;
+        WindowTitle = $"SW-Specification — [{fileLabel}{dirtyStar}]";
+    }
+
+    private static ConfigManager? TryCreateConfigManager()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            var cfg = Path.Combine(dir.FullName, "config");
+            if (Directory.Exists(cfg))
+            {
+                return new ConfigManager(cfg, Path.Combine(dir.FullName, "templates"));
+            }
+
+            dir = dir.Parent;
+        }
+
+        return null;
+    }
 }

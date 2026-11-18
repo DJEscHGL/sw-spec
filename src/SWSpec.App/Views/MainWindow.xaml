@@ -18,6 +18,18 @@
         <vm:MainViewModel />
     </Window.DataContext>
 
+    <Window.InputBindings>
+        <KeyBinding Modifiers="Control" Key="N" Command="{Binding NewCommand}" />
+        <KeyBinding Modifiers="Control" Key="O" Command="{Binding OpenCommand}" />
+        <KeyBinding Modifiers="Control" Key="S" Command="{Binding SaveCommand}" />
+        <KeyBinding Modifiers="Control+Shift" Key="S" Command="{Binding SaveAsCommand}" />
+        <KeyBinding Modifiers="Control" Key="Z" Command="{Binding TableEditor.UndoCommand}" />
+        <KeyBinding Modifiers="Control" Key="Y" Command="{Binding TableEditor.RedoCommand}" />
+        <KeyBinding Modifiers="Alt" Key="Up" Command="{Binding TableEditor.MoveRowUpCommand}" />
+        <KeyBinding Modifiers="Alt" Key="Down" Command="{Binding TableEditor.MoveRowDownCommand}" />
+        <KeyBinding Modifiers="Control" Key="D" Command="{Binding TableEditor.DuplicateRowCommand}" />
+    </Window.InputBindings>
+
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -239,18 +251,26 @@
                         </TreeView>
                     </DockPanel>
 
-                    <!-- Document Summary Card at Bottom of Sidebar -->
+                    <!-- Document Summary Card at Bottom of Sidebar (Click to Edit Stamp) -->
                     <Border Grid.Row="2"
                             Background="{DynamicResource Brush.Window.Background}"
                             BorderBrush="{DynamicResource Brush.Surface.Border}"
                             BorderThickness="0,1,0,0"
-                            Padding="12,10">
+                            Padding="12,10"
+                            Cursor="Hand"
+                            ToolTip="Нажмите для редактирования основной надписи (штампа)"
+                            MouseLeftButtonUp="OnDocumentCardClick">
                         <StackPanel>
-                            <TextBlock Text="ДОКУМЕНТ"
-                                       FontSize="10"
-                                       FontWeight="Bold"
-                                       Foreground="{DynamicResource Brush.Text.Muted}"
-                                       Margin="0,0,0,4" />
+                            <DockPanel Margin="0,0,0,4">
+                                <TextBlock DockPanel.Dock="Right"
+                                           Text="Штамп ✎"
+                                           FontSize="10.5"
+                                           Foreground="{DynamicResource Brush.Accent}" />
+                                <TextBlock Text="ДОКУМЕНТ"
+                                           FontSize="10"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource Brush.Text.Muted}" />
+                            </DockPanel>
                             <TextBlock Text="{Binding SheetPreview.DocumentDesignation}"
                                        FontWeight="Bold"
                                        FontSize="13"
@@ -295,7 +315,7 @@
                     </TabItem.Header>
 
                     <!-- Embedded Specification DataGrid Control -->
-                    <controls:SpecificationDataGrid DataContext="{Binding TableEditor}" />
+                    <controls:SpecificationDataGrid x:Name="SpecDataGridControl" DataContext="{Binding TableEditor}" />
                 </TabItem>
 
                 <!-- Tab 2: Vector Sheet 1:1 Preview -->

@@ -1,185 +1,302 @@
-using System;
+﻿using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Linq;
 using System.Windows.Input;
+using SWSpec.Core.Configuration;
+using SWSpec.Core.Enums;
+using SWSpec.Core.Models;
+using SWSpec.Core.Services;
 
 namespace SWSpec.UI.ViewModels;
 
 /// <summary>
-/// Представляет отдельную строку таблицы спецификации по ГОСТ 2.106.
-/// Поддерживает обычные строки компонентов, строки-заголовки разделов и пустые резервные строки.
+/// ViewModel отдельной строки таблицы спецификации по ГОСТ 2.106 с прямой связью с моделью ядра <see cref="SpecificationRow"/>.
 /// </summary>
 public class SpecificationRowViewModel : ViewModelBase
 {
+    private string _id = Guid.NewGuid().ToString("N");
+    private RowKind _kind = RowKind.Component;
+    private SectionType _sectionType = SectionType.Parts;
     private string _format = string.Empty;
     private string _zone = string.Empty;
     private string _position = string.Empty;
+    private string _positionDirective = string.Empty;
+    private bool _isPositionLocked;
     private string _designation = string.Empty;
     private string _name = string.Empty;
     private string _quantity = string.Empty;
+    private string _unit = string.Empty;
     private string _note = string.Empty;
-    private string _section = string.Empty;
-    private bool _isSectionHeader;
-    private bool _isBlankRow;
+    private string _section = "Детали";
+    private string _cadFilePath = string.Empty;
+    private string _cadConfiguration = string.Empty;
+    private string _wrapBreaksRaw = string.Empty;
     private bool _isModified;
     private bool _isSelected;
     private bool _isSolidWorksLinked;
     private int _rowNumber;
 
-    /// <summary>
-    /// Номер строки по порядку в таблице.
-    /// </summary>
-    public int RowNumber
+    public event EventHandler? ContentEdited;
+
+    public string Id { get => _id; set => SetField(ref _id, value); }
+    public int RowNumber { get => _rowNumber; set => SetField(ref _rowNumber, value); }
+
+    public RowKind Kind
     {
-        get => _rowNumber;
-        set => SetField(ref _rowNumber, value);
+        get => _kind;
+        set
+        {
+            if (SetField(ref _kind, value))
+            {
+                OnPropertyChanged(nameof(IsSectionHeader));
+                OnPropertyChanged(nameof(IsBlankRow));
+                OnPropertyChanged(nameof(IsReserveRow));
+                OnPropertyChanged(nameof(IsContinuationRow));
+            }
+        }
     }
 
-    /// <summary>
-    /// Графа 1: «Формат» (например, "A4", "A3", "БЧ", "*").
-    /// </summary>
+    public SectionType SectionType
+    {
+        get => _sectionType;
+        set
+        {
+            if (SetField(ref _sectionType, value))
+            {
+                _section = value.GetRussianTitle();
+                OnPropertyChanged(nameof(Section));
+            }
+        }
+    }
+
     public string Format
     {
         get => _format;
-        set => SetField(ref _format, value, () => IsModified = true);
+        set => SetField(ref _format, value, OnCellMutated);
     }
 
-    /// <summary>
-    /// Графа 2: «Зона» (обозначение зоны чертежа по ГОСТ 2.104).
-    /// </summary>
     public string Zone
     {
         get => _zone;
-        set => SetField(ref _zone, value, () => IsModified = true);
+        set => SetField(ref _zone, value, OnCellMutated);
     }
 
-    /// <summary>
-    /// Графа 3: «Поз.» (порядковый номер позиции в спецификации).
-    /// </summary>
     public string Position
     {
         get => _position;
-        set => SetField(ref _position, value, () => IsModified = true);
+        set => SetField(ref _position, value, OnCellMutated);
     }
 
-    /// <summary>
-    /// Графа 4: «Обозначение» (децимальный номер документа, детали или сборочной единицы).
-    /// </summary>
+    public string PositionDirective
+    {
+        get => _positionDirective;
+        set => SetField(ref _positionDirective, value, OnCellMutated);
+    }
+
+    public bool IsPositionLocked
+    {
+        get => _isPositionLocked;
+        set => SetField(ref _isPositionLocked, value, OnCellMutated);
+    }
+
     public string Designation
     {
         get => _designation;
-        set => SetField(ref _designation, value, () => IsModified = true);
+        set => SetField(ref _designation, value, OnCellMutated);
     }
 
-    /// <summary>
-    /// Графа 5: «Наименование» (наименование изделия или заголовок документа/стандарта).
-    /// </summary>
     public string Name
     {
         get => _name;
-        set => SetField(ref _name, value, () => IsModified = true);
+        set => SetField(ref _name, value, OnCellMutated);
     }
 
-    /// <summary>
-    /// Графа 6: «Кол.» (количество единиц на сборку).
-    /// </summary>
     public string Quantity
     {
         get => _quantity;
-        set => SetField(ref _quantity, value, () => IsModified = true);
+        set => SetField(ref _quantity, value, OnCellMutated);
     }
 
-    /// <summary>
-    /// Графа 7: «Примеч.» (дополнительные сведения: масса, длина, покупное и т.п.).
-    /// </summary>
+    public string Unit
+    {
+        get => _unit;
+        set => SetField(ref _unit, value, OnCellMutated);
+    }
+
     public string Note
     {
         get => _note;
-        set => SetField(ref _note, value, () => IsModified = true);
+        set => SetField(ref _note, value, OnCellMutated);
     }
 
-    /// <summary>
-    /// Наименование раздела ЕСКД, к которому относится строка.
-    /// </summary>
     public string Section
     {
         get => _section;
-        set => SetField(ref _section, value);
+        set
+        {
+            if (SetField(ref _section, value))
+            {
+                if (SectionTypeExtensions.TryParseSection(value, out var parsed))
+                {
+                    _sectionType = parsed;
+                    OnPropertyChanged(nameof(SectionType));
+                }
+            }
+        }
     }
 
-    /// <summary>
-    /// Флаг, указывающий, что строка является заголовком раздела (выделяется подчеркиванием/жирным шрифтом).
-    /// </summary>
+    public string CadFilePath { get => _cadFilePath; set => SetField(ref _cadFilePath, value); }
+    public string CadConfiguration { get => _cadConfiguration; set => SetField(ref _cadConfiguration, value); }
+    public string WrapBreaksRaw { get => _wrapBreaksRaw; set => SetField(ref _wrapBreaksRaw, value); }
+
     public bool IsSectionHeader
     {
-        get => _isSectionHeader;
-        set => SetField(ref _isSectionHeader, value);
+        get => Kind is RowKind.SectionHeader or RowKind.VariableDataHeader or RowKind.ConfigurationHeader;
+        set => Kind = value ? RowKind.SectionHeader : RowKind.Component;
     }
 
-    /// <summary>
-    /// Флаг пустой разделительной строки по ГОСТ 2.106.
-    /// </summary>
     public bool IsBlankRow
     {
-        get => _isBlankRow;
-        set => SetField(ref _isBlankRow, value);
+        get => Kind == RowKind.Blank;
+        set => Kind = value ? RowKind.Blank : RowKind.Component;
     }
 
-    /// <summary>
-    /// Флаг изменений пользователем.
-    /// </summary>
-    public bool IsModified
+    public bool IsReserveRow => Kind == RowKind.Reserve;
+    public bool IsContinuationRow => Kind == RowKind.WrappedContinuation;
+
+    public bool IsModified { get => _isModified; set => SetField(ref _isModified, value); }
+    public bool IsSelected { get => _isSelected; set => SetField(ref _isSelected, value); }
+    public bool IsSolidWorksLinked { get => _isSolidWorksLinked; set => SetField(ref _isSolidWorksLinked, value); }
+
+    private void OnCellMutated()
     {
-        get => _isModified;
-        set => SetField(ref _isModified, value);
+        IsModified = true;
+        ContentEdited?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>
-    /// Флаг выбора строки в интерфейсе.
-    /// </summary>
-    public bool IsSelected
+    public SpecificationRowViewModel Clone() => new()
     {
-        get => _isSelected;
-        set => SetField(ref _isSelected, value);
-    }
+        _id                 = _id,
+        _kind               = _kind,
+        _sectionType        = _sectionType,
+        _format             = _format,
+        _zone               = _zone,
+        _position           = _position,
+        _positionDirective  = _positionDirective,
+        _isPositionLocked   = _isPositionLocked,
+        _designation        = _designation,
+        _name               = _name,
+        _quantity           = _quantity,
+        _unit               = _unit,
+        _note               = _note,
+        _section            = _section,
+        _cadFilePath        = _cadFilePath,
+        _cadConfiguration   = _cadConfiguration,
+        _wrapBreaksRaw      = _wrapBreaksRaw,
+        _isModified         = _isModified,
+        _isSolidWorksLinked = _isSolidWorksLinked,
+        _rowNumber          = _rowNumber
+    };
 
-    /// <summary>
-    /// Флаг привязки к активной детали/компоненту SolidWorks.
-    /// </summary>
-    public bool IsSolidWorksLinked
+    public SpecificationRow ToCoreRow()
     {
-        get => _isSolidWorksLinked;
-        set => SetField(ref _isSolidWorksLinked, value);
+        int? posNum = int.TryParse(Position, NumberStyles.Integer, CultureInfo.InvariantCulture, out var p) ? p : null;
+        double? numQty = double.TryParse(Quantity.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var q) ? q : null;
+
+        return new SpecificationRow
+        {
+            Id                 = Id,
+            RowIndex           = RowNumber,
+            Kind               = Kind,
+            Section            = SectionType,
+            Format             = Format,
+            Zone               = Zone,
+            Position           = Position,
+            PositionNumber     = posNum,
+            PositionDirective  = PositionDirective,
+            IsPositionLocked   = IsPositionLocked,
+            Designation        = Designation,
+            Name               = Name,
+            Quantity           = Quantity,
+            NumericQuantity    = numQty,
+            Unit               = Unit,
+            Note               = Note,
+            CadFilePath        = CadFilePath,
+            CadConfiguration   = CadConfiguration,
+            WrapBreaksRaw      = WrapBreaksRaw,
+            IsModified         = IsModified,
+            IsSolidWorksLinked = IsSolidWorksLinked
+        };
     }
 
-    /// <summary>
-    /// Создает заголовок раздела спецификации.
-    /// </summary>
+    public static SpecificationRowViewModel FromCoreRow(SpecificationRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return new SpecificationRowViewModel
+        {
+            _id                 = string.IsNullOrWhiteSpace(row.Id) ? Guid.NewGuid().ToString("N") : row.Id,
+            _kind               = row.Kind,
+            _sectionType        = row.Section,
+            _section            = row.Section.GetRussianTitle(),
+            _format             = row.Format ?? string.Empty,
+            _zone               = row.Zone ?? string.Empty,
+            _position           = row.Position ?? string.Empty,
+            _positionDirective  = row.PositionDirective ?? string.Empty,
+            _isPositionLocked   = row.IsPositionLocked,
+            _designation        = row.Designation ?? string.Empty,
+            _name               = row.Name ?? string.Empty,
+            _quantity           = row.Quantity ?? string.Empty,
+            _unit               = row.Unit ?? string.Empty,
+            _note               = row.Note ?? string.Empty,
+            _cadFilePath        = row.CadFilePath ?? string.Empty,
+            _cadConfiguration   = row.CadConfiguration ?? string.Empty,
+            _wrapBreaksRaw      = row.WrapBreaksRaw ?? string.Empty,
+            _isModified         = row.IsModified,
+            _isSolidWorksLinked = row.IsSolidWorksLinked,
+            _rowNumber          = row.RowIndex
+        };
+    }
+
+    public static SpecificationRowViewModel CreateHeader(SectionType sectionType, string? customTitle = null) => new()
+    {
+        _kind        = RowKind.SectionHeader,
+        _sectionType = sectionType,
+        _section     = sectionType.GetRussianTitle(),
+        _name        = string.IsNullOrWhiteSpace(customTitle) ? sectionType.GetRussianTitle() : customTitle
+    };
+
     public static SpecificationRowViewModel CreateHeader(string sectionName)
     {
-        return new SpecificationRowViewModel
-        {
-            Section = sectionName,
-            Name = sectionName,
-            IsSectionHeader = true
-        };
+        var secType = SectionTypeExtensions.TryParseSection(sectionName, out var parsed)
+            ? parsed
+            : SectionType.Parts;
+        return CreateHeader(secType, sectionName);
     }
 
-    /// <summary>
-    /// Создает пустую разделительную строку.
-    /// </summary>
-    public static SpecificationRowViewModel CreateBlank(string sectionName = "")
+    public static SpecificationRowViewModel CreateBlank(SectionType sectionType = SectionType.Parts) => new()
     {
-        return new SpecificationRowViewModel
-        {
-            Section = sectionName,
-            IsBlankRow = true
-        };
+        _kind        = RowKind.Blank,
+        _sectionType = sectionType,
+        _section     = sectionType.GetRussianTitle()
+    };
+
+    public static SpecificationRowViewModel CreateBlank(string sectionName)
+    {
+        var secType = SectionTypeExtensions.TryParseSection(sectionName, out var parsed)
+            ? parsed
+            : SectionType.Parts;
+        return CreateBlank(secType);
     }
 
-    /// <summary>
-    /// Создает строку компонента спецификации.
-    /// </summary>
+    public static SpecificationRowViewModel CreateReserve(SectionType sectionType = SectionType.Parts) => new()
+    {
+        _kind        = RowKind.Reserve,
+        _sectionType = sectionType,
+        _section     = sectionType.GetRussianTitle()
+    };
+
     public static SpecificationRowViewModel CreateRow(
         string format,
         string zone,
@@ -189,62 +306,76 @@ public class SpecificationRowViewModel : ViewModelBase
         string quantity,
         string note,
         string section,
-        bool isLinked = true)
+        bool isLinked = false)
     {
+        var secType = SectionTypeExtensions.TryParseSection(section, out var parsed)
+            ? parsed
+            : SectionType.Parts;
+
         return new SpecificationRowViewModel
         {
-            Format = format,
-            Zone = zone,
-            Position = position,
-            Designation = designation,
-            Name = name,
-            Quantity = quantity,
-            Note = note,
-            Section = section,
-            IsSolidWorksLinked = isLinked
+            _kind               = RowKind.Component,
+            _sectionType        = secType,
+            _section            = secType.GetRussianTitle(),
+            _format             = format,
+            _zone               = zone,
+            _position           = position,
+            _designation        = designation,
+            _name               = name,
+            _quantity           = quantity,
+            _note               = note,
+            _isSolidWorksLinked = isLinked
         };
     }
 }
 
 /// <summary>
-/// ViewModel для табличного редактора спецификации: управление строками, редактирование ячеек, вставка и удаление.
+/// Полноценный табличный редактор спецификации с поддержкой Undo/Redo, 8 разделов ГОСТ 2.106,
+/// резервных строк, сортировки, автопереноса длинных строк, БЧ и прямой интеграции с <see cref="SWSpec.Core"/>.
 /// </summary>
 public class TableEditorViewModel : ViewModelBase
 {
+    private const int MaxUndoDepth = 50;
+
+    private readonly Stack<List<SpecificationRowViewModel>> _undoStack = new();
+    private readonly Stack<List<SpecificationRowViewModel>> _redoStack = new();
+    private readonly SortEngine _sortEngine = new();
+    private readonly TextWrappingService _wrappingService = new();
+    private readonly PositionNumberingService _numberingService = new();
+
     private SpecificationRowViewModel? _selectedRow;
     private int _selectedIndex = -1;
     private bool _isCellEditing;
+    private bool _suppressCellNotifications;
 
     public TableEditorViewModel()
     {
         Rows = new ObservableCollection<SpecificationRowViewModel>();
 
-        // Команды управления таблицей
-        InsertRowCommand = new RelayCommand(InsertRow, () => true);
-        DeleteRowCommand = new RelayCommand(DeleteSelectedRow, () => SelectedRow != null);
-        MoveRowUpCommand = new RelayCommand(MoveSelectedRowUp, CanMoveRowUp);
-        MoveRowDownCommand = new RelayCommand(MoveSelectedRowDown, CanMoveRowDown);
-        AddSectionHeaderCommand = new RelayCommand(AddSectionHeader);
-        AddBlankRowCommand = new RelayCommand(AddBlankRow);
-        RenumberCommand = new RelayCommand(RenumberPositions);
-        ClearAllCommand = new RelayCommand(ClearAllRows);
+        InsertRowCommand          = new RelayCommand(InsertRow);
+        DeleteRowCommand          = new RelayCommand(DeleteSelectedRow, () => SelectedRow != null);
+        DuplicateRowCommand       = new RelayCommand(DuplicateSelectedRow, () => SelectedRow != null);
+        MoveRowUpCommand          = new RelayCommand(MoveSelectedRowUp, CanMoveRowUp);
+        MoveRowDownCommand        = new RelayCommand(MoveSelectedRowDown, CanMoveRowDown);
+        AddSectionHeaderCommand   = new RelayCommand(AddSectionHeaderByParameter);
+        AddBlankRowCommand        = new RelayCommand(AddBlankRow);
+        AddReserveRowCommand      = new RelayCommand(AddReserveRow);
+        ToggleBchCommand          = new RelayCommand(ToggleBchOnSelectedRow, () => SelectedRow != null && SelectedRow.Kind == RowKind.Component);
+        TogglePositionLockCommand = new RelayCommand(TogglePositionLockOnSelectedRow, () => SelectedRow != null && SelectedRow.Kind == RowKind.Component);
+        SortAllSectionsCommand    = new RelayCommand(SortAllSections);
+        WrapLongLinesCommand      = new RelayCommand(WrapLongLines);
+        RenumberCommand           = new RelayCommand(RenumberPositions);
+        UndoCommand               = new RelayCommand(Undo, () => CanUndo);
+        RedoCommand               = new RelayCommand(Redo, () => CanRedo);
+        ClearAllCommand           = new RelayCommand(ClearAllRows);
 
         LoadSampleData();
     }
 
-    /// <summary>
-    /// Событие изменения набора строк таблицы для синхронизации с деревом и предпросмотром.
-    /// </summary>
     public event EventHandler? RowsChanged;
 
-    /// <summary>
-    /// Коллекция строк спецификации (компоненты, заголовки разделов, пустые строки).
-    /// </summary>
     public ObservableCollection<SpecificationRowViewModel> Rows { get; }
 
-    /// <summary>
-    /// Текущая выбранная строка в таблице.
-    /// </summary>
     public SpecificationRowViewModel? SelectedRow
     {
         get => _selectedRow;
@@ -254,73 +385,419 @@ public class TableEditorViewModel : ViewModelBase
             {
                 OnPropertyChanged(nameof(HasSelectedRow));
                 OnPropertyChanged(nameof(SelectedPositionInfo));
-                (DeleteRowCommand as RelayCommand)?.RaiseCanExecuteChanged();
-                (MoveRowUpCommand as RelayCommand)?.RaiseCanExecuteChanged();
-                (MoveRowDownCommand as RelayCommand)?.RaiseCanExecuteChanged();
+                RaiseCommandStates();
             }
         }
     }
 
-    /// <summary>
-    /// Индекс выбранной строки в таблице.
-    /// </summary>
     public int SelectedIndex
     {
         get => _selectedIndex;
         set => SetField(ref _selectedIndex, value);
     }
 
-    /// <summary>
-    /// Флаг наличия выбранной строки.
-    /// </summary>
     public bool HasSelectedRow => SelectedRow != null;
 
-    /// <summary>
-    /// Флаг режима редактирования ячейки.
-    /// </summary>
     public bool IsCellEditing
     {
         get => _isCellEditing;
         set => SetField(ref _isCellEditing, value);
     }
 
-    /// <summary>
-    /// Информационная строка о выбранной позиции для статус-бара.
-    /// </summary>
+    public bool CanUndo => _undoStack.Count > 0;
+    public bool CanRedo => _redoStack.Count > 0;
+
     public string SelectedPositionInfo
     {
         get
         {
             if (SelectedRow == null) return "Строка не выбрана";
-            if (SelectedRow.IsSectionHeader) return $"Заголовок: {SelectedRow.Name}";
+            if (SelectedRow.IsSectionHeader) return $"Раздел: {SelectedRow.Name}";
+            if (SelectedRow.IsReserveRow) return $"Резервная строка ({SelectedRow.Section})";
             if (SelectedRow.IsBlankRow) return "Пустая строка";
-            return $"Поз. {SelectedRow.Position} — {SelectedRow.Name}";
+            if (SelectedRow.IsContinuationRow) return $"Продолжение: {SelectedRow.Name}";
+            var posText = string.IsNullOrWhiteSpace(SelectedRow.Position) ? "б/н" : $"Поз. {SelectedRow.Position}";
+            var lockMark = SelectedRow.IsPositionLocked ? " [фикс.]" : string.Empty;
+            return $"{posText}{lockMark} — {SelectedRow.Name}";
         }
     }
 
-    /// <summary>
-    /// Общее количество строк.
-    /// </summary>
     public int TotalRowsCount => Rows.Count;
 
-    // Команды
     public ICommand InsertRowCommand { get; }
     public ICommand DeleteRowCommand { get; }
+    public ICommand DuplicateRowCommand { get; }
     public ICommand MoveRowUpCommand { get; }
     public ICommand MoveRowDownCommand { get; }
     public ICommand AddSectionHeaderCommand { get; }
     public ICommand AddBlankRowCommand { get; }
+    public ICommand AddReserveRowCommand { get; }
+    public ICommand ToggleBchCommand { get; }
+    public ICommand TogglePositionLockCommand { get; }
+    public ICommand SortAllSectionsCommand { get; }
+    public ICommand WrapLongLinesCommand { get; }
     public ICommand RenumberCommand { get; }
+    public ICommand UndoCommand { get; }
+    public ICommand RedoCommand { get; }
     public ICommand ClearAllCommand { get; }
 
-    /// <summary>
-    /// Вставляет новую пустую строку компонента после текущей выбранной или в конец таблицы.
-    /// </summary>
+    public void PushUndoSnapshot()
+    {
+        var snapshot = Rows.Select(r => r.Clone()).ToList();
+        _undoStack.Push(snapshot);
+        if (_undoStack.Count > MaxUndoDepth)
+        {
+            var trimmed = _undoStack.Take(MaxUndoDepth).Reverse().ToList();
+            _undoStack.Clear();
+            foreach (var item in trimmed)
+            {
+                _undoStack.Push(item);
+            }
+        }
+
+        _redoStack.Clear();
+        RaiseUndoRedoState();
+    }
+
+    public void Undo()
+    {
+        if (!CanUndo) return;
+        _redoStack.Push(Rows.Select(r => r.Clone()).ToList());
+        RestoreSnapshot(_undoStack.Pop());
+        RaiseUndoRedoState();
+    }
+
+    public void Redo()
+    {
+        if (!CanRedo) return;
+        _undoStack.Push(Rows.Select(r => r.Clone()).ToList());
+        RestoreSnapshot(_redoStack.Pop());
+        RaiseUndoRedoState();
+    }
+
     public void InsertRow()
     {
-        var targetSection = SelectedRow?.Section ?? "Детали";
-        var newRow = SpecificationRowViewModel.CreateRow("A4", "", "", "", "Новый компонент", "1", "", targetSection, false);
+        PushUndoSnapshot();
+        var targetSection = ResolveActiveSection();
+        var defaultFmt = targetSection is SectionType.Parts or SectionType.AssemblyUnits ? "А4" : string.Empty;
+        var newRow = SpecificationRowViewModel.CreateRow(defaultFmt, "", "", "", "", "1", "", targetSection.GetRussianTitle(), isLinked: false);
+        InsertAtSelected(newRow);
+    }
 
+    public void DuplicateSelectedRow()
+    {
+        if (SelectedRow == null) return;
+        PushUndoSnapshot();
+        var copy = SelectedRow.Clone();
+        copy.Id = Guid.NewGuid().ToString("N");
+        copy.IsModified = true;
+        InsertAtSelected(copy);
+    }
+
+    public void DeleteSelectedRow()
+    {
+        if (SelectedRow == null) return;
+        PushUndoSnapshot();
+
+        int index = Rows.IndexOf(SelectedRow);
+        DetachRow(SelectedRow);
+        Rows.Remove(SelectedRow);
+
+        SelectedRow = Rows.Count > 0 ? Rows[Math.Min(index, Rows.Count - 1)] : null;
+        NotifyRowsChanged();
+    }
+
+    public void MoveSelectedRowUp()
+    {
+        if (!CanMoveRowUp() || SelectedRow == null) return;
+        PushUndoSnapshot();
+        int index = Rows.IndexOf(SelectedRow);
+        Rows.Move(index, index - 1);
+        RecomputeRowSections();
+        NotifyRowsChanged();
+    }
+
+    private bool CanMoveRowUp() => SelectedRow != null && Rows.IndexOf(SelectedRow) > 0;
+
+    public void MoveSelectedRowDown()
+    {
+        if (!CanMoveRowDown() || SelectedRow == null) return;
+        PushUndoSnapshot();
+        int index = Rows.IndexOf(SelectedRow);
+        Rows.Move(index, index + 1);
+        RecomputeRowSections();
+        NotifyRowsChanged();
+    }
+
+    private bool CanMoveRowDown() => SelectedRow != null && Rows.IndexOf(SelectedRow) < Rows.Count - 1;
+
+    public void AddSectionHeader() => AddSectionHeaderByParameter(SectionType.Parts);
+
+    public void AddSectionHeaderByParameter(object? parameter)
+    {
+        PushUndoSnapshot();
+        var secType = parameter switch
+        {
+            SectionType st => st,
+            string s when SectionTypeExtensions.TryParseSection(s, out var parsed) => parsed,
+            _ => SectionType.Parts
+        };
+
+        var header = SpecificationRowViewModel.CreateHeader(secType);
+        InsertAtSelected(header);
+    }
+
+    public void AddBlankRow()
+    {
+        PushUndoSnapshot();
+        var blank = SpecificationRowViewModel.CreateBlank(ResolveActiveSection());
+        InsertAtSelected(blank);
+    }
+
+    public void AddReserveRow()
+    {
+        PushUndoSnapshot();
+        var reserve = SpecificationRowViewModel.CreateReserve(ResolveActiveSection());
+        InsertAtSelected(reserve);
+    }
+
+    public void ToggleBchOnSelectedRow()
+    {
+        if (SelectedRow == null || SelectedRow.Kind != RowKind.Component) return;
+        PushUndoSnapshot();
+        SelectedRow.Format = string.Equals(SelectedRow.Format.Trim(), "БЧ", StringComparison.OrdinalIgnoreCase)
+            ? "А4"
+            : "БЧ";
+        NotifyRowsChanged();
+    }
+
+    public void TogglePositionLockOnSelectedRow()
+    {
+        if (SelectedRow == null || SelectedRow.Kind != RowKind.Component) return;
+        PushUndoSnapshot();
+        SelectedRow.IsPositionLocked = !SelectedRow.IsPositionLocked;
+        OnPropertyChanged(nameof(SelectedPositionInfo));
+        NotifyRowsChanged();
+    }
+
+    /// <summary>
+    /// Сортирует строки компонентов внутри каждого раздела по правилам ГОСТ 2.106 (<see cref="SortEngine"/>).
+    /// </summary>
+    public void SortAllSections()
+    {
+        PushUndoSnapshot();
+        RecomputeRowSections();
+
+        var rebuilt = new List<SpecificationRowViewModel>();
+        var currentBuffer = new List<SpecificationRowViewModel>();
+        var currentSec = SectionType.Documentation;
+
+        void FlushBuffer()
+        {
+            if (currentBuffer.Count == 0) return;
+            var coreRows = currentBuffer.Select(r => (Vm: r, Core: r.ToCoreRow())).ToList();
+            var comparer = _sortEngine.CreateRowComparer(currentSec);
+            coreRows.Sort((a, b) => comparer.Compare(a.Core, b.Core));
+            rebuilt.AddRange(coreRows.Select(x => x.Vm));
+            currentBuffer.Clear();
+        }
+
+        foreach (var row in Rows)
+        {
+            if (row.Kind == RowKind.Component)
+            {
+                currentSec = row.SectionType;
+                currentBuffer.Add(row);
+            }
+            else
+            {
+                FlushBuffer();
+                rebuilt.Add(row);
+                if (row.IsSectionHeader)
+                {
+                    currentSec = row.SectionType;
+                }
+            }
+        }
+
+        FlushBuffer();
+        ReplaceAllRows(rebuilt);
+    }
+
+    /// <summary>
+    /// Автоматически переносит длинные строки граф «Обозначение», «Наименование», «Примечание» по ГОСТ 2.304.
+    /// </summary>
+    public void WrapLongLines()
+    {
+        PushUndoSnapshot();
+        var coreRows = Rows.Select(r => r.ToCoreRow()).ToList();
+        var expanded = _wrappingService.ExpandWrappedRows(coreRows, BlankDimensionsConfig.CreateDefault());
+        ReplaceAllRows(expanded.Select(SpecificationRowViewModel.FromCoreRow).ToList());
+    }
+
+    /// <summary>
+    /// Перенумеровывает позиции через <see cref="PositionNumberingService"/> (пропуск «Документации», резервы, #, |N).
+    /// </summary>
+    public void RenumberPositions()
+    {
+        PushUndoSnapshot();
+        RecomputeRowSections();
+
+        var nextPos = 1;
+        var sharedGroups = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var currentSection = SectionType.Documentation;
+        var sectionBatch = new List<SpecificationRowViewModel>();
+
+        void FlushSection()
+        {
+            if (sectionBatch.Count == 0) return;
+            var coreSection = new SpecificationSection(currentSection)
+            {
+                ReservePositions = sectionBatch.Count(r => r.IsReserveRow)
+            };
+
+            var map = new List<(SpecificationRowViewModel Vm, SpecificationRow Core)>();
+            foreach (var vm in sectionBatch)
+            {
+                var core = vm.ToCoreRow();
+                coreSection.Rows.Add(core);
+                map.Add((vm, core));
+            }
+
+            nextPos = _numberingService.NumberSection(coreSection, nextPos, 1, null, sharedGroups);
+
+            _suppressCellNotifications = true;
+            try
+            {
+                foreach (var (vm, core) in map)
+                {
+                    vm.Position = core.Position;
+                }
+            }
+            finally
+            {
+                _suppressCellNotifications = false;
+            }
+
+            sectionBatch.Clear();
+        }
+
+        foreach (var row in Rows)
+        {
+            if (row.IsSectionHeader)
+            {
+                FlushSection();
+                currentSection = row.SectionType;
+            }
+            else
+            {
+                sectionBatch.Add(row);
+            }
+        }
+
+        FlushSection();
+        NotifyRowsChanged();
+    }
+
+    public void ClearAllRows()
+    {
+        PushUndoSnapshot();
+        foreach (var r in Rows) DetachRow(r);
+        Rows.Clear();
+        SelectedRow = null;
+        NotifyRowsChanged();
+    }
+
+    /// <summary>
+    /// Загружает строки в таблицу из корневого документа <see cref="SpecificationDocument"/>.
+    /// </summary>
+    public void LoadFromDocument(SpecificationDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        _undoStack.Clear();
+        _redoStack.Clear();
+        RaiseUndoRedoState();
+
+        var flat = document.GetAllFlatRows();
+        ReplaceAllRows(flat.Select(SpecificationRowViewModel.FromCoreRow).ToList());
+    }
+
+    /// <summary>
+    /// Записывает текущее содержимое таблицы обратно в <see cref="SpecificationDocument"/> (обновляя Sections и Pages).
+    /// </summary>
+    public void ExportToDocument(SpecificationDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        RecomputeRowSections();
+
+        var flatCoreRows = Rows.Select(r => r.ToCoreRow()).ToList();
+        document.Sections.Clear();
+
+        SpecificationSection? activeSection = null;
+        foreach (var coreRow in flatCoreRows)
+        {
+            if (coreRow.Kind == RowKind.SectionHeader)
+            {
+                activeSection = document.GetOrCreateSection(coreRow.Section);
+                if (!string.IsNullOrWhiteSpace(coreRow.Name))
+                {
+                    activeSection.Title = coreRow.Name;
+                }
+            }
+            else if (coreRow.Kind is RowKind.Component or RowKind.WrappedContinuation or RowKind.ConfigurationHeader or RowKind.VariableDataHeader)
+            {
+                activeSection ??= document.GetOrCreateSection(coreRow.Section);
+                activeSection.Rows.Add(coreRow);
+            }
+        }
+
+        var pagination = new PaginationEngine(document.Pagination);
+        document.Pages = pagination.PaginateFlatRows(flatCoreRows, document.Stamp);
+        document.Stamp.SheetNumber = 1;
+        document.Stamp.TotalSheets = document.Pages.Count;
+    }
+
+    /// <summary>
+    /// Находит первую строку указанного раздела для навигации из левого дерева документа.
+    /// </summary>
+    public SpecificationRowViewModel? FindSectionHeaderRow(SectionType sectionType) =>
+        Rows.FirstOrDefault(r => r.IsSectionHeader && r.SectionType == sectionType)
+        ?? Rows.FirstOrDefault(r => r.SectionType == sectionType);
+
+    private SectionType ResolveActiveSection()
+    {
+        if (SelectedRow != null)
+        {
+            return SelectedRow.SectionType;
+        }
+
+        return Rows.LastOrDefault()?.SectionType ?? SectionType.Parts;
+    }
+
+    private void RecomputeRowSections()
+    {
+        var current = SectionType.Documentation;
+        foreach (var row in Rows)
+        {
+            if (row.IsSectionHeader)
+            {
+                if (SectionTypeExtensions.TryParseSection(row.Name, out var parsed))
+                {
+                    row.SectionType = parsed;
+                }
+
+                current = row.SectionType;
+            }
+            else
+            {
+                row.SectionType = current;
+            }
+        }
+    }
+
+    private void InsertAtSelected(SpecificationRowViewModel newRow)
+    {
+        AttachRow(newRow);
         int insertIndex = SelectedRow != null ? Rows.IndexOf(SelectedRow) + 1 : Rows.Count;
         if (insertIndex < 0 || insertIndex > Rows.Count)
         {
@@ -329,186 +806,106 @@ public class TableEditorViewModel : ViewModelBase
 
         Rows.Insert(insertIndex, newRow);
         SelectedRow = newRow;
-        UpdateRowNumbers();
+        RecomputeRowSections();
         NotifyRowsChanged();
     }
 
-    /// <summary>
-    /// Удаляет выбранную строку из таблицы.
-    /// </summary>
-    public void DeleteSelectedRow()
+    private void RestoreSnapshot(List<SpecificationRowViewModel> snapshot)
     {
-        if (SelectedRow == null) return;
-
-        int index = Rows.IndexOf(SelectedRow);
-        Rows.Remove(SelectedRow);
-
-        if (Rows.Count > 0)
-        {
-            SelectedRow = Rows[Math.Min(index, Rows.Count - 1)];
-        }
-        else
-        {
-            SelectedRow = null;
-        }
-
-        UpdateRowNumbers();
-        NotifyRowsChanged();
+        ReplaceAllRows(snapshot.Select(r => r.Clone()).ToList());
     }
 
-    /// <summary>
-    /// Перемещает выбранную строку вверх.
-    /// </summary>
-    public void MoveSelectedRowUp()
+    private void ReplaceAllRows(List<SpecificationRowViewModel> newRows)
     {
-        if (SelectedRow == null) return;
-        int index = Rows.IndexOf(SelectedRow);
-        if (index > 0)
-        {
-            Rows.Move(index, index - 1);
-            UpdateRowNumbers();
-            NotifyRowsChanged();
-        }
-    }
-
-    private bool CanMoveRowUp() => SelectedRow != null && Rows.IndexOf(SelectedRow) > 0;
-
-    /// <summary>
-    /// Перемещает выбранную строку вниз.
-    /// </summary>
-    public void MoveSelectedRowDown()
-    {
-        if (SelectedRow == null) return;
-        int index = Rows.IndexOf(SelectedRow);
-        if (index >= 0 && index < Rows.Count - 1)
-        {
-            Rows.Move(index, index + 1);
-            UpdateRowNumbers();
-            NotifyRowsChanged();
-        }
-    }
-
-    private bool CanMoveRowDown() => SelectedRow != null && Rows.IndexOf(SelectedRow) < Rows.Count - 1;
-
-    /// <summary>
-    /// Добавляет строку заголовка раздела.
-    /// </summary>
-    public void AddSectionHeader()
-    {
-        var header = SpecificationRowViewModel.CreateHeader("Новый раздел");
-        int index = SelectedRow != null ? Rows.IndexOf(SelectedRow) + 1 : Rows.Count;
-        Rows.Insert(index, header);
-        SelectedRow = header;
-        UpdateRowNumbers();
-        NotifyRowsChanged();
-    }
-
-    /// <summary>
-    /// Добавляет пустую разделительную строку.
-    /// </summary>
-    public void AddBlankRow()
-    {
-        var blank = SpecificationRowViewModel.CreateBlank(SelectedRow?.Section ?? "");
-        int index = SelectedRow != null ? Rows.IndexOf(SelectedRow) + 1 : Rows.Count;
-        Rows.Insert(index, blank);
-        SelectedRow = blank;
-        UpdateRowNumbers();
-        NotifyRowsChanged();
-    }
-
-    /// <summary>
-    /// Пересчитывает сквозную нумерацию позиций по правилам ГОСТ 2.106.
-    /// </summary>
-    public void RenumberPositions()
-    {
-        int currentPos = 1;
-        foreach (var row in Rows)
-        {
-            if (row.IsSectionHeader || row.IsBlankRow)
-            {
-                continue;
-            }
-
-            // В разделе Документация позиции не проставляются по ГОСТ 2.106
-            if (string.Equals(row.Section, "Документация", StringComparison.OrdinalIgnoreCase))
-            {
-                row.Position = string.Empty;
-                continue;
-            }
-
-            row.Position = currentPos.ToString();
-            currentPos++;
-        }
-
-        NotifyRowsChanged();
-    }
-
-    /// <summary>
-    /// Очищает все строки таблицы.
-    /// </summary>
-    public void ClearAllRows()
-    {
+        foreach (var old in Rows) DetachRow(old);
         Rows.Clear();
-        SelectedRow = null;
+        foreach (var item in newRows)
+        {
+            AttachRow(item);
+            Rows.Add(item);
+        }
+
+        SelectedRow = Rows.FirstOrDefault(r => r.Kind == RowKind.Component) ?? Rows.FirstOrDefault();
         NotifyRowsChanged();
     }
 
-    /// <summary>
-    /// Перенумеровывает порядковые номера строк.
-    /// </summary>
+    private void AttachRow(SpecificationRowViewModel row) => row.ContentEdited += OnRowContentEdited;
+    private void DetachRow(SpecificationRowViewModel row) => row.ContentEdited -= OnRowContentEdited;
+
+    private void OnRowContentEdited(object? sender, EventArgs e)
+    {
+        if (_suppressCellNotifications) return;
+        OnPropertyChanged(nameof(SelectedPositionInfo));
+        RowsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     private void UpdateRowNumbers()
     {
         for (int i = 0; i < Rows.Count; i++)
         {
             Rows[i].RowNumber = i + 1;
         }
+
         OnPropertyChanged(nameof(TotalRowsCount));
     }
 
     private void NotifyRowsChanged()
     {
         UpdateRowNumbers();
+        RaiseCommandStates();
         RowsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>
-    /// Загружает реалистичный типовой набор данных спецификации по ГОСТ 2.106.
-    /// </summary>
+    private void RaiseCommandStates()
+    {
+        (DeleteRowCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (DuplicateRowCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (MoveRowUpCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (MoveRowDownCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (ToggleBchCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (TogglePositionLockCommand as RelayCommand)?.RaiseCanExecuteChanged();
+    }
+
+    private void RaiseUndoRedoState()
+    {
+        OnPropertyChanged(nameof(CanUndo));
+        OnPropertyChanged(nameof(CanRedo));
+        (UndoCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (RedoCommand as RelayCommand)?.RaiseCanExecuteChanged();
+    }
+
     private void LoadSampleData()
     {
-        Rows.Clear();
+        var sample = new List<SpecificationRowViewModel>
+        {
+            SpecificationRowViewModel.CreateHeader(SectionType.Documentation),
+            SpecificationRowViewModel.CreateBlank(SectionType.Documentation),
+            SpecificationRowViewModel.CreateRow("", "", "", "АБВГ.301182.001СБ", "Сборочный чертеж", "", "", "Документация"),
+            SpecificationRowViewModel.CreateBlank(SectionType.Documentation),
 
-        // 1. Документация
-        Rows.Add(SpecificationRowViewModel.CreateHeader("Документация"));
-        Rows.Add(SpecificationRowViewModel.CreateRow("A3", "", "", "АБВГ.461122.001 СБ", "Сборочный чертеж", "", "", "Документация"));
-        Rows.Add(SpecificationRowViewModel.CreateRow("A4", "", "", "АБВГ.461122.001 ТУ", "Технические условия", "", "", "Документация"));
-        Rows.Add(SpecificationRowViewModel.CreateBlank("Документация"));
+            SpecificationRowViewModel.CreateHeader(SectionType.AssemblyUnits),
+            SpecificationRowViewModel.CreateBlank(SectionType.AssemblyUnits),
+            SpecificationRowViewModel.CreateRow("А4", "", "1", "АБВГ.301182.010", "Рукоятка", "1", "", "Сборочные единицы"),
+            SpecificationRowViewModel.CreateBlank(SectionType.AssemblyUnits),
 
-        // 2. Сборочные единицы
-        Rows.Add(SpecificationRowViewModel.CreateHeader("Сборочные единицы"));
-        Rows.Add(SpecificationRowViewModel.CreateRow("A4", "", "1", "АБВГ.468111.002", "Блок питания", "1", "", "Сборочные единицы"));
-        Rows.Add(SpecificationRowViewModel.CreateBlank("Сборочные единицы"));
+            SpecificationRowViewModel.CreateHeader(SectionType.Parts),
+            SpecificationRowViewModel.CreateBlank(SectionType.Parts),
+            SpecificationRowViewModel.CreateRow("А4", "", "2", "АБВГ.713141.001", "Вилка наружная", "1", "", "Детали"),
+            SpecificationRowViewModel.CreateRow("А4", "", "3", "АБВГ.713141.002", "Вилка внутренняя", "1", "", "Детали"),
+            SpecificationRowViewModel.CreateRow("БЧ", "", "4", "АБВГ.715112.003", "Ось", "2", "", "Детали"),
+            SpecificationRowViewModel.CreateBlank(SectionType.Parts),
 
-        // 3. Детали
-        Rows.Add(SpecificationRowViewModel.CreateHeader("Детали"));
-        Rows.Add(SpecificationRowViewModel.CreateRow("A4", "", "2", "АБВГ.732111.003", "Корпус", "1", "", "Детали"));
-        Rows.Add(SpecificationRowViewModel.CreateRow("A4", "", "3", "АБВГ.732111.004", "Крышка", "1", "", "Детали"));
-        Rows.Add(SpecificationRowViewModel.CreateRow("A4", "", "4", "АБВГ.713141.005", "Втулка дистанционная", "4", "", "Детали"));
-        Rows.Add(SpecificationRowViewModel.CreateRow("БЧ", "", "5", "АБВГ.758111.006", "Пластина опорная", "2", "Лист 2.0 ГОСТ 19903-74", "Детали"));
-        Rows.Add(SpecificationRowViewModel.CreateBlank("Детали"));
+            SpecificationRowViewModel.CreateHeader(SectionType.StandardProducts),
+            SpecificationRowViewModel.CreateBlank(SectionType.StandardProducts),
+            SpecificationRowViewModel.CreateRow("", "", "5", "", "Болт М8х25 ГОСТ 7805-70", "4", "", "Стандартные изделия"),
+            SpecificationRowViewModel.CreateRow("", "", "6", "", "Шайба 8 ГОСТ 11371-78", "4", "", "Стандартные изделия"),
+            SpecificationRowViewModel.CreateBlank(SectionType.StandardProducts),
 
-        // 4. Стандартные изделия
-        Rows.Add(SpecificationRowViewModel.CreateHeader("Стандартные изделия"));
-        Rows.Add(SpecificationRowViewModel.CreateRow("", "", "6", "", "Болт М6-6gх20.58 ГОСТ 7798-70", "8", "", "Стандартные изделия"));
-        Rows.Add(SpecificationRowViewModel.CreateRow("", "", "7", "", "Гайка М6-6H.5 ГОСТ 5915-70", "8", "", "Стандартные изделия"));
-        Rows.Add(SpecificationRowViewModel.CreateRow("", "", "8", "", "Шайба 6.01 ГОСТ 11371-78", "8", "", "Стандартные изделия"));
-        Rows.Add(SpecificationRowViewModel.CreateBlank("Стандартные изделия"));
+            SpecificationRowViewModel.CreateHeader(SectionType.Materials),
+            SpecificationRowViewModel.CreateBlank(SectionType.Materials),
+            SpecificationRowViewModel.CreateRow("", "", "7", "", "Сталь 45 ГОСТ 1050-88", "", "1.2 кг", "Материалы")
+        };
 
-        // 5. Материалы
-        Rows.Add(SpecificationRowViewModel.CreateHeader("Материалы"));
-        Rows.Add(SpecificationRowViewModel.CreateRow("", "", "", "", "Смазка ЦИАТИМ-201 ГОСТ 6267-74", "0.05 кг", "", "Материалы"));
-
-        UpdateRowNumbers();
-        SelectedRow = Rows.FirstOrDefault(r => !r.IsSectionHeader && !r.IsBlankRow);
+        ReplaceAllRows(sample);
     }
 }

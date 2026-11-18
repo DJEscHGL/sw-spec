@@ -360,9 +360,13 @@ class CanonicalTemplateEngine:
         doc_name = str(doc_info.get("name", "Спецификация") or "")
         doc_dev = str(doc_info.get("developer", "") or "")
         doc_check = str(doc_info.get("checker", "") or "")
+        doc_tech = str(doc_info.get("tech_checker", "") or "")
         doc_norm = str(doc_info.get("norm_checker", "") or "")
         doc_appr = str(doc_info.get("approver", "") or "")
         doc_comp = str(doc_info.get("company", "") or "")
+        doc_lit1 = str(doc_info.get("letter1", "") or "")
+        doc_lit2 = str(doc_info.get("letter2", "") or "")
+        doc_lit3 = str(doc_info.get("letter3", "") or "")
 
         # Instant clone from pre-cleaned in-memory PDF buffer (0 redactions!)
         clean_doc = pymupdf.open("pdf", self._clean_template_bytes)
@@ -385,10 +389,19 @@ class CanonicalTemplateEngine:
             self._draw_left(page1, doc_dev, (103.8, 168.4), 762.84, size=self.SZ_STAMP_SMALL, pad_left=3.0)
         if doc_check:
             self._draw_left(page1, doc_check, (103.8, 168.4), 776.88, size=self.SZ_STAMP_SMALL, pad_left=3.0)
+        if doc_tech:
+            self._draw_left(page1, doc_tech, (103.8, 168.4), 790.98, size=self.SZ_STAMP_SMALL, pad_left=3.0)
         if doc_norm:
             self._draw_left(page1, doc_norm, (103.8, 168.4), 805.08, size=self.SZ_STAMP_SMALL, pad_left=3.0)
         if doc_appr:
             self._draw_left(page1, doc_appr, (103.8, 168.4), 819.12, size=self.SZ_STAMP_SMALL, pad_left=3.0)
+
+        if doc_lit1:
+            self._draw_centered(page1, doc_lit1, (434.9, 449.0), 776.88, size=self.SZ_STAMP_SMALL, pad=0.5)
+        if doc_lit2:
+            self._draw_centered(page1, doc_lit2, (449.0, 463.0), 776.88, size=self.SZ_STAMP_SMALL, pad=0.5)
+        if doc_lit3:
+            self._draw_centered(page1, doc_lit3, (463.0, 477.0), 776.88, size=self.SZ_STAMP_SMALL, pad=0.5)
 
         self._draw_centered(page1, "1", (477.0, 519.2), 776.88, size=self.SZ_STAMP_SMALL)
         self._draw_centered(page1, str(total_sheets), (519.2, 575.3), 776.88, size=self.SZ_STAMP_SMALL)

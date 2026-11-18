@@ -52,6 +52,9 @@ public sealed class SpecificationRow
     /// <summary>Числовое количество (для агрегации и расчетов).</summary>
     public double? NumericQuantity { get; set; }
 
+    /// <summary>Единица измерения (пусто для штучных, «кг», «м», «л» для материалов).</summary>
+    public string Unit { get; set; } = string.Empty;
+
     /// <summary>Графа «Примечание».</summary>
     public string Note { get; set; } = string.Empty;
 
@@ -60,6 +63,15 @@ public sealed class SpecificationRow
 
     /// <summary>Идентификатор связанного исходного компонента (<see cref="ComponentItem.Id"/>).</summary>
     public string? SourceComponentId { get; set; }
+
+    /// <summary>Путь к файлу модели SolidWorks, связанной с этой строкой.</summary>
+    public string CadFilePath { get; set; } = string.Empty;
+
+    /// <summary>Имя конфигурации связанной модели SolidWorks.</summary>
+    public string CadConfiguration { get; set; } = string.Empty;
+
+    /// <summary>Исходная строка атрибута «Переносы» формата SWR ($N$Значение).</summary>
+    public string WrapBreaksRaw { get; set; } = string.Empty;
 
     /// <summary>Ключ группировки одинаковых компонентов (для присвоения единой позиции).</summary>
     public string GroupKey { get; set; } = string.Empty;
@@ -177,9 +189,13 @@ public sealed class SpecificationRow
         Name                    = Name,
         Quantity                = Quantity,
         NumericQuantity         = NumericQuantity,
+        Unit                    = Unit,
         Note                    = Note,
         ConfigurationQuantities = new Dictionary<string, string>(ConfigurationQuantities, StringComparer.OrdinalIgnoreCase),
         SourceComponentId       = SourceComponentId,
+        CadFilePath             = CadFilePath,
+        CadConfiguration        = CadConfiguration,
+        WrapBreaksRaw           = WrapBreaksRaw,
         GroupKey                = GroupKey,
         ExecutionSuffix         = ExecutionSuffix,
         IsModified              = IsModified,

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using SWSpec.Core.Configuration;
 using SWSpec.Core.Enums;
 
 namespace SWSpec.Core.Models;
@@ -14,7 +15,13 @@ public sealed class SpecificationDocument
     public string Format { get; set; } = "swspec";
 
     /// <summary>Версия схемы файла .swspec.</summary>
-    public string SchemaVersion { get; set; } = "1.0";
+    public string SchemaVersion { get; set; } = "2.0";
+
+    /// <summary>Версия приложения, создавшего или сохранившего документ.</summary>
+    public string AppVersion { get; set; } = "1.0.0";
+
+    /// <summary>Метка времени первичного создания документа.</summary>
+    public DateTime CreatedAt { get; set; } = DateTime.Now;
 
     /// <summary>Метка времени последнего сохранения.</summary>
     public DateTime SavedAt { get; set; } = DateTime.Now;
@@ -30,6 +37,21 @@ public sealed class SpecificationDocument
 
     /// <summary>Активная (базовая) конфигурация сборки.</summary>
     public string ActiveConfiguration { get; set; } = string.Empty;
+
+    /// <summary>Версия SolidWorks, использованная при последней синхронизации.</summary>
+    public string SolidWorksVersion { get; set; } = string.Empty;
+
+    /// <summary>Дата и время последней синхронизации со сборкой SolidWorks.</summary>
+    public DateTime? LastSyncedAt { get; set; }
+
+    /// <summary>Имя активного профиля основной надписи (White-Label).</summary>
+    public string ProfileName { get; set; } = "default";
+
+    /// <summary>Включен ли автоматический перенос длинных строк для данного документа.</summary>
+    public bool AutoWrapText { get; set; } = true;
+
+    /// <summary>Параметры пагинации (26/30 строк, отступы, резервы) данного документа.</summary>
+    public PaginationSettings Pagination { get; set; } = new();
 
     /// <summary>Данные основной и дополнительной надписи (штампа).</summary>
     public StampData Stamp { get; set; } = new();

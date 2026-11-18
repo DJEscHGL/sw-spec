@@ -1,73 +1,74 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows.Input;
+using SWSpec.Core.Models;
 
 namespace SWSpec.UI.ViewModels;
 
 /// <summary>
 /// ViewModel для векторного предпросмотра листа спецификации 1:1 по ГОСТ 2.104 / 2.106:
-/// навигация по страницам (Форма 1 и 1а), масштабирование, параметры штампа,
-/// боковые инвентарные графы и расчет 29/32 строк сетки спецификации.
+/// навигация по страницам (Форма 2 — 26 строк, Форма 2а — 30 строк), масштабирование,
+/// параметры основной и дополнительной надписей (строго White-Label).
 /// </summary>
 public class SheetPreviewViewModel : ViewModelBase
 {
-    public const int FirstSheetCapacity = 29;
-    public const int SubsequentSheetCapacity = 32;
+    public const int FirstSheetCapacity = 26;
+    public const int SubsequentSheetCapacity = 30;
 
     private int _currentPage = 1;
     private int _totalPages = 1;
     private double _zoomLevel = 1.0;
     private List<SpecificationRowViewModel> _allRows = new();
 
-    // Поля основной надписи (штамп ГОСТ 2.104-2006)
-    private string _documentDesignation = "АБВГ.461122.001";
-    private string _documentName = "Блок управления\nСпецификация";
-    private string _developer = "Иванов";
-    private string _checker = "Петров";
-    private string _techControl = "Сидоров";
-    private string _normControl = "Кузнецов";
-    private string _approver = "Смирнов";
-    private string _organization = "АО КБ \"АВТОМАТИКА\"";
-    private string _letter1 = "О";
-    private string _letter2 = "1";
-    private string _letter3 = "";
+    // Поля основной надписи (штамп ГОСТ 2.104-2006 — строго White-Label, пустые по умолчанию)
+    private string _documentDesignation = "АБВГ.301182.001";
+    private string _documentName = "Спецификация";
+    private string _developer = string.Empty;
+    private string _developedDate = string.Empty;
+    private string _checker = string.Empty;
+    private string _checkedDate = string.Empty;
+    private string _techControl = string.Empty;
+    private string _techControlDate = string.Empty;
+    private string _normControl = string.Empty;
+    private string _normControlDate = string.Empty;
+    private string _approver = string.Empty;
+    private string _approvedDate = string.Empty;
+    private string _organization = string.Empty;
+    private string _department = string.Empty;
+    private string _letter1 = string.Empty;
+    private string _letter2 = string.Empty;
+    private string _letter3 = string.Empty;
 
     // Поля дополнительных и боковых инвентарных граф (ГОСТ 2.104, графы 19-25)
-    private string _inventoryNumber = "";
-    private string _signAndDate = "";
-    private string _replInventoryNumber = "";
-    private string _duplicateNumber = "";
-    private string _duplicateSignAndDate = "";
-    private string _referenceNumber = "";
-    private string _firstApplication = "";
+    private string _inventoryNumber = string.Empty;
+    private string _signAndDate = string.Empty;
+    private string _replInventoryNumber = string.Empty;
+    private string _duplicateNumber = string.Empty;
+    private string _duplicateSignAndDate = string.Empty;
+    private string _referenceNumber = string.Empty;
+    private string _firstApplication = string.Empty;
 
     public SheetPreviewViewModel()
     {
         SheetRows = new ObservableCollection<SpecificationRowViewModel>();
 
-        // Команды постраничной навигации
         NextPageCommand = new RelayCommand(GoToNextPage, () => CanGoNext);
         PrevPageCommand = new RelayCommand(GoToPrevPage, () => CanGoPrev);
         FirstPageCommand = new RelayCommand(GoToFirstPage, () => CurrentPage > 1);
         LastPageCommand = new RelayCommand(GoToLastPage, () => CurrentPage < TotalPages);
 
-        // Команды масштабирования
         ZoomInCommand = new RelayCommand(ZoomIn, () => ZoomLevel < 3.0);
         ZoomOutCommand = new RelayCommand(ZoomOut, () => ZoomLevel > 0.3);
         ResetZoomCommand = new RelayCommand(ResetZoom);
         FitToWidthCommand = new RelayCommand(FitToWidth);
         FitToPageCommand = new RelayCommand(FitToPage);
 
-        // Экспорт и печать
         PrintCommand = new RelayCommand(ExecutePrint);
         ExportPdfCommand = new RelayCommand(ExecuteExportPdf);
     }
 
-    /// <summary>
-    /// Текущая отображаемая страница (1-based).
-    /// </summary>
     public int CurrentPage
     {
         get => _currentPage;
@@ -91,9 +92,6 @@ public class SheetPreviewViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// Общее количество страниц спецификации.
-    /// </summary>
     public int TotalPages
     {
         get => _totalPages;
@@ -114,9 +112,6 @@ public class SheetPreviewViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// Масштаб отображения чертежного листа (1.0 = 100%).
-    /// </summary>
     public double ZoomLevel
     {
         get => _zoomLevel;
@@ -132,171 +127,49 @@ public class SheetPreviewViewModel : ViewModelBase
         }
     }
 
-    /// <summary>
-    /// Текстовое представление масштаба: "100%", "125%".
-    /// </summary>
     public string ZoomPercentageText => $"{Math.Round(ZoomLevel * 100)}%";
-
-    /// <summary>
-    /// Флаг первого листа (Форма 1 / Форма 2 с большим штампом 40 мм).
-    /// </summary>
     public bool IsFirstSheet => CurrentPage == 1;
-
-    /// <summary>
-    /// Наименование формы бланка по ГОСТ 2.106.
-    /// </summary>
-    public string CurrentFormName => IsFirstSheet ? "Форма 1 (Лист 1)" : "Форма 1а (Последующий лист)";
-
-    /// <summary>
-    /// Строка состояния страницы: "Лист 1 из 2".
-    /// </summary>
+    public string CurrentFormName => IsFirstSheet ? "Форма 2 (Лист 1)" : "Форма 2а (Последующий лист)";
     public string PageStatusText => $"Лист {CurrentPage} из {TotalPages}";
-
     public bool CanGoNext => CurrentPage < TotalPages;
     public bool CanGoPrev => CurrentPage > 1;
 
-    /// <summary>
-    /// Коллекция строк спецификации, приходящихся на текущий лист (дополнена пустыми строками до полной сетки 29/32 строк).
-    /// </summary>
     public ObservableCollection<SpecificationRowViewModel> SheetRows { get; }
 
     #region Свойства штампа (Основная надпись ГОСТ 2.104)
 
-    public string DocumentDesignation
-    {
-        get => _documentDesignation;
-        set => SetField(ref _documentDesignation, value);
-    }
-
-    public string DocumentName
-    {
-        get => _documentName;
-        set => SetField(ref _documentName, value);
-    }
-
-    public string Developer
-    {
-        get => _developer;
-        set => SetField(ref _developer, value);
-    }
-
-    public string Checker
-    {
-        get => _checker;
-        set => SetField(ref _checker, value);
-    }
-
-    public string TechControl
-    {
-        get => _techControl;
-        set => SetField(ref _techControl, value);
-    }
-
-    public string NormControl
-    {
-        get => _normControl;
-        set => SetField(ref _normControl, value);
-    }
-
-    public string Approver
-    {
-        get => _approver;
-        set => SetField(ref _approver, value);
-    }
-
-    public string Organization
-    {
-        get => _organization;
-        set => SetField(ref _organization, value);
-    }
-
-    public string Letter1
-    {
-        get => _letter1;
-        set => SetField(ref _letter1, value);
-    }
-
-    public string Letter2
-    {
-        get => _letter2;
-        set => SetField(ref _letter2, value);
-    }
-
-    public string Letter3
-    {
-        get => _letter3;
-        set => SetField(ref _letter3, value);
-    }
+    public string DocumentDesignation { get => _documentDesignation; set => SetField(ref _documentDesignation, value); }
+    public string DocumentName { get => _documentName; set => SetField(ref _documentName, value); }
+    public string Developer { get => _developer; set => SetField(ref _developer, value); }
+    public string DevelopedDate { get => _developedDate; set => SetField(ref _developedDate, value); }
+    public string Checker { get => _checker; set => SetField(ref _checker, value); }
+    public string CheckedDate { get => _checkedDate; set => SetField(ref _checkedDate, value); }
+    public string TechControl { get => _techControl; set => SetField(ref _techControl, value); }
+    public string TechControlDate { get => _techControlDate; set => SetField(ref _techControlDate, value); }
+    public string NormControl { get => _normControl; set => SetField(ref _normControl, value); }
+    public string NormControlDate { get => _normControlDate; set => SetField(ref _normControlDate, value); }
+    public string Approver { get => _approver; set => SetField(ref _approver, value); }
+    public string ApprovedDate { get => _approvedDate; set => SetField(ref _approvedDate, value); }
+    public string Organization { get => _organization; set => SetField(ref _organization, value); }
+    public string Department { get => _department; set => SetField(ref _department, value); }
+    public string Letter1 { get => _letter1; set => SetField(ref _letter1, value); }
+    public string Letter2 { get => _letter2; set => SetField(ref _letter2, value); }
+    public string Letter3 { get => _letter3; set => SetField(ref _letter3, value); }
 
     public string SheetNumber => CurrentPage.ToString();
     public string SheetsCount => TotalPages.ToString();
 
     #endregion
 
-    #region Боковые и дополнительные инвентарные графы (ГОСТ 2.104)
+    #region Боковые инвентарные графы (ГОСТ 2.104)
 
-    /// <summary>
-    /// Графа 19: Инв. № подл.
-    /// </summary>
-    public string InventoryNumber
-    {
-        get => _inventoryNumber;
-        set => SetField(ref _inventoryNumber, value);
-    }
-
-    /// <summary>
-    /// Графа 20: Подп. и дата
-    /// </summary>
-    public string SignAndDate
-    {
-        get => _signAndDate;
-        set => SetField(ref _signAndDate, value);
-    }
-
-    /// <summary>
-    /// Графа 22: Взам. инв. №
-    /// </summary>
-    public string ReplInventoryNumber
-    {
-        get => _replInventoryNumber;
-        set => SetField(ref _replInventoryNumber, value);
-    }
-
-    /// <summary>
-    /// Графа 21: Инв. № дубл.
-    /// </summary>
-    public string DuplicateNumber
-    {
-        get => _duplicateNumber;
-        set => SetField(ref _duplicateNumber, value);
-    }
-
-    /// <summary>
-    /// Графа 23: Подп. и дата (дубликат)
-    /// </summary>
-    public string DuplicateSignAndDate
-    {
-        get => _duplicateSignAndDate;
-        set => SetField(ref _duplicateSignAndDate, value);
-    }
-
-    /// <summary>
-    /// Графа 24: Справ. №
-    /// </summary>
-    public string ReferenceNumber
-    {
-        get => _referenceNumber;
-        set => SetField(ref _referenceNumber, value);
-    }
-
-    /// <summary>
-    /// Графа 25: Перв. примен.
-    /// </summary>
-    public string FirstApplication
-    {
-        get => _firstApplication;
-        set => SetField(ref _firstApplication, value);
-    }
+    public string InventoryNumber { get => _inventoryNumber; set => SetField(ref _inventoryNumber, value); }
+    public string SignAndDate { get => _signAndDate; set => SetField(ref _signAndDate, value); }
+    public string ReplInventoryNumber { get => _replInventoryNumber; set => SetField(ref _replInventoryNumber, value); }
+    public string DuplicateNumber { get => _duplicateNumber; set => SetField(ref _duplicateNumber, value); }
+    public string DuplicateSignAndDate { get => _duplicateSignAndDate; set => SetField(ref _duplicateSignAndDate, value); }
+    public string ReferenceNumber { get => _referenceNumber; set => SetField(ref _referenceNumber, value); }
+    public string FirstApplication { get => _firstApplication; set => SetField(ref _firstApplication, value); }
 
     #endregion
 
@@ -306,57 +179,100 @@ public class SheetPreviewViewModel : ViewModelBase
     public ICommand PrevPageCommand { get; }
     public ICommand FirstPageCommand { get; }
     public ICommand LastPageCommand { get; }
-
     public ICommand ZoomInCommand { get; }
     public ICommand ZoomOutCommand { get; }
     public ICommand ResetZoomCommand { get; }
     public ICommand FitToWidthCommand { get; }
     public ICommand FitToPageCommand { get; }
-
     public ICommand PrintCommand { get; }
     public ICommand ExportPdfCommand { get; }
 
     #endregion
 
+    /// <summary>
+    /// Загружает все 23 графы штампа из модели ядра <see cref="StampData"/>.
+    /// </summary>
+    public void LoadFromStamp(StampData stamp)
+    {
+        ArgumentNullException.ThrowIfNull(stamp);
+
+        DocumentDesignation = stamp.Designation;
+        DocumentName        = stamp.Name;
+        Organization        = stamp.Organization;
+        Department          = stamp.Department;
+        Developer           = stamp.DevelopedBy;
+        DevelopedDate       = stamp.DevelopedDate;
+        Checker             = stamp.CheckedBy;
+        CheckedDate         = stamp.CheckedDate;
+        TechControl         = stamp.TechControlBy;
+        TechControlDate     = stamp.TechControlDate;
+        NormControl         = stamp.NormControlBy;
+        NormControlDate     = stamp.NormControlDate;
+        Approver            = stamp.ApprovedBy;
+        ApprovedDate        = stamp.ApprovedDate;
+        Letter1             = stamp.Letter1;
+        Letter2             = stamp.Letter2;
+        Letter3             = stamp.Letter3;
+        FirstApplication    = stamp.PrimaryApplication;
+        ReferenceNumber     = stamp.ReferenceNumber;
+        InventoryNumber     = stamp.OriginalInventoryNumber;
+        ReplInventoryNumber = stamp.ReplacedInventoryNumber;
+        DuplicateNumber     = stamp.DuplicateInventoryNumber;
+    }
+
+    /// <summary>
+    /// Экспортирует текущие значения полей штампа в модель ядра <see cref="StampData"/>.
+    /// </summary>
+    public StampData ExportToStamp() => new()
+    {
+        Designation              = DocumentDesignation,
+        Name                     = DocumentName,
+        Organization             = Organization,
+        Department               = Department,
+        DevelopedBy              = Developer,
+        DevelopedDate            = DevelopedDate,
+        CheckedBy                = Checker,
+        CheckedDate              = CheckedDate,
+        TechControlBy            = TechControl,
+        TechControlDate          = TechControlDate,
+        NormControlBy            = NormControl,
+        NormControlDate          = NormControlDate,
+        ApprovedBy               = Approver,
+        ApprovedDate             = ApprovedDate,
+        Letter1                  = Letter1,
+        Letter2                  = Letter2,
+        Letter3                  = Letter3,
+        PrimaryApplication       = FirstApplication,
+        ReferenceNumber          = ReferenceNumber,
+        OriginalInventoryNumber  = InventoryNumber,
+        ReplacedInventoryNumber  = ReplInventoryNumber,
+        DuplicateInventoryNumber = DuplicateNumber,
+        SheetNumber              = CurrentPage,
+        TotalSheets              = TotalPages
+    };
+
     public void GoToNextPage()
     {
-        if (CanGoNext)
-        {
-            CurrentPage++;
-        }
+        if (CanGoNext) CurrentPage++;
     }
 
     public void GoToPrevPage()
     {
-        if (CanGoPrev)
-        {
-            CurrentPage--;
-        }
+        if (CanGoPrev) CurrentPage--;
     }
 
     public void GoToFirstPage() => CurrentPage = 1;
     public void GoToLastPage() => CurrentPage = TotalPages;
 
-    public void ZoomIn() => ZoomLevel = Math.Round(ZoomLevel + 0.1, 2);
-    public void ZoomOut() => ZoomLevel = Math.Round(ZoomLevel - 0.1, 2);
+    public void ZoomIn() => ZoomLevel = Math.Round(ZoomLevel + 0.25, 2);
+    public void ZoomOut() => ZoomLevel = Math.Round(ZoomLevel - 0.25, 2);
     public void ResetZoom() => ZoomLevel = 1.0;
     public void FitToWidth() => ZoomLevel = 1.25;
     public void FitToPage() => ZoomLevel = 0.85;
 
-    private void ExecutePrint()
-    {
-        // Печать активного листа
-    }
+    private void ExecutePrint() { }
+    private void ExecuteExportPdf() { }
 
-    private void ExecuteExportPdf()
-    {
-        // Экспорт в PDF по ГОСТ 2.106
-    }
-
-    /// <summary>
-    /// Обновляет структуру разбивки по листам при изменении таблицы спецификации.
-    /// </summary>
-    /// <param name="rows">Все строки спецификации.</param>
     public void UpdateFromSpecification(IEnumerable<SpecificationRowViewModel> rows)
     {
         _allRows = rows.ToList();
@@ -375,10 +291,6 @@ public class SheetPreviewViewModel : ViewModelBase
         UpdateCurrentSheetRows();
     }
 
-    /// <summary>
-    /// Заполняет отображаемые строки текущего листа данными и дополняет пустыми строками
-    /// до полной высоты сетки по ГОСТ 2.106 (29 строк для 1-го листа, 32 строки для последующих).
-    /// </summary>
     private void UpdateCurrentSheetRows()
     {
         SheetRows.Clear();
@@ -400,13 +312,11 @@ public class SheetPreviewViewModel : ViewModelBase
                 : 0;
         }
 
-        // Добавляем реальные строки листа
         for (int i = 0; i < count; i++)
         {
             SheetRows.Add(_allRows[startIndex + i]);
         }
 
-        // Дополняем сетку пустыми строками до полного бланка (29 или 32 строки)
         while (SheetRows.Count < targetCapacity)
         {
             SheetRows.Add(SpecificationRowViewModel.CreateBlank());
