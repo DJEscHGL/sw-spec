@@ -82,6 +82,7 @@ public sealed class SwSpecFileFormatTests
             note: "Термообработка",
             sourceComponentId: "cmp_axis");
         row.IsPositionLocked   = true;
+        row.IsRowLocked        = true;
         row.PositionDirective  = "|5";
         row.IsSolidWorksLinked = true;
         row.CadFilePath        = @"D:\Projects\Hinge\axis.sldprt";
@@ -89,6 +90,10 @@ public sealed class SwSpecFileFormatTests
         row.WrapBreaksRaw      = "$1$Ось";
         row.IsModified         = true;
         parts.Rows.Add(row);
+
+        var lockedBlank = SpecificationRow.CreateBlank(SectionType.Parts);
+        lockedBlank.IsRowLocked = true;
+        parts.Rows.Add(lockedBlank);
 
         new PaginationEngine(doc.Pagination).Paginate(doc);
 
@@ -117,7 +122,9 @@ public sealed class SwSpecFileFormatTests
         restoredRow.Zone.Should().Be("А2");
         restoredRow.PositionNumber.Should().Be(5);
         restoredRow.IsPositionLocked.Should().BeTrue();
+        restoredRow.IsRowLocked.Should().BeTrue();
         restoredRow.PositionDirective.Should().Be("|5");
+        restored.GetAllFlatRows().Should().Contain(r => r.Kind == RowKind.Blank && r.IsRowLocked);
         restoredRow.IsSolidWorksLinked.Should().BeTrue();
         restoredRow.CadFilePath.Should().Be(@"D:\Projects\Hinge\axis.sldprt");
         restoredRow.WrapBreaksRaw.Should().Be("$1$Ось");

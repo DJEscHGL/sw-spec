@@ -35,7 +35,7 @@
                 <MenuItem Header="Вставить пустую строку" Command="{Binding DataContext.AddBlankRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                 <MenuItem Header="Вставить резервную строку" Command="{Binding DataContext.AddReserveRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                 <Separator />
-                <MenuItem Header="Переключить формат БЧ" Command="{Binding DataContext.ToggleBchCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <MenuItem Header="Заблокировать / разблокировать строку (от автоудаления)" Command="{Binding DataContext.ToggleRowLockCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                 <MenuItem Header="Фиксировать / разблокировать позицию" Command="{Binding DataContext.TogglePositionLockCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                 <Separator />
                 <MenuItem Header="Переместить вверх (Alt+↑)" Command="{Binding DataContext.MoveRowUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
@@ -75,7 +75,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Locked 1:1 Fixed-Width Specification DataGrid (Width=794, left-aligned on empty canvas) -->
+        <!-- Locked 1:1 Fixed-Width Specification DataGrid (Width=820 = 26 Lock + 36 RowNum + 739 GOST + 19 Scroll) -->
         <Grid Grid.Row="0" Background="{DynamicResource Brush.Window.Background}">
             <DataGrid x:Name="SpecGrid"
                       ItemsSource="{Binding Rows}"
@@ -83,7 +83,7 @@
                       SelectedIndex="{Binding SelectedIndex, Mode=TwoWay}"
                       Style="{StaticResource Style.SpecificationDataGrid}"
                       HorizontalAlignment="Left"
-                      Width="794"
+                      Width="820"
                       ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                       CanUserResizeColumns="False"
                       CanUserReorderColumns="False"
@@ -124,7 +124,53 @@
                 </DataGrid.RowStyle>
 
                 <DataGrid.Columns>
-                    <!-- Leftmost Read-Only Row Number Column: Стр. (Width=36) -->
+                    <!-- Leftmost Row Lock Column (Protects manual blank rows from auto-cleanup, Width=26) -->
+                    <DataGridTemplateColumn Width="26" IsReadOnly="True">
+                        <DataGridTemplateColumn.Header>
+                            <Path Data="M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z"
+                                  Fill="{DynamicResource Brush.Text.Secondary}"
+                                  Width="11" Height="11" Stretch="Uniform"
+                                  ToolTip="Блокировка строки от автоудаления" />
+                        </DataGridTemplateColumn.Header>
+                        <DataGridTemplateColumn.CellStyle>
+                            <Style TargetType="DataGridCell">
+                                <Setter Property="Background" Value="{DynamicResource Brush.Table.RowNumBackground}" />
+                                <Setter Property="BorderThickness" Value="0" />
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                            </Style>
+                        </DataGridTemplateColumn.CellStyle>
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Button Command="{Binding DataContext.ToggleRowLockCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}"
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Padding="0"
+                                        Cursor="Hand"
+                                        FocusVisualStyle="{x:Null}"
+                                        ToolTip="Заблокировать / разблокировать строку от автоудаления">
+                                    <Path Width="12" Height="12" Stretch="Uniform">
+                                        <Path.Style>
+                                            <Style TargetType="Path">
+                                                <Setter Property="Data" Value="M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10A2,2 0 0,1 6,8H15V6A3,3 0 0,0 12,3A3,3 0 0,0 9,6H7A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,17A2,2 0 0,0 14,15A2,2 0 0,0 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17Z" />
+                                                <Setter Property="Fill" Value="{DynamicResource Brush.Text.Muted}" />
+                                                <Setter Property="Opacity" Value="0.22" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsRowLocked}" Value="True">
+                                                        <Setter Property="Data" Value="M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z" />
+                                                        <Setter Property="Fill" Value="#F59E0B" />
+                                                        <Setter Property="Opacity" Value="1.0" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Path.Style>
+                                    </Path>
+                                </Button>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+
+                    <!-- Row Number Column: Стр. (Width=36) -->
                     <DataGridTextColumn Header="Стр."
                                         Binding="{Binding RowNumber}"
                                         IsReadOnly="True"

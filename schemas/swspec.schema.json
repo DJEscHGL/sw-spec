@@ -153,6 +153,7 @@
           "pos": { "type": ["string", "null"] },
           "position_directive": { "type": ["string", "null"] },
           "is_position_locked": { "type": ["boolean", "null"] },
+          "is_row_locked": { "type": ["boolean", "null"] },
           "designation": { "type": ["string", "null"] },
           "name": { "type": ["string", "null"] },
           "qty": { "type": ["string", "null"] },

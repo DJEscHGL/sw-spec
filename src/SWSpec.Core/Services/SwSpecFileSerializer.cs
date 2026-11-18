@@ -268,10 +268,11 @@ public sealed class SwSpecFileSerializer
         {
             return new SwSpecRowDto
             {
-                Id      = NullIfEmpty(row.Id),
-                Type    = "empty",
-                Kind    = row.Kind.ToString(),
-                Section = row.Section.ToString()
+                Id          = NullIfEmpty(row.Id),
+                Type        = "empty",
+                Kind        = row.Kind.ToString(),
+                Section     = row.Section.ToString(),
+                IsRowLocked = row.IsRowLocked ? true : null
             };
         }
 
@@ -284,7 +285,8 @@ public sealed class SwSpecFileSerializer
                 Kind            = row.Kind.ToString(),
                 Section         = row.Section.ToString(),
                 Name            = row.Name ?? string.Empty,
-                ExecutionSuffix = NullIfEmpty(row.ExecutionSuffix)
+                ExecutionSuffix = NullIfEmpty(row.ExecutionSuffix),
+                IsRowLocked     = row.IsRowLocked ? true : null
             };
         }
 
@@ -304,6 +306,7 @@ public sealed class SwSpecFileSerializer
             Pos               = row.Position ?? string.Empty,
             PositionDirective = NullIfEmpty(row.PositionDirective),
             IsPositionLocked  = row.IsPositionLocked ? true : null,
+            IsRowLocked       = row.IsRowLocked ? true : null,
             Designation       = row.Designation ?? string.Empty,
             Name              = row.Name ?? string.Empty,
             Qty               = row.Quantity ?? string.Empty,
@@ -510,6 +513,7 @@ public sealed class SwSpecFileSerializer
                     emptyRow.Id = rowDto.Id;
                 }
 
+                emptyRow.IsRowLocked = rowDto.IsRowLocked ?? false;
                 flatRows.Add(emptyRow);
                 continue;
             }
@@ -544,6 +548,7 @@ public sealed class SwSpecFileSerializer
             componentRow.Unit              = rowDto.Unit ?? string.Empty;
             componentRow.PositionDirective = rowDto.PositionDirective ?? string.Empty;
             componentRow.IsPositionLocked  = rowDto.IsPositionLocked ?? false;
+            componentRow.IsRowLocked       = rowDto.IsRowLocked ?? false;
             componentRow.GroupKey          = rowDto.GroupKey ?? string.Empty;
             componentRow.ExecutionSuffix   = rowDto.ExecutionSuffix;
             componentRow.IsModified        = rowDto.IsModified ?? false;
@@ -810,6 +815,9 @@ public sealed class SwSpecFileSerializer
 
         [JsonPropertyName("is_position_locked")]
         public bool? IsPositionLocked { get; set; }
+
+        [JsonPropertyName("is_row_locked")]
+        public bool? IsRowLocked { get; set; }
 
         [JsonPropertyName("designation")]
         public string? Designation { get; set; }

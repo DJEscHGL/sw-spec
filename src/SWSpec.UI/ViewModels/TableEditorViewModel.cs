@@ -24,6 +24,7 @@ public class SpecificationRowViewModel : ViewModelBase
     private string _position = string.Empty;
     private string _positionDirective = string.Empty;
     private bool _isPositionLocked;
+    private bool _isRowLocked;
     private string _designation = string.Empty;
     private string _name = string.Empty;
     private string _quantity = string.Empty;
@@ -99,6 +100,12 @@ public class SpecificationRowViewModel : ViewModelBase
     {
         get => _isPositionLocked;
         set => SetField(ref _isPositionLocked, value, OnCellMutated);
+    }
+
+    public bool IsRowLocked
+    {
+        get => _isRowLocked;
+        set => SetField(ref _isRowLocked, value, OnCellMutated);
     }
 
     public string Designation
@@ -186,6 +193,7 @@ public class SpecificationRowViewModel : ViewModelBase
         _position           = _position,
         _positionDirective  = _positionDirective,
         _isPositionLocked   = _isPositionLocked,
+        _isRowLocked        = _isRowLocked,
         _designation        = _designation,
         _name               = _name,
         _quantity           = _quantity,
@@ -217,6 +225,7 @@ public class SpecificationRowViewModel : ViewModelBase
             PositionNumber     = posNum,
             PositionDirective  = PositionDirective,
             IsPositionLocked   = IsPositionLocked,
+            IsRowLocked        = IsRowLocked,
             Designation        = Designation,
             Name               = Name,
             Quantity           = Quantity,
@@ -245,6 +254,7 @@ public class SpecificationRowViewModel : ViewModelBase
             _position           = row.Position ?? string.Empty,
             _positionDirective  = row.PositionDirective ?? string.Empty,
             _isPositionLocked   = row.IsPositionLocked,
+            _isRowLocked        = row.IsRowLocked,
             _designation        = row.Designation ?? string.Empty,
             _name               = row.Name ?? string.Empty,
             _quantity           = row.Quantity ?? string.Empty,
@@ -357,14 +367,14 @@ public class TableEditorViewModel : ViewModelBase
         DuplicateRowCommand       = new RelayCommand(DuplicateSelectedRow, () => SelectedRow != null);
         MoveRowUpCommand          = new RelayCommand(MoveSelectedRowUp, CanMoveRowUp);
         MoveRowDownCommand        = new RelayCommand(MoveSelectedRowDown, CanMoveRowDown);
-        AddSectionHeaderCommand   = new RelayCommand(AddSectionHeaderByParameter);
-        AddBlankRowCommand        = new RelayCommand(AddBlankRow);
-        AddReserveRowCommand      = new RelayCommand(AddReserveRow);
-        ToggleBchCommand          = new RelayCommand(ToggleBchOnSelectedRow, () => SelectedRow != null && SelectedRow.Kind == RowKind.Component);
-        TogglePositionLockCommand = new RelayCommand(TogglePositionLockOnSelectedRow, () => SelectedRow != null && SelectedRow.Kind == RowKind.Component);
-        SortAllSectionsCommand    = new RelayCommand(SortAllSections);
-        WrapLongLinesCommand      = new RelayCommand(WrapLongLines);
-        RenumberCommand           = new RelayCommand(RenumberPositions);
+        AddSectionHeaderCommand    = new RelayCommand(AddSectionHeaderByParameter);
+        AddBlankRowCommand         = new RelayCommand(AddBlankRow);
+        AddReserveRowCommand       = new RelayCommand(AddReserveRow);
+        ToggleRowLockCommand       = new RelayCommand(ToggleRowLock);
+        TogglePositionLockCommand  = new RelayCommand(TogglePositionLockOnSelectedRow, () => SelectedRow != null && SelectedRow.Kind == RowKind.Component);
+        SortAllSectionsCommand     = new RelayCommand(SortAllSections);
+        WrapLongLinesCommand       = new RelayCommand(WrapLongLines);
+        RenumberCommand            = new RelayCommand(RenumberPositions);
         FormatSpecificationCommand = new RelayCommand(FormatSpecification);
         UndoCommand               = new RelayCommand(Undo, () => CanUndo);
         RedoCommand               = new RelayCommand(Redo, () => CanRedo);
@@ -433,7 +443,7 @@ public class TableEditorViewModel : ViewModelBase
     public ICommand AddSectionHeaderCommand { get; }
     public ICommand AddBlankRowCommand { get; }
     public ICommand AddReserveRowCommand { get; }
-    public ICommand ToggleBchCommand { get; }
+    public ICommand ToggleRowLockCommand { get; }
     public ICommand TogglePositionLockCommand { get; }
     public ICommand SortAllSectionsCommand { get; }
     public ICommand WrapLongLinesCommand { get; }
@@ -553,6 +563,7 @@ public class TableEditorViewModel : ViewModelBase
     {
         PushUndoSnapshot();
         var blank = SpecificationRowViewModel.CreateBlank(ResolveActiveSection());
+        blank.IsRowLocked = true; // Вручную добавленная пустая строка автоматически защищается замком от автоудаления
         InsertAtSelected(blank);
     }
 
@@ -563,13 +574,13 @@ public class TableEditorViewModel : ViewModelBase
         InsertAtSelected(reserve);
     }
 
-    public void ToggleBchOnSelectedRow()
+    public void ToggleRowLock(object? parameter)
     {
-        if (SelectedRow == null || SelectedRow.Kind != RowKind.Component) return;
+        var target = parameter as SpecificationRowViewModel ?? SelectedRow;
+        if (target == null) return;
         PushUndoSnapshot();
-        SelectedRow.Format = string.Equals(SelectedRow.Format.Trim(), "БЧ", StringComparison.OrdinalIgnoreCase)
-            ? "А4"
-            : "БЧ";
+        target.IsRowLocked = !target.IsRowLocked;
+        OnPropertyChanged(nameof(SelectedPositionInfo));
         NotifyRowsChanged();
     }
 
@@ -628,7 +639,42 @@ public class TableEditorViewModel : ViewModelBase
             }
         }
 
-        // Шаг 1: Сортировка по обозначению и правилам ГОСТ 2.106 внутри каждого раздела
+        // Шаг 1: Удаляем лишние незаблокированные пустые строки и нормализуем отступы разделов по ГОСТ 2.106
+        // (1 пустая после заголовка раздела, 1 пустая перед следующим разделом; заблокированные замком пустые строки и резервы сохраняются!)
+        var cleaned = new List<SpecificationRowViewModel>();
+        for (int i = 0; i < unwrapped.Count; i++)
+        {
+            var row = unwrapped[i];
+            if (row.Kind == RowKind.Blank && !row.IsRowLocked)
+            {
+                // Незаблокированные пустые строки пересоздаются строго по правилам ниже
+                continue;
+            }
+
+            if (row.IsSectionHeader)
+            {
+                // Перед новым разделом (если это не начало таблицы) добавляем 1 пустую строку, если перед ним нет пустой/резервной
+                if (cleaned.Count > 0 && cleaned[^1].Kind is not (RowKind.Blank or RowKind.Reserve))
+                {
+                    cleaned.Add(SpecificationRowViewModel.CreateBlank(cleaned[^1].SectionType));
+                }
+
+                cleaned.Add(row);
+
+                // После заголовка раздела добавляем 1 стандартную пустую строку, если следующая непустая/заблокированная не идет уже как пустая
+                var nextIsLockedBlank = (i + 1 < unwrapped.Count) && unwrapped[i + 1].Kind == RowKind.Blank && unwrapped[i + 1].IsRowLocked;
+                if (!nextIsLockedBlank)
+                {
+                    cleaned.Add(SpecificationRowViewModel.CreateBlank(row.SectionType));
+                }
+
+                continue;
+            }
+
+            cleaned.Add(row);
+        }
+
+        // Шаг 2: Сортировка по обозначению и правилам ГОСТ 2.106 внутри каждого раздела
         var sortedList = new List<SpecificationRowViewModel>();
         var sortBuffer = new List<SpecificationRowViewModel>();
         var currentSec = SectionType.Documentation;
@@ -643,7 +689,7 @@ public class TableEditorViewModel : ViewModelBase
             sortBuffer.Clear();
         }
 
-        foreach (var row in unwrapped)
+        foreach (var row in cleaned)
         {
             if (row.Kind == RowKind.Component)
             {
@@ -1001,7 +1047,6 @@ public class TableEditorViewModel : ViewModelBase
         (DuplicateRowCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (MoveRowUpCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (MoveRowDownCommand as RelayCommand)?.RaiseCanExecuteChanged();
-        (ToggleBchCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (TogglePositionLockCommand as RelayCommand)?.RaiseCanExecuteChanged();
     }
 

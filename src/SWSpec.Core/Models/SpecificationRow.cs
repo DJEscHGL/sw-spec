@@ -40,6 +40,9 @@ public sealed class SpecificationRow
     /// <summary>Если true, автоматическая нумерация не перезаписывает <see cref="PositionNumber"/>.</summary>
     public bool IsPositionLocked { get; set; }
 
+    /// <summary>Если true, строка защищена замком от автоудаления при оформлении спецификации (например, вручную добавленная пустая строка).</summary>
+    public bool IsRowLocked { get; set; }
+
     /// <summary>Графа «Обозначение».</summary>
     public string Designation { get; set; } = string.Empty;
 
@@ -185,6 +188,7 @@ public sealed class SpecificationRow
         PositionNumber          = PositionNumber,
         PositionDirective       = PositionDirective,
         IsPositionLocked        = IsPositionLocked,
+        IsRowLocked             = IsRowLocked,
         Designation             = Designation,
         Name                    = Name,
         Quantity                = Quantity,

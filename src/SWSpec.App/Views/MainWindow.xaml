@@ -153,14 +153,8 @@
                     </Button>
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
-                            Command="{Binding TableEditor.ToggleBchCommand}"
-                            ToolTip="Переключить формат БЧ">
-                        <TextBlock Text="БЧ" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource Brush.Text.Primary}" />
-                    </Button>
-
-                    <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding TableEditor.FormatSpecificationCommand}"
-                            ToolTip="Оформить: сортировка по обозначению → перенумерация → автоперенос строк">
+                            ToolTip="Оформить: убрать лишние пустые строки → сортировка → перенумерация → автоперенос">
                         <Path Data="{StaticResource Icon.NumberedList}"
                               Fill="{DynamicResource Brush.Text.Primary}"
                               Width="20" Height="20" Stretch="Uniform" />
