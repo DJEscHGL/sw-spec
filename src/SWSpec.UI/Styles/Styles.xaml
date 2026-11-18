@@ -329,18 +329,22 @@
         </Setter>
     </Style>
 
-    <!-- Themed ComboBoxItem Style -->
+    <!-- Themed ComboBoxItem Style (Unified Modern CAD Dropdown) -->
     <Style x:Key="Style.ThemedComboBoxItem" TargetType="ComboBoxItem">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Combo.Foreground}" />
-        <Setter Property="Padding" Value="8,6" />
+        <Setter Property="Padding" Value="10,6" />
+        <Setter Property="Margin" Value="0,1" />
+        <Setter Property="FontSize" Value="12" />
         <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ComboBoxItem">
                     <Border x:Name="Bd"
                             Background="{TemplateBinding Background}"
                             Padding="{TemplateBinding Padding}"
+                            CornerRadius="5"
                             SnapsToDevicePixels="True">
                         <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
                     </Border>
@@ -358,7 +362,7 @@
         </Setter>
     </Style>
 
-    <!-- Themed ComboBox Style (Dark/Light popup & readable arrow/text) -->
+    <!-- Themed ComboBox Style (Dark/Light Unified CAD Popup & Stroked Chevron) -->
     <Style x:Key="Style.ThemedComboBox" TargetType="ComboBox">
         <Setter Property="Background" Value="{DynamicResource Brush.Combo.Background}" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Combo.Foreground}" />
@@ -367,6 +371,7 @@
         <Setter Property="Height" Value="32" />
         <Setter Property="Padding" Value="8,4" />
         <Setter Property="FontSize" Value="12" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="ItemContainerStyle" Value="{StaticResource Style.ThemedComboBoxItem}" />
         <Setter Property="Template">
             <Setter.Value>
@@ -374,6 +379,7 @@
                     <Grid>
                         <ToggleButton x:Name="ToggleButton"
                                       Focusable="False"
+                                      Cursor="Hand"
                                       IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
                                       ClickMode="Press">
                             <ToggleButton.Template>
@@ -382,27 +388,34 @@
                                             Background="{DynamicResource Brush.Combo.Background}"
                                             BorderBrush="{DynamicResource Brush.Surface.Border}"
                                             BorderThickness="1"
-                                            CornerRadius="5">
+                                            CornerRadius="6">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="26" />
                                             </Grid.ColumnDefinitions>
-                                            <Path x:Name="Arrow"
-                                                  Grid.Column="1"
-                                                  HorizontalAlignment="Center"
-                                                  VerticalAlignment="Center"
-                                                  Fill="{DynamicResource Brush.Text.Secondary}"
-                                                  Data="M 0 0 L 4 4 L 8 0 Z" />
+                                            <Viewbox Grid.Column="1" Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <Canvas Width="24" Height="24">
+                                                    <Path x:Name="Arrow"
+                                                          Data="M 6,9 L 12,15 L 18,9"
+                                                          Stroke="{DynamicResource Brush.Text.Secondary}"
+                                                          StrokeThickness="2"
+                                                          StrokeStartLineCap="Round"
+                                                          StrokeEndLineCap="Round"
+                                                          StrokeLineJoin="Round"
+                                                          Fill="Transparent" />
+                                                </Canvas>
+                                            </Viewbox>
                                         </Grid>
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
                                             <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-                                            <Setter TargetName="Arrow" Property="Fill" Value="{DynamicResource Brush.Text.Primary}" />
+                                            <Setter TargetName="Arrow" Property="Stroke" Value="{DynamicResource Brush.Text.Primary}" />
                                         </Trigger>
                                         <Trigger Property="IsChecked" Value="True">
                                             <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                            <Setter TargetName="Arrow" Property="Stroke" Value="{DynamicResource Brush.Text.Primary}" />
                                         </Trigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>
@@ -420,27 +433,165 @@
 
                         <Popup x:Name="Popup"
                                Placement="Bottom"
+                               HorizontalOffset="-8"
+                               VerticalOffset="-4"
                                IsOpen="{TemplateBinding IsDropDownOpen}"
                                AllowsTransparency="True"
                                Focusable="False"
-                               PopupAnimation="Slide">
+                               PopupAnimation="Fade">
                             <Grid x:Name="DropDown"
                                   SnapsToDevicePixels="True"
                                   MinWidth="{TemplateBinding ActualWidth}"
-                                  MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                  MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                  Margin="8,8,8,10">
                                 <Border x:Name="DropDownBorder"
-                                        Margin="0,2,0,0"
                                         Background="{DynamicResource Brush.Combo.PopupBackground}"
                                         BorderBrush="{DynamicResource Brush.Surface.Border}"
                                         BorderThickness="1"
-                                        CornerRadius="5">
-                                    <ScrollViewer Margin="2" SnapsToDevicePixels="True">
+                                        CornerRadius="8"
+                                        Padding="4">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="14" ShadowDepth="4" Opacity="0.34" Color="#000000" />
+                                    </Border.Effect>
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" SnapsToDevicePixels="True">
                                         <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
                                     </ScrollViewer>
                                 </Border>
                             </Grid>
                         </Popup>
                     </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Implicit Themed ContextMenu Style (Dark & Light Unified CAD Dropdown Menu) -->
+    <Style TargetType="ContextMenu">
+        <Setter Property="Background" Value="{DynamicResource Brush.Combo.PopupBackground}" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Surface.Border}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="HasDropShadow" Value="False" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContextMenu">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="8"
+                            Padding="4"
+                            Margin="8,8,10,10"
+                            MinWidth="185"
+                            SnapsToDevicePixels="True">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="14" ShadowDepth="4" Opacity="0.36" Color="#000000" />
+                        </Border.Effect>
+                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Implicit Themed MenuItem Style (Leaf Items + Submenu Popup) -->
+    <Style TargetType="MenuItem">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
+        <Setter Property="Padding" Value="10,7" />
+        <Setter Property="Margin" Value="0,1" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Grid SnapsToDevicePixels="True">
+                        <Border x:Name="ItemBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="5"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ContentPresenter Grid.Column="0"
+                                                  ContentSource="Header"
+                                                  RecognizesAccessKey="True"
+                                                  VerticalAlignment="Center"
+                                                  HorizontalAlignment="Left" />
+                                <Viewbox x:Name="SubmenuArrow"
+                                         Grid.Column="1"
+                                         Width="12" Height="12"
+                                         Margin="14,0,0,0"
+                                         VerticalAlignment="Center"
+                                         Visibility="Collapsed">
+                                    <Canvas Width="24" Height="24">
+                                        <Path x:Name="SubmenuChevron"
+                                              Data="M 9,6 L 15,12 L 9,18"
+                                              Stroke="{DynamicResource Brush.Text.Secondary}"
+                                              StrokeThickness="2"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round"
+                                              Fill="Transparent" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Grid>
+                        </Border>
+
+                        <Popup x:Name="PART_Popup"
+                               Placement="Right"
+                               HorizontalOffset="-2"
+                               VerticalOffset="-12"
+                               IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
+                               AllowsTransparency="True"
+                               Focusable="False"
+                               PopupAnimation="Fade">
+                            <Border Background="{DynamicResource Brush.Combo.PopupBackground}"
+                                    BorderBrush="{DynamicResource Brush.Surface.Border}"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="4"
+                                    Margin="8,8,10,10"
+                                    MinWidth="175"
+                                    SnapsToDevicePixels="True">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="14" ShadowDepth="4" Opacity="0.36" Color="#000000" />
+                                </Border.Effect>
+                                <ItemsPresenter x:Name="ItemsPresenter" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                            </Border>
+                        </Popup>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Role" Value="SubmenuHeader">
+                            <Setter TargetName="SubmenuArrow" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource Brush.Button.Hover}" />
+                            <Setter TargetName="SubmenuChevron" Property="Stroke" Value="{DynamicResource Brush.Text.Primary}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Themed Menu Separator Style (Overrides WPF MenuItem.SeparatorStyleKey to remove Aero gutter) -->
+    <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+        <Setter Property="Height" Value="1" />
+        <Setter Property="Margin" Value="8,4" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Separator">
+                    <Border Height="1"
+                            Background="{DynamicResource Brush.Surface.Border}"
+                            SnapsToDevicePixels="True" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
