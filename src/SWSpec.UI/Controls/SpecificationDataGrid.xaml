@@ -81,6 +81,7 @@
                       ItemsSource="{Binding Rows}"
                       SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
                       SelectedIndex="{Binding SelectedIndex, Mode=TwoWay}"
+                      BeginningEdit="OnSpecGridBeginningEdit"
                       Style="{StaticResource Style.SpecificationDataGrid}"
                       HorizontalAlignment="Left"
                       Width="820"

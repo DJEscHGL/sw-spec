@@ -22,4 +22,15 @@ public partial class SpecificationDataGrid : UserControl
         SpecGrid.SelectedItem = row;
         SpecGrid.ScrollIntoView(row);
     }
+
+    /// <summary>
+    /// Запрещает ручное редактирование строк-заголовков разделов («Документация», «Сборочные единицы», «Детали» и т.д.).
+    /// </summary>
+    private void OnSpecGridBeginningEdit(object? sender, DataGridBeginningEditEventArgs e)
+    {
+        if (e.Row.Item is SpecificationRowViewModel row && row.IsSectionHeader)
+        {
+            e.Cancel = true;
+        }
+    }
 }

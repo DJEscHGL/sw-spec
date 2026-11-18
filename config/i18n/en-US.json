@@ -262,9 +262,22 @@
   },
   "Status": {
     "CadConnected": "● SolidWorks 2020 SP5.0 Connected",
-    "Summary": " | Configuration: 00 | Total Rows: 19 | Sheets: 2",
+    "Summary": " | Configuration: 00 | Rows: 19 | Sheets: 2",
+    "SummaryFmt": " | Rows: {0} | Sheets: {1}",
+    "CardSheetsFmt": "Format: {0} | Sheets: {1}",
     "ThemeDark": "Theme: Dark",
-    "ThemeLight": "Theme: Light"
+    "ThemeLight": "Theme: Light",
+    "UndoDone": "Undone",
+    "RedoDone": "Redone",
+    "SavedFmt": "Saved (.swspec v2.0): {0}",
+    "OpenedFmt": "Opened: {0}",
+    "NewDoc": "New specification created",
+    "ReserveAdded": "Reserve row added",
+    "StampUpdated": "Title block updated",
+    "FormattedFmt": "Formatted: pos. 1..{0}, wrapped: {1}",
+    "PdfGenerating": "Generating PDF...",
+    "PdfSavedFmt": "PDF saved: {0}",
+    "PreviewRefreshed": "Preview & drawing balloons refreshed"
   },
   "SampleData": [
     {

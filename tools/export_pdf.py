@@ -330,7 +330,7 @@ class CanonicalTemplateEngine:
                 if note:
                     self._draw_left(page, note, self.COL_NOTE, y_base, size=self.SZ_TABLE, pad_left=2.5)
 
-    def build(self, output_path=None, lang_code="ru-RU", data_path=None, render_dir=None, dpi=300):
+    def build(self, output_path=None, lang_code="ru-RU", data_path=None, render_dir=None, dpi=300, target_width=None):
         spec_data = None
         if data_path and os.path.exists(data_path):
             with open(data_path, "r", encoding="utf-8") as f:
@@ -429,10 +429,40 @@ class CanonicalTemplateEngine:
         rendered_files = []
         if render_dir:
             os.makedirs(render_dir, exist_ok=True)
+            pil_img_mod = None
+            pil_flt_mod = None
+            if target_width and int(target_width) >= 200:
+                try:
+                    from PIL import Image as _PilImage, ImageFilter as _PilFilter
+                    pil_img_mod = _PilImage
+                    pil_flt_mod = _PilFilter
+                except Exception:
+                    pil_img_mod = None
+
+            # Subtle ink-contrast LUT: keeps pure white 255 untouched while deepening pale gray anti-aliased thin CAD hairlines
+            cad_lut = [
+                255 if v >= 248 else max(0, int(round(v - (255 - v) * 0.22)))
+                for v in range(256)
+            ] * 3
+
             for i in range(len(out_doc)):
-                pix = out_doc[i].get_pixmap(dpi=dpi)
+                page = out_doc[i]
                 png_path = os.path.join(render_dir, f"page_{i+1}.png")
-                pix.save(png_path)
+                if pil_img_mod is not None and target_width:
+                    tw = max(300, min(3200, int(target_width)))
+                    aspect = page.rect.height / page.rect.width
+                    th = max(400, int(round(tw * aspect)))
+                    # 2x vector supersampling -> Lanczos exact physical-pixel downsample -> CAD stroke crispness
+                    ss_scale = (tw * 2.0) / page.rect.width
+                    pix = page.get_pixmap(matrix=pymupdf.Matrix(ss_scale, ss_scale), alpha=False)
+                    im = pil_img_mod.frombytes("RGB", (pix.width, pix.height), pix.samples)
+                    im = im.resize((tw, th), pil_img_mod.Resampling.LANCZOS)
+                    im = im.filter(pil_flt_mod.UnsharpMask(radius=0.75, percent=85, threshold=8))
+                    im = im.point(cad_lut)
+                    im.save(png_path, format="PNG", compress_level=1)
+                else:
+                    pix = page.get_pixmap(dpi=dpi, alpha=False)
+                    pix.save(png_path)
                 rendered_files.append(png_path)
 
         page_count = len(out_doc)
@@ -451,7 +481,7 @@ def get_engine():
     return _GLOBAL_ENGINE
 
 
-def build_pdf(output_path=None, lang_code="ru-RU", data_path=None, render_dir=None, dpi=200):
+def build_pdf(output_path=None, lang_code="ru-RU", data_path=None, render_dir=None, dpi=200, target_width=None):
     engine = get_engine()
     page_count, rendered_files = engine.build(
         output_path=output_path,
@@ -459,6 +489,7 @@ def build_pdf(output_path=None, lang_code="ru-RU", data_path=None, render_dir=No
         data_path=data_path,
         render_dir=render_dir,
         dpi=dpi,
+        target_width=target_width,
     )
     if render_dir and not output_path:
         print(json.dumps({"status": "ok", "pages": page_count, "files": rendered_files}, ensure_ascii=True))
@@ -499,6 +530,7 @@ def run_daemon():
                 data_path=req.get("data"),
                 render_dir=req.get("render_dir"),
                 dpi=int(req.get("dpi", 150)),
+                target_width=req.get("target_width"),
             )
             resp = {"status": "ok", "pages": pages, "files": files}
         except Exception as e:
@@ -526,6 +558,7 @@ def main():
     parser.add_argument("--data", default=None, help="Path to specification JSON data")
     parser.add_argument("--render-dir", default=None, help="Directory to render PNG pages for preview")
     parser.add_argument("--dpi", type=int, default=150, help="Render DPI for PNG preview (default 150)")
+    parser.add_argument("--target-width", type=int, default=None, help="Exact physical pixel width for 2x supersampled Lanczos preview")
     args = parser.parse_args()
 
     if args.daemon:
@@ -542,6 +575,7 @@ def main():
         data_path=args.data,
         render_dir=args.render_dir,
         dpi=args.dpi,
+        target_width=args.target_width,
     )
 
 
