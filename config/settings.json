@@ -15,6 +15,7 @@
     "UpdateChannel": "stable"
   },
   "Pagination": {
+    "EmptyLinesAfterHeader": 1,
     "EmptyLinesBetweenSections": 1,
     "ReservePositionsPerSection": {
       "Documentation": 0,
@@ -26,8 +27,8 @@
       "Materials": 1,
       "Kits": 0
     },
-    "MaxLinesFirstPage": 29,
-    "MaxLinesSubsequentPages": 32
+    "MaxLinesFirstPage": 26,
+    "MaxLinesSubsequentPages": 30
   },
   "Formatting": {
     "AutoWrapText": true,

@@ -41,6 +41,50 @@
     "Section": {
       "ColumnTitle": "Раздел",
       "CandidateProperties": ["Раздел", "Section", "ЕСКД_Раздел"]
+    },
+    "BlankType": {
+      "ColumnTitle": "Заготовка",
+      "CandidateProperties": ["Заготовка", "Blank", "BlankType"]
+    },
+    "ProfileSize": {
+      "ColumnTitle": "Типоразмер",
+      "CandidateProperties": ["Типоразмер", "ProfileSize", "Size"]
+    },
+    "WrapBreaks": {
+      "ColumnTitle": "Переносы",
+      "CandidateProperties": ["Переносы", "WrapBreaks"]
+    },
+    "PrimaryApplication": {
+      "ColumnTitle": "Перв. примен.",
+      "CandidateProperties": ["ППрим", "Перв. примен.", "PrimaryApplication"]
+    },
+    "DevelopedBy": {
+      "ColumnTitle": "Разраб.",
+      "CandidateProperties": ["Разработал", "Разраб.", "DevelopedBy", "Author"]
+    },
+    "CheckedBy": {
+      "ColumnTitle": "Пров.",
+      "CandidateProperties": ["Проверил", "Пров.", "CheckedBy"]
+    },
+    "TechControlBy": {
+      "ColumnTitle": "Т.контр.",
+      "CandidateProperties": ["ТКонтр", "Т.контр.", "TechControlBy"]
+    },
+    "NormControlBy": {
+      "ColumnTitle": "Н.контр.",
+      "CandidateProperties": ["НКонтр", "Н.контр.", "NormControlBy"]
+    },
+    "ApprovedBy": {
+      "ColumnTitle": "Утв.",
+      "CandidateProperties": ["Утвердил", "Утв.", "ApprovedBy"]
+    },
+    "Organization": {
+      "ColumnTitle": "Организация",
+      "CandidateProperties": ["Организация", "Organization", "Company"]
+    },
+    "Letter1": {
+      "ColumnTitle": "Литера 1",
+      "CandidateProperties": ["Литера", "Литера1", "Letter1"]
     }
   }
 }

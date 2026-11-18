@@ -31,13 +31,13 @@
       "Type": "Form2",
       "HeightMm": 40.0,
       "WidthMm": 185.0,
-      "MaxLines": 29
+      "MaxLines": 26
     },
     "Sheet2Plus": {
       "Type": "Form2a",
       "HeightMm": 15.0,
       "WidthMm": 185.0,
-      "MaxLines": 32
+      "MaxLines": 30
     }
   },
   "SideMarginBoxes": {

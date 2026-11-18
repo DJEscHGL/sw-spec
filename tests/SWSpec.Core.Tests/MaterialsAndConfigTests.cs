@@ -1,0 +1,217 @@
+﻿using System.Net;
+using System.Text;
+using FluentAssertions;
+using SWSpec.Core.Configuration;
+using SWSpec.Core.Enums;
+using SWSpec.Core.Models;
+using SWSpec.Core.Services;
+using Xunit;
+
+namespace SWSpec.Core.Tests;
+
+public sealed class MaterialsAndConfigTests
+{
+    private static string? TryFindRepoRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            if (Directory.Exists(Path.Combine(dir.FullName, "config")) &&
+                Directory.Exists(Path.Combine(dir.FullName, "templates")))
+            {
+                return dir.FullName;
+            }
+
+            dir = dir.Parent;
+        }
+
+        return null;
+    }
+
+    [Fact]
+    public void ConfigManager_ValidateAll_RepositoryConfigsShouldBeValidAndWhiteLabel()
+    {
+        var repoRoot = TryFindRepoRoot();
+        repoRoot.Should().NotBeNull("конфигурации config/ и templates/ должны существовать в репозитории");
+
+        var manager = new ConfigManager(
+            Path.Combine(repoRoot!, "config"),
+            Path.Combine(repoRoot!, "templates"));
+
+        var validation = manager.ValidateAll();
+
+        validation.IsValid.Should().BeTrue(string.Join("; ", validation.Errors));
+
+        var defaultProfile = manager.LoadProfile("default");
+        defaultProfile.IsBlankWhiteLabel().Should().BeTrue("профиль default.json обязан быть строго White-Label");
+
+        var settings = manager.LoadSettings();
+        settings.Pagination.MaxLinesFirstPage.Should().Be(26);
+        settings.Pagination.MaxLinesSubsequentPages.Should().Be(30);
+
+        var mappings = manager.LoadPropertyMappings();
+        mappings.GetCandidates("PrimaryApplication").Should().Contain("ППрим");
+        mappings.GetCandidates("BlankType").Should().Contain("Заготовка");
+    }
+
+    [Fact]
+    public void StampProfile_ApplyTo_ShouldFillEmptyFieldsWithoutOverwritingExplicitData()
+    {
+        var profile = new StampProfile
+        {
+            ProfileName = "custom",
+            Stamp = new StampProfileData
+            {
+                DevelopedBy   = "Иванов",
+                CheckedBy     = "Петров",
+                NormControlBy = "Сидоров",
+                Organization  = "КБ Механика"
+            }
+        };
+
+        var stamp = new StampData
+        {
+            Designation = "АБВГ.301182.001",
+            DevelopedBy = "Смирнов" // Уже заполнено в документе
+        };
+
+        profile.ApplyTo(stamp, overwriteExisting: false);
+
+        stamp.DevelopedBy.Should().Be("Смирнов");
+        stamp.CheckedBy.Should().Be("Петров");
+        stamp.NormControlBy.Should().Be("Сидоров");
+        stamp.Organization.Should().Be("КБ Механика");
+    }
+
+    [Fact]
+    public void MaterialsDatabase_ShouldSupportLegacyDatAndSearch()
+    {
+        const string legacyDat = """
+            # Комментарий
+            Металлы|Стали|Сталь 40Х ГОСТ 4543-2016
+            Металлы|Цветные|Латунь ЛС59-1 ГОСТ 15527-2004
+            [Неметаллы]
+              Пластмассы
+                Капролон В ТУ 2224-001-78534599-2006
+            """;
+
+        var db = MaterialsDatabase.LoadFromLegacyDat(legacyDat);
+
+        db.Contains("Сталь 40Х ГОСТ 4543-2016").Should().BeTrue();
+        db.Contains("Капролон В ТУ 2224-001-78534599-2006").Should().BeTrue();
+
+        var found = db.Search("Латунь");
+        found.Should().HaveCount(1);
+        found[0].Category.Should().Be("Металлы");
+        found[0].Subcategory.Should().Be("Цветные");
+    }
+
+    [Fact]
+    public void SwSpecFileSerializer_ShouldRoundTripDocumentAndEmitPdfEngineCompatibleSchema()
+    {
+        var doc = new SpecificationDocument
+        {
+            Language = "ru-RU",
+            FormType = SpecificationFormType.Single,
+            Stamp = new StampData
+            {
+                Designation   = "АБВГ.301182.001",
+                Name          = "Шарнир",
+                DevelopedBy   = "Инженер",
+                CheckedBy     = "Контролер",
+                Organization  = "КБ"
+            }
+        };
+
+        var docs = doc.GetOrCreateSection(SectionType.Documentation);
+        docs.Rows.Add(SpecificationRow.CreateComponent(SectionType.Documentation, designation: "АБВГ.301182.001СБ", name: "Сборочный чертеж"));
+
+        var parts = doc.GetOrCreateSection(SectionType.Parts);
+        parts.Rows.Add(SpecificationRow.CreateComponent(SectionType.Parts, format: "А4", position: "1", designation: "АБВГ.713141.001", name: "Вилка", quantity: "2"));
+
+        new PaginationEngine().Paginate(doc);
+
+        var serializer = new SwSpecFileSerializer();
+        var json = serializer.Serialize(doc);
+
+        json.Should().Contain("\"format\": \"swspec\"");
+        json.Should().Contain("\"schema_version\": \"1.0\"");
+        json.Should().Contain("\"designation\": \"АБВГ.301182.001\"");
+        json.Should().Contain("\"type\": \"section\"");
+
+        var restored = serializer.Deserialize(json);
+
+        restored.Format.Should().Be("swspec");
+        restored.Stamp.Designation.Should().Be("АБВГ.301182.001");
+        restored.Stamp.DevelopedBy.Should().Be("Инженер");
+        restored.Pages.Should().HaveCount(1);
+        restored.GetOrderedNonEmptySections().Should().HaveCount(2);
+        restored.Sections.Single(s => s.SectionType == SectionType.Parts).Rows[0].PositionNumber.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task UpdateCheckerService_ShouldDetectNewerReleaseAndSelectExeAsset_Offline()
+    {
+        SemanticVersion.TryParse("v1.0.0-alpha", out var vAlpha).Should().BeTrue();
+        SemanticVersion.TryParse("1.0.0", out var vStable).Should().BeTrue();
+        SemanticVersion.TryParse("v1.2.0", out var vNext).Should().BeTrue();
+
+        vStable.CompareTo(vAlpha).Should().BeGreaterThan(0);
+        vNext.CompareTo(vStable).Should().BeGreaterThan(0);
+
+        const string fakeGitHubJson = """
+            {
+              "tag_name": "v1.2.0",
+              "name": "SW-Specification v1.2.0",
+              "body": "Поддержка групповых бланков Б, В, Г",
+              "html_url": "https://github.com/DJEscHGL/sw-spec/releases/tag/v1.2.0",
+              "draft": false,
+              "prerelease": false,
+              "assets": [
+                { "name": "SWSpec_v1.2.0_portable.zip", "browser_download_url": "https://example.invalid/SWSpec.zip" },
+                { "name": "SWSpec_Setup_v1.2.0.exe", "browser_download_url": "https://example.invalid/SWSpec_Setup.exe" }
+              ]
+            }
+            """;
+
+        using var handler = new StubHttpMessageHandler(HttpStatusCode.OK, fakeGitHubJson);
+        using var client = new HttpClient(handler);
+        var checker = new UpdateCheckerService(client);
+
+        var settings = new UpdateSettings
+        {
+            RepositoryOwner = "DJEscHGL",
+            RepositoryName  = "sw-spec",
+            UpdateChannel   = "stable"
+        };
+
+        var result = await checker.CheckForUpdatesAsync("1.0.0", settings);
+
+        result.IsSuccess.Should().BeTrue();
+        result.IsUpdateAvailable.Should().BeTrue();
+        result.LatestVersion.Should().Be("1.2.0");
+        result.DownloadUrl.Should().Be("https://example.invalid/SWSpec_Setup.exe");
+        result.ReleaseNotes.Should().Contain("групповых бланков");
+    }
+
+    private sealed class StubHttpMessageHandler : HttpMessageHandler
+    {
+        private readonly HttpStatusCode _statusCode;
+        private readonly string _body;
+
+        public StubHttpMessageHandler(HttpStatusCode statusCode, string body)
+        {
+            _statusCode = statusCode;
+            _body       = body;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var response = new HttpResponseMessage(_statusCode)
+            {
+                Content = new StringContent(_body, Encoding.UTF8, "application/json")
+            };
+            return Task.FromResult(response);
+        }
+    }
+}

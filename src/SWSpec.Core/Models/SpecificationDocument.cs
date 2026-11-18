@@ -1,0 +1,98 @@
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using SWSpec.Core.Enums;
+
+namespace SWSpec.Core.Models;
+
+/// <summary>
+/// Корневая модель документа спецификации SW-Specification (.swspec).
+/// </summary>
+public sealed class SpecificationDocument
+{
+    /// <summary>Идентификатор формата файла спецификации.</summary>
+    public string Format { get; set; } = "swspec";
+
+    /// <summary>Версия схемы файла .swspec.</summary>
+    public string SchemaVersion { get; set; } = "1.0";
+
+    /// <summary>Метка времени последнего сохранения.</summary>
+    public DateTime SavedAt { get; set; } = DateTime.Now;
+
+    /// <summary>Код языка локализации документа (ru-RU / en-US).</summary>
+    public string Language { get; set; } = "ru-RU";
+
+    /// <summary>Тип бланка спецификации (единичная или групповая Варианты А, Б, В, Г).</summary>
+    public SpecificationFormType FormType { get; set; } = SpecificationFormType.Single;
+
+    /// <summary>Путь к исходному файлу сборки SolidWorks (.sldasm), из которой считана спецификация.</summary>
+    public string SourceAssemblyPath { get; set; } = string.Empty;
+
+    /// <summary>Активная (базовая) конфигурация сборки.</summary>
+    public string ActiveConfiguration { get; set; } = string.Empty;
+
+    /// <summary>Данные основной и дополнительной надписи (штампа).</summary>
+    public StampData Stamp { get; set; } = new();
+
+    /// <summary>Разделы спецификации, сгруппированные по ГОСТ 2.106-96.</summary>
+    public List<SpecificationSection> Sections { get; set; } = new();
+
+    /// <summary>Исполнения (конфигурации) для групповых спецификаций.</summary>
+    public List<ConfigurationData> Configurations { get; set; } = new();
+
+    /// <summary>Постраничное представление документа (результат работы PaginationEngine).</summary>
+    public List<SpecificationPage> Pages { get; set; } = new();
+
+    /// <summary>Индивидуальные настройки резервных позиций по разделам.</summary>
+    public Dictionary<SectionType, int> ReservePositionsBySection { get; set; } = new();
+
+    /// <summary>
+    /// Возвращает существующий раздел указанного типа или создает новый.
+    /// </summary>
+    public SpecificationSection GetOrCreateSection(SectionType sectionType)
+    {
+        var existing = Sections.FirstOrDefault(s => s.SectionType == sectionType);
+        if (existing != null)
+        {
+            return existing;
+        }
+
+        var created = new SpecificationSection(sectionType, Language);
+        if (ReservePositionsBySection.TryGetValue(sectionType, out var reserve))
+        {
+            created.ReservePositions = reserve;
+        }
+
+        Sections.Add(created);
+        return created;
+    }
+
+    /// <summary>
+    /// Возвращает разделы в строгом порядке ГОСТ 2.106-96 (1..8), содержащие строки.
+    /// </summary>
+    public IReadOnlyList<SpecificationSection> GetOrderedNonEmptySections() =>
+        Sections
+            .Where(s => s.Rows.Count > 0)
+            .OrderBy(s => (int)s.SectionType)
+            .ToList();
+
+    /// <summary>
+    /// Возвращает плоский список всех строк документа (из сформированных страниц, либо из разделов).
+    /// </summary>
+    public List<SpecificationRow> GetAllFlatRows()
+    {
+        if (Pages.Count > 0)
+        {
+            return Pages.SelectMany(p => p.Rows).ToList();
+        }
+
+        var flat = new List<SpecificationRow>();
+        foreach (var section in GetOrderedNonEmptySections())
+        {
+            flat.Add(SpecificationRow.CreateSectionHeader(section.SectionType, section.Title, Language));
+            flat.AddRange(section.Rows);
+        }
+
+        return flat;
+    }
+}
