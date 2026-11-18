@@ -76,7 +76,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding SaveCommand}"
-                            ToolTip="Сохранить спецификацию (Ctrl+S)">
+                            ToolTip="Сохранить спецификацию (.swspec) (Ctrl+S / Ctrl+Shift+S)">
                         <Path Data="{StaticResource Icon.FileSave}"
                               Fill="{DynamicResource Brush.Text.Primary}"
                               Width="20" Height="20" Stretch="Uniform" />
@@ -90,22 +90,22 @@
                               Width="20" Height="20" Stretch="Uniform" />
                     </Button>
 
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding EditStampCommand}"
+                            ToolTip="Основная надпись (Штамп)">
+                        <Path Data="M4,4H20A2,2 0 0,1 22,6V18A2,2 0 0,1 20,20H4A2,2 0 0,1 2,18V6A2,2 0 0,1 4,4M4,6V18H20V6H4M6,8H12V10H6V8M6,12H12V14H6V12M14,8H18V16H14V8Z"
+                              Fill="{DynamicResource Brush.Text.Primary}"
+                              Width="20" Height="20" Stretch="Uniform" />
+                    </Button>
+
                     <Rectangle Width="1" Height="22" Fill="{DynamicResource Brush.Surface.Border}" Margin="8,0" />
 
-                    <!-- CAD Bridge (SolidWorks) -->
+                    <!-- SolidWorks: Чтение сборки и обновление выносок -->
                     <Button Style="{StaticResource Style.AccentIconToolbarButton}"
                             Command="{Binding ReadAssemblyCommand}"
                             ToolTip="Прочитать из сборки SolidWorks">
                         <Path Data="{StaticResource Icon.CadRead}"
                               Fill="{DynamicResource Brush.Accent.Foreground}"
-                              Width="20" Height="20" Stretch="Uniform" />
-                    </Button>
-
-                    <Button Style="{StaticResource Style.IconToolbarButton}"
-                            Command="{Binding SyncPositionsCommand}"
-                            ToolTip="Записать позиции в сборку SolidWorks">
-                        <Path Data="{StaticResource Icon.CadWrite}"
-                              Fill="{DynamicResource Brush.Text.Primary}"
                               Width="20" Height="20" Stretch="Uniform" />
                     </Button>
 
@@ -119,7 +119,7 @@
 
                     <Rectangle Width="1" Height="22" Fill="{DynamicResource Brush.Surface.Border}" Margin="8,0" />
 
-                    <!-- Table Editing Quick Actions -->
+                    <!-- Единая строка редактирования таблицы -->
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding TableEditor.InsertRowCommand}"
                             ToolTip="Добавить строку">
@@ -137,11 +137,51 @@
                     </Button>
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
-                            Command="{Binding TableEditor.RenumberCommand}"
-                            ToolTip="Перенумеровать позиции">
+                            Command="{Binding TableEditor.MoveRowUpCommand}"
+                            ToolTip="Переместить строку вверх (Alt+↑)">
+                        <Path Data="{StaticResource Icon.ArrowUp}"
+                              Fill="{DynamicResource Brush.Text.Primary}"
+                              Width="18" Height="18" Stretch="Uniform" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding TableEditor.MoveRowDownCommand}"
+                            ToolTip="Переместить строку вниз (Alt+↓)">
+                        <Path Data="{StaticResource Icon.ArrowDown}"
+                              Fill="{DynamicResource Brush.Text.Primary}"
+                              Width="18" Height="18" Stretch="Uniform" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding TableEditor.ToggleBchCommand}"
+                            ToolTip="Переключить формат БЧ">
+                        <TextBlock Text="БЧ" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource Brush.Text.Primary}" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding TableEditor.FormatSpecificationCommand}"
+                            ToolTip="Оформить: сортировка по обозначению → перенумерация → автоперенос строк">
                         <Path Data="{StaticResource Icon.NumberedList}"
                               Fill="{DynamicResource Brush.Text.Primary}"
                               Width="20" Height="20" Stretch="Uniform" />
+                    </Button>
+
+                    <Rectangle Width="1" Height="22" Fill="{DynamicResource Brush.Surface.Border}" Margin="8,0" />
+
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding TableEditor.UndoCommand}"
+                            ToolTip="Отменить (Ctrl+Z)">
+                        <Path Data="M12.5,8C9.85,8 7.45,9 5.6,10.6L2,7V16H11L7.38,12.38C8.77,11.22 10.54,10.5 12.5,10.5C16.04,10.5 19.05,12.81 20.1,16L22.47,15.22C21.08,11.03 17.15,8 12.5,8Z"
+                              Fill="{DynamicResource Brush.Text.Primary}"
+                              Width="18" Height="18" Stretch="Uniform" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding TableEditor.RedoCommand}"
+                            ToolTip="Повторить (Ctrl+Y)">
+                        <Path Data="M18.4,10.6C16.55,9 14.15,8 11.5,8C6.85,8 2.92,11.03 1.54,15.22L3.9,16C4.95,12.81 7.95,10.5 11.5,10.5C13.45,10.5 15.23,11.22 16.62,12.38L13,16H22V7L18.4,10.6Z"
+                              Fill="{DynamicResource Brush.Text.Primary}"
+                              Width="18" Height="18" Stretch="Uniform" />
                     </Button>
                 </StackPanel>
 

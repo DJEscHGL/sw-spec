@@ -365,6 +365,7 @@ public class TableEditorViewModel : ViewModelBase
         SortAllSectionsCommand    = new RelayCommand(SortAllSections);
         WrapLongLinesCommand      = new RelayCommand(WrapLongLines);
         RenumberCommand           = new RelayCommand(RenumberPositions);
+        FormatSpecificationCommand = new RelayCommand(FormatSpecification);
         UndoCommand               = new RelayCommand(Undo, () => CanUndo);
         RedoCommand               = new RelayCommand(Redo, () => CanRedo);
         ClearAllCommand           = new RelayCommand(ClearAllRows);
@@ -437,6 +438,7 @@ public class TableEditorViewModel : ViewModelBase
     public ICommand SortAllSectionsCommand { get; }
     public ICommand WrapLongLinesCommand { get; }
     public ICommand RenumberCommand { get; }
+    public ICommand FormatSpecificationCommand { get; }
     public ICommand UndoCommand { get; }
     public ICommand RedoCommand { get; }
     public ICommand ClearAllCommand { get; }
@@ -578,6 +580,143 @@ public class TableEditorViewModel : ViewModelBase
         SelectedRow.IsPositionLocked = !SelectedRow.IsPositionLocked;
         OnPropertyChanged(nameof(SelectedPositionInfo));
         NotifyRowsChanged();
+    }
+
+    /// <summary>
+    /// Единая операция автооформления спецификации (в один шаг Undo):
+    /// 1) Объединение ранее перенесенных строк-продолжений (для идемпотентности);
+    /// 2) Сортировка по обозначению и правилам ГОСТ 2.106 внутри каждого раздела;
+    /// 3) Сквозная перенумерация позиций (с пропуском «Документации», резервами, #, |N);
+    /// 4) Автоперенос длинных наименований/обозначений на несколько строк по ГОСТ 2.304.
+    /// </summary>
+    public void FormatSpecification()
+    {
+        PushUndoSnapshot();
+        RecomputeRowSections();
+
+        // Шаг 0: Склеиваем ранее перенесенные WrappedContinuation обратно к родительским строкам
+        var unwrapped = new List<SpecificationRowViewModel>();
+        foreach (var row in Rows)
+        {
+            if (row.Kind == RowKind.WrappedContinuation && unwrapped.Count > 0 && unwrapped[^1].Kind == RowKind.Component)
+            {
+                var parent = unwrapped[^1];
+                if (!string.IsNullOrWhiteSpace(row.Designation))
+                {
+                    parent.Designation = string.IsNullOrWhiteSpace(parent.Designation)
+                        ? row.Designation.Trim()
+                        : $"{parent.Designation.Trim()} {row.Designation.Trim()}";
+                }
+
+                if (!string.IsNullOrWhiteSpace(row.Name))
+                {
+                    parent.Name = string.IsNullOrWhiteSpace(parent.Name)
+                        ? row.Name.Trim()
+                        : $"{parent.Name.Trim()} {row.Name.Trim()}";
+                }
+
+                if (!string.IsNullOrWhiteSpace(row.Note))
+                {
+                    parent.Note = string.IsNullOrWhiteSpace(parent.Note)
+                        ? row.Note.Trim()
+                        : $"{parent.Note.Trim()} {row.Note.Trim()}";
+                }
+            }
+            else
+            {
+                unwrapped.Add(row);
+            }
+        }
+
+        // Шаг 1: Сортировка по обозначению и правилам ГОСТ 2.106 внутри каждого раздела
+        var sortedList = new List<SpecificationRowViewModel>();
+        var sortBuffer = new List<SpecificationRowViewModel>();
+        var currentSec = SectionType.Documentation;
+
+        void FlushSort()
+        {
+            if (sortBuffer.Count == 0) return;
+            var paired = sortBuffer.Select(r => (Vm: r, Core: r.ToCoreRow())).ToList();
+            var comparer = _sortEngine.CreateRowComparer(currentSec);
+            paired.Sort((a, b) => comparer.Compare(a.Core, b.Core));
+            sortedList.AddRange(paired.Select(x => x.Vm));
+            sortBuffer.Clear();
+        }
+
+        foreach (var row in unwrapped)
+        {
+            if (row.Kind == RowKind.Component)
+            {
+                currentSec = row.SectionType;
+                sortBuffer.Add(row);
+            }
+            else
+            {
+                FlushSort();
+                sortedList.Add(row);
+                if (row.IsSectionHeader) currentSec = row.SectionType;
+            }
+        }
+
+        FlushSort();
+
+        // Шаг 2: Сквозная перенумерация позиций
+        var nextPos = 1;
+        var sharedGroups = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var numSec = SectionType.Documentation;
+        var numBatch = new List<SpecificationRowViewModel>();
+
+        void FlushNumbering()
+        {
+            if (numBatch.Count == 0) return;
+            var coreSection = new SpecificationSection(numSec)
+            {
+                ReservePositions = numBatch.Count(r => r.IsReserveRow)
+            };
+            var map = new List<(SpecificationRowViewModel Vm, SpecificationRow Core)>();
+            foreach (var vm in numBatch)
+            {
+                var core = vm.ToCoreRow();
+                coreSection.Rows.Add(core);
+                map.Add((vm, core));
+            }
+
+            nextPos = _numberingService.NumberSection(coreSection, nextPos, 1, null, sharedGroups);
+            _suppressCellNotifications = true;
+            try
+            {
+                foreach (var (vm, core) in map)
+                {
+                    vm.Position = core.Position;
+                }
+            }
+            finally
+            {
+                _suppressCellNotifications = false;
+            }
+
+            numBatch.Clear();
+        }
+
+        foreach (var row in sortedList)
+        {
+            if (row.IsSectionHeader)
+            {
+                FlushNumbering();
+                numSec = row.SectionType;
+            }
+            else
+            {
+                numBatch.Add(row);
+            }
+        }
+
+        FlushNumbering();
+
+        // Шаг 3: Автоперенос длинных наименований/обозначений/примечаний на несколько строк
+        var coreAfterNum = sortedList.Select(r => r.ToCoreRow()).ToList();
+        var expanded = _wrappingService.ExpandWrappedRows(coreAfterNum, BlankDimensionsConfig.CreateDefault());
+        ReplaceAllRows(expanded.Select(SpecificationRowViewModel.FromCoreRow).ToList());
     }
 
     /// <summary>

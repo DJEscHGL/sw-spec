@@ -49,9 +49,7 @@
                     </MenuItem.Icon>
                 </MenuItem>
                 <Separator />
-                <MenuItem Header="Сортировать по ГОСТ 2.106" Command="{Binding DataContext.SortAllSectionsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                <MenuItem Header="Автоперенос длинных строк" Command="{Binding DataContext.WrapLongLinesCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                <MenuItem Header="Перенумеровать позиции" Command="{Binding DataContext.RenumberCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                <MenuItem Header="Сортировка → Нумерация → Перенос" Command="{Binding DataContext.FormatSpecificationCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
                     <MenuItem.Icon>
                         <Path Data="{StaticResource Icon.NumberedList}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
@@ -71,136 +69,14 @@
 
     <Grid Background="{DynamicResource Brush.Window.Background}">
         <Grid.RowDefinitions>
-            <!-- Table Local Action Toolbar -->
-            <RowDefinition Height="Auto" />
             <!-- Locked 1:1 Fixed-Width Data Grid on Workspace Canvas -->
             <RowDefinition Height="*" />
             <!-- Clean Table Footer Hint Strip -->
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Top Table Action Bar -->
-        <Border Grid.Row="0"
-                Background="{DynamicResource Brush.Surface.Background}"
-                BorderBrush="{DynamicResource Brush.Surface.Border}"
-                BorderThickness="0,0,0,1"
-                Padding="8,5">
-            <DockPanel LastChildFill="False">
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
-                    <Button Style="{StaticResource Style.ToolbarButton}"
-                            Command="{Binding InsertRowCommand}"
-                            ToolTip="Добавить строку">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="{StaticResource Icon.AddRow}" Fill="{DynamicResource Brush.Accent}" Width="14" Height="14" Stretch="Uniform" Margin="0,0,5,0" />
-                            <TextBlock Text="Добавить строку" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-
-                    <Button Style="{StaticResource Style.ToolbarButton}"
-                            Command="{Binding AddSectionHeaderCommand}"
-                            ToolTip="Добавить заголовок раздела">
-                        <TextBlock Text="+ Раздел" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Primary}" />
-                    </Button>
-
-                    <Button Style="{StaticResource Style.ToolbarButton}"
-                            Command="{Binding AddBlankRowCommand}"
-                            ToolTip="Вставить пустую строку">
-                        <TextBlock Text="+ Пропуск" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Secondary}" />
-                    </Button>
-
-                    <Button Style="{StaticResource Style.ToolbarButton}"
-                            Command="{Binding AddReserveRowCommand}"
-                            ToolTip="Вставить резервную строку">
-                        <TextBlock Text="+ Резерв" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Secondary}" />
-                    </Button>
-
-                    <Button Style="{StaticResource Style.ToolbarButton}"
-                            Command="{Binding DuplicateRowCommand}"
-                            ToolTip="Дублировать выбранную строку (Ctrl+D)">
-                        <TextBlock Text="Дубль" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Primary}" />
-                    </Button>
-
-                    <Rectangle Width="1" Height="18" Fill="{DynamicResource Brush.Surface.Border}" Margin="6,0" />
-
-                    <Button Style="{StaticResource Style.ToolbarButton}"
-                            Command="{Binding ToggleBchCommand}"
-                            ToolTip="Переключить формат БЧ">
-                        <TextBlock Text="БЧ" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Primary}" />
-                    </Button>
-
-                    <Button Style="{StaticResource Style.ToolbarButton}"
-                            Command="{Binding SortAllSectionsCommand}"
-                            ToolTip="Сортировать строки внутри разделов">
-                        <TextBlock Text="Сорт." VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Primary}" />
-                    </Button>
-
-                    <Button Style="{StaticResource Style.ToolbarButton}"
-                            Command="{Binding WrapLongLinesCommand}"
-                            ToolTip="Автоперенос длинных строк">
-                        <TextBlock Text="Перенос" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Primary}" />
-                    </Button>
-
-                    <Rectangle Width="1" Height="18" Fill="{DynamicResource Brush.Surface.Border}" Margin="6,0" />
-
-                    <Button Style="{StaticResource Style.ToolbarButton}"
-                            Command="{Binding UndoCommand}"
-                            ToolTip="Отменить (Ctrl+Z)">
-                        <TextBlock Text="↶" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Primary}" />
-                    </Button>
-
-                    <Button Style="{StaticResource Style.ToolbarButton}"
-                            Command="{Binding RedoCommand}"
-                            ToolTip="Повторить (Ctrl+Y)">
-                        <TextBlock Text="↷" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Primary}" />
-                    </Button>
-
-                    <Rectangle Width="1" Height="18" Fill="{DynamicResource Brush.Surface.Border}" Margin="6,0" />
-
-                    <Button Style="{StaticResource Style.ToolbarButton}"
-                            Command="{Binding MoveRowUpCommand}"
-                            ToolTip="Переместить строку выше">
-                        <Path Data="{StaticResource Icon.ArrowUp}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
-                    </Button>
-
-                    <Button Style="{StaticResource Style.ToolbarButton}"
-                            Command="{Binding MoveRowDownCommand}"
-                            ToolTip="Переместить строку ниже">
-                        <Path Data="{StaticResource Icon.ArrowDown}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
-                    </Button>
-
-                    <Rectangle Width="1" Height="18" Fill="{DynamicResource Brush.Surface.Border}" Margin="6,0" />
-
-                    <Button Style="{StaticResource Style.ToolbarButton}"
-                            Command="{Binding DeleteRowCommand}"
-                            ToolTip="Удалить выбранную строку">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="{StaticResource Icon.Trash}" Fill="{DynamicResource Brush.Danger}" Width="14" Height="14" Stretch="Uniform" Margin="0,0,4,0" />
-                            <TextBlock Text="Удалить" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Danger}" />
-                        </StackPanel>
-                    </Button>
-
-                    <Rectangle Width="1" Height="18" Fill="{DynamicResource Brush.Surface.Border}" Margin="6,0" />
-
-                    <Button Style="{StaticResource Style.ToolbarButton}"
-                            Command="{Binding RenumberCommand}"
-                            ToolTip="Автоматическая перенумерация позиций">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="{StaticResource Icon.NumberedList}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" Margin="0,0,5,0" />
-                            <TextBlock Text="Перенумеровать" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-                </StackPanel>
-
-                <!-- Right Side Quick Count -->
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                    <TextBlock Text="Строк в таблице: " Foreground="{DynamicResource Brush.Text.Muted}" FontSize="12" />
-                    <TextBlock Text="{Binding TotalRowsCount}" FontWeight="Bold" Foreground="{DynamicResource Brush.Text.Primary}" FontSize="12" Margin="0,0,8,0" />
-                </StackPanel>
-            </DockPanel>
-        </Border>
-
-        <!-- Locked 1:1 Fixed-Width Specification DataGrid (Width=775, left-aligned on empty canvas) -->
-        <Grid Grid.Row="1" Background="{DynamicResource Brush.Window.Background}">
+        <!-- Locked 1:1 Fixed-Width Specification DataGrid (Width=794, left-aligned on empty canvas) -->
+        <Grid Grid.Row="0" Background="{DynamicResource Brush.Window.Background}">
             <DataGrid x:Name="SpecGrid"
                       ItemsSource="{Binding Rows}"
                       SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
@@ -370,7 +246,7 @@
         </Grid>
 
         <!-- Table Footer Hint Strip -->
-        <Border Grid.Row="2"
+        <Border Grid.Row="1"
                 Background="{DynamicResource Brush.Surface.Background}"
                 BorderBrush="{DynamicResource Brush.Surface.Border}"
                 BorderThickness="0,1,0,0"

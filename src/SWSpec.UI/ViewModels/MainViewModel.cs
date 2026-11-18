@@ -61,9 +61,8 @@ public class MainViewModel : ViewModelBase
         ExportPdfCommand = new RelayCommand(ExecuteExportPdf);
         EditStampCommand = new RelayCommand(ExecuteEditStamp);
 
-        // Команды SolidWorks
+        // Команды SolidWorks (чтение сборки и обновление выносок чертежа)
         ReadAssemblyCommand  = new RelayCommand(ExecuteReadAssembly);
-        SyncPositionsCommand = new RelayCommand(ExecuteSyncPositions);
         UpdateDrawingCommand = new RelayCommand(ExecuteUpdateDrawing);
 
         // Команды интерфейса
@@ -163,7 +162,6 @@ public class MainViewModel : ViewModelBase
     public ICommand EditStampCommand { get; }
 
     public ICommand ReadAssemblyCommand { get; }
-    public ICommand SyncPositionsCommand { get; }
     public ICommand UpdateDrawingCommand { get; }
 
     public ICommand ToggleThemeCommand { get; }
@@ -418,12 +416,9 @@ public class MainViewModel : ViewModelBase
 
     private void ExecuteReadAssembly()
     {
-        TableEditor.RenumberPositions();
-        StatusMessage = $"Таблица обновлена. Строк: {TableEditor.TotalRowsCount}";
+        TableEditor.FormatSpecification();
+        StatusMessage = $"Сборка зачитана и оформлена. Строк: {TableEditor.TotalRowsCount}";
     }
-
-    private void ExecuteSyncPositions() =>
-        StatusMessage = "Позиции подготовлены к синхронизации с SolidWorks";
 
     private void ExecuteUpdateDrawing() =>
         StatusMessage = "Позиционные выноски подготовлены к обновлению";
