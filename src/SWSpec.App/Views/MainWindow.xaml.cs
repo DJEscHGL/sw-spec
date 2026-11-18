@@ -1,4 +1,5 @@
 using System.Windows;
+using SWSpec.UI.Services;
 using SWSpec.UI.ViewModels;
 
 namespace SWSpec.App.Views;
@@ -11,6 +12,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        SourceInitialized += (_, _) =>
+            ThemeManager.ApplyTitleBarTheme(this, ThemeManager.Instance.CurrentTheme != AppTheme.Light);
     }
 
     private void OnTreeSelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)

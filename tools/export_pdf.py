@@ -41,7 +41,7 @@ def get_default_spec_data(lang_code="ru-RU", lang_dict=None):
                     "note": note,
                 })
         if "SampleDataPage2" in lang_dict and lang_dict["SampleDataPage2"]:
-            while len(rows) < 29:
+            while len(rows) < 26:
                 rows.append({"type": "empty"})
             for item in lang_dict["SampleDataPage2"]:
                 fmt = item.get("Format", "") or ""
@@ -330,7 +330,7 @@ class CanonicalTemplateEngine:
                 if note:
                     self._draw_left(page, note, self.COL_NOTE, y_base, size=self.SZ_TABLE, pad_left=2.5)
 
-    def build(self, output_path=None, lang_code="ru-RU", data_path=None, render_dir=None, dpi=150):
+    def build(self, output_path=None, lang_code="ru-RU", data_path=None, render_dir=None, dpi=300):
         spec_data = None
         if data_path and os.path.exists(data_path):
             with open(data_path, "r", encoding="utf-8") as f:
@@ -338,14 +338,17 @@ class CanonicalTemplateEngine:
         if not spec_data:
             spec_data = get_default_spec_data(lang_code, self.load_lang(lang_code))
 
+        # Exact usable grid row counts from examples/template.pdf:
+        # Sheet 1 (Form 2): 26 full rows (y=56.3..641.9, above supplementary stamp box)
+        # Sheet 2+ (Form 2a): 30 full rows (y=56.3..732.0, above bottom gap & small stamp)
         all_rows = spec_data.get("rows", [])
-        sheet1_rows = all_rows[:29]
-        remaining_rows = all_rows[29:]
+        sheet1_rows = all_rows[:26]
+        remaining_rows = all_rows[26:]
 
         subsequent_pages_rows = []
         while remaining_rows:
-            subsequent_pages_rows.append(remaining_rows[:31])
-            remaining_rows = remaining_rows[31:]
+            subsequent_pages_rows.append(remaining_rows[:30])
+            remaining_rows = remaining_rows[30:]
 
         min_pages = int(spec_data.get("min_pages", 1))
         while (1 + len(subsequent_pages_rows)) < min_pages:
@@ -369,7 +372,7 @@ class CanonicalTemplateEngine:
         out_doc.insert_pdf(clean_doc, from_page=0, to_page=0)
         page1 = out_doc[0]
         page1.insert_font(fontname="gost", fontfile=self.font_path)
-        self._populate_rows(page1, sheet1_rows, max_rows=29)
+        self._populate_rows(page1, sheet1_rows, max_rows=26)
 
         if doc_desig:
             self._draw_right(page1, doc_desig, (238.5, 575.3), 741.36, size=self.SZ_STAMP_DESIG, pad_right=3.1)
@@ -396,7 +399,7 @@ class CanonicalTemplateEngine:
             out_doc.insert_pdf(clean_doc, from_page=1, to_page=1)
             page_n = out_doc[-1]
             page_n.insert_font(fontname="gost", fontfile=self.font_path)
-            self._populate_rows(page_n, page_rows, max_rows=31)
+            self._populate_rows(page_n, page_rows, max_rows=30)
 
             if doc_desig:
                 self._draw_right(page_n, doc_desig, (238.5, 547.2), 811.74, size=self.SZ_STAMP_DESIG, pad_right=3.0)

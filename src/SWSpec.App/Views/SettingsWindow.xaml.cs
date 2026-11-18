@@ -14,6 +14,8 @@ public partial class SettingsWindow : Window
     public SettingsWindow()
     {
         InitializeComponent();
+        SourceInitialized += (_, _) =>
+            ThemeManager.ApplyTitleBarTheme(this, ThemeManager.Instance.CurrentTheme != AppTheme.Light);
         SyncStateFromManagers();
         ApplyLocalizedText();
         _isInitializing = false;

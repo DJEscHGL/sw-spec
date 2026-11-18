@@ -20,11 +20,12 @@
     "DeleteRow": "🗑 Delete Row",
     "PrevPage": "◀ Previous",
     "NextPage": "Next ▶",
-    "ZoomOut": "➖ 75%",
+    "ZoomOut": "-",
     "Zoom100": "100%",
-    "ZoomIn": "➕ 125%",
+    "ZoomIn": "+",
     "Close": "✕",
-    "UpdateNow": "Update Now"
+    "UpdateNow": "Update Now",
+    "ZoomFit": "Fit width"
   },
   "Tooltips": {
     "New": "New specification",
@@ -40,9 +41,10 @@
     "Settings": "Settings",
     "PrevPage": "Previous sheet",
     "NextPage": "Next sheet",
-    "ZoomOut": "Zoom out",
-    "Zoom100": "Zoom 100%",
-    "ZoomIn": "Zoom in"
+    "ZoomOut": "Zoom out (Ctrl + Wheel down)",
+    "Zoom100": "Reset zoom to 100%",
+    "ZoomIn": "Zoom in (Ctrl + Wheel up)",
+    "ZoomFit": "Fit sheet to viewport width"
   },
   "Settings": {
     "Title": "Settings",
@@ -76,13 +78,55 @@
     "CardName": "Name: Hinge",
     "CardSheets": "Format: A4 | Sheets: 2",
     "CardFont": "",
-    "Sections": {
-      "Docs": "📁 1. Documentation (1)",
-      "Assy": "📁 3. Assembly Units (1)",
-      "Parts": "📁 4. Parts (5)",
-      "Std": "📁 5. Standard Products (2)",
-      "Mat": "📁 7. Materials (1)"
-    }
+    "Sections": [
+      {
+        "Title": "1. Documentation (1)",
+        "Items": [
+          "Assembly drawing"
+        ]
+      },
+      {
+        "Title": "3. Sub-assemblies (2)",
+        "Items": [
+          "Handle",
+          "Joint housing"
+        ]
+      },
+      {
+        "Title": "4. Parts (8)",
+        "Items": [
+          "Outer fork",
+          "Inner fork",
+          "Axis pin",
+          "Spider cross",
+          "Mounting bracket",
+          "Guide bushing"
+        ]
+      },
+      {
+        "Title": "5. Standard components (9)",
+        "Items": [
+          "Bolt M8x25",
+          "Bolt M6x16",
+          "Nut M8",
+          "Washer 8",
+          "Bearing 6002"
+        ]
+      },
+      {
+        "Title": "6. Other components (1)",
+        "Items": [
+          "Grease nipple M6x1"
+        ]
+      },
+      {
+        "Title": "7. Materials (2)",
+        "Items": [
+          "Steel C45",
+          "Lithium grease EP-2"
+        ]
+      }
+    ]
   },
   "Tabs": {
     "Editor": "📊 Table Editor",
@@ -150,7 +194,9 @@
       "Lit": "Lit.  |  A  |    |",
       "Sheet": "Sheet 1  |  Sheets 2",
       "Organization": "JSC OKB Constructor"
-    }
+    },
+    "Page1Fmt": "Sheet {0} of {1} (Form 2)",
+    "Page2Fmt": "Sheet {0} of {1} (Form 2a)"
   },
   "Status": {
     "CadConnected": "● SolidWorks 2020 SP5.0 Connected",
@@ -223,6 +269,15 @@
       "Note": ""
     },
     {
+      "Format": "A4",
+      "Zone": "",
+      "Pos": "2",
+      "Designation": "ABVG.301182.020",
+      "Name": "Joint housing",
+      "Qty": "1",
+      "Note": ""
+    },
+    {
       "Format": "",
       "Zone": "",
       "Pos": "",
@@ -252,7 +307,7 @@
     {
       "Format": "A4",
       "Zone": "",
-      "Pos": "2",
+      "Pos": "3",
       "Designation": "ABVG.713141.001",
       "Name": "Outer fork",
       "Qty": "1",
@@ -261,7 +316,7 @@
     {
       "Format": "A4",
       "Zone": "",
-      "Pos": "3",
+      "Pos": "4",
       "Designation": "ABVG.713141.002",
       "Name": "Inner fork",
       "Qty": "1",
@@ -270,16 +325,16 @@
     {
       "Format": "NL",
       "Zone": "",
-      "Pos": "4",
+      "Pos": "5",
       "Designation": "ABVG.715112.003",
-      "Name": "Axis",
+      "Name": "Axis pin",
       "Qty": "2",
       "Note": ""
     },
     {
       "Format": "A4",
       "Zone": "",
-      "Pos": "5",
+      "Pos": "6",
       "Designation": "ABVG.741212.004",
       "Name": "Spider cross",
       "Qty": "1",
@@ -288,10 +343,37 @@
     {
       "Format": "A4",
       "Zone": "",
-      "Pos": "6",
+      "Pos": "7",
       "Designation": "ABVG.752311.005",
-      "Name": "Bracket",
+      "Name": "Mounting bracket",
       "Qty": "1",
+      "Note": ""
+    },
+    {
+      "Format": "A4",
+      "Zone": "",
+      "Pos": "8",
+      "Designation": "ABVG.711141.006",
+      "Name": "Guide bushing",
+      "Qty": "2",
+      "Note": ""
+    },
+    {
+      "Format": "A4",
+      "Zone": "",
+      "Pos": "9",
+      "Designation": "ABVG.754152.007",
+      "Name": "End cover",
+      "Qty": "2",
+      "Note": ""
+    },
+    {
+      "Format": "NL",
+      "Zone": "",
+      "Pos": "10",
+      "Designation": "ABVG.758491.008",
+      "Name": "Sealing gasket",
+      "Qty": "2",
       "Note": ""
     },
     {
@@ -324,19 +406,120 @@
     {
       "Format": "",
       "Zone": "",
-      "Pos": "7",
+      "Pos": "11",
       "Designation": "",
-      "Name": "Bolt M8x25 GOST 7805-70",
+      "Name": "Bolt M8x25 ISO 4017",
       "Qty": "4",
       "Note": ""
     },
     {
       "Format": "",
       "Zone": "",
-      "Pos": "8",
+      "Pos": "12",
       "Designation": "",
-      "Name": "Washer 8 GOST 11371-78",
+      "Name": "Bolt M6x16 ISO 4017",
+      "Qty": "6",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "13",
+      "Designation": "",
+      "Name": "Screw M5x12 ISO 1207",
       "Qty": "4",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "14",
+      "Designation": "",
+      "Name": "Nut M8 ISO 4032",
+      "Qty": "4",
+      "Note": ""
+    }
+  ],
+  "SampleDataPage2": [
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "15",
+      "Designation": "",
+      "Name": "Washer 8 ISO 7089",
+      "Qty": "4",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "16",
+      "Designation": "",
+      "Name": "Washer 6 ISO 7089",
+      "Qty": "6",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "17",
+      "Designation": "",
+      "Name": "Spring washer 8 DIN 127",
+      "Qty": "4",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "18",
+      "Designation": "",
+      "Name": "Cotter pin 2x16 ISO 1234",
+      "Qty": "2",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "19",
+      "Designation": "",
+      "Name": "Bearing 6002 ISO 15",
+      "Qty": "2",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "Other components",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "20",
+      "Designation": "",
+      "Name": "Grease nipple M6x1",
+      "Qty": "1",
       "Note": ""
     },
     {
@@ -369,101 +552,18 @@
     {
       "Format": "",
       "Zone": "",
-      "Pos": "9",
+      "Pos": "21",
       "Designation": "",
-      "Name": "Steel 45 GOST 1050-88",
+      "Name": "Steel C45 EN 10083",
       "Qty": "",
       "Note": "1.2 kg"
-    }
-  ],
-  "SampleDataPage2": [
-    {
-      "Format": "",
-      "Zone": "",
-      "Pos": "",
-      "Designation": "",
-      "Name": "STANDARD PRODUCTS (continued)",
-      "Qty": "",
-      "Note": ""
     },
     {
       "Format": "",
       "Zone": "",
-      "Pos": "10",
+      "Pos": "22",
       "Designation": "",
-      "Name": "Screw M6x16 GOST 1491-80",
-      "Qty": "8",
-      "Note": ""
-    },
-    {
-      "Format": "",
-      "Zone": "",
-      "Pos": "11",
-      "Designation": "",
-      "Name": "Nut M6 GOST 5915-70",
-      "Qty": "8",
-      "Note": ""
-    },
-    {
-      "Format": "",
-      "Zone": "",
-      "Pos": "12",
-      "Designation": "",
-      "Name": "Cotter Pin 2x16 GOST 397-79",
-      "Qty": "2",
-      "Note": ""
-    },
-    {
-      "Format": "",
-      "Zone": "",
-      "Pos": "",
-      "Designation": "",
-      "Name": "",
-      "Qty": "",
-      "Note": ""
-    },
-    {
-      "Format": "",
-      "Zone": "",
-      "Pos": "",
-      "Designation": "",
-      "Name": "OTHER PRODUCTS",
-      "Qty": "",
-      "Note": ""
-    },
-    {
-      "Format": "",
-      "Zone": "",
-      "Pos": "13",
-      "Designation": "KEM-1A",
-      "Name": "Reed switch",
-      "Qty": "2",
-      "Note": ""
-    },
-    {
-      "Format": "",
-      "Zone": "",
-      "Pos": "",
-      "Designation": "",
-      "Name": "",
-      "Qty": "",
-      "Note": ""
-    },
-    {
-      "Format": "",
-      "Zone": "",
-      "Pos": "",
-      "Designation": "",
-      "Name": "MATERIALS",
-      "Qty": "",
-      "Note": ""
-    },
-    {
-      "Format": "",
-      "Zone": "",
-      "Pos": "14",
-      "Designation": "",
-      "Name": "Grease CIATIM-201 GOST 6267-74",
+      "Name": "Lithium grease EP-2",
       "Qty": "",
       "Note": "0.05 kg"
     }

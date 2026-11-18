@@ -1,6 +1,8 @@
 using System;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 
 namespace SWSpec.UI.Services;
 
@@ -86,10 +88,49 @@ public sealed class ThemeManager
             {
                 dictionaries.Add(newDict);
             }
+
+            // Sync native Windows Dark/Light title bar on all open windows
+            var isDark = effectiveTheme == AppTheme.Dark;
+            foreach (Window win in app.Windows)
+            {
+                ApplyTitleBarTheme(win, isDark);
+            }
         }
 
         _currentTheme = theme;
         ThemeChanged?.Invoke(this, _currentTheme);
+    }
+
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    /// <summary>
+    /// Применяет нативную тёмную или светлую строку заголовка Windows (Win10 20H1+ / Win11 DWM).
+    /// </summary>
+    public static void ApplyTitleBarTheme(Window window, bool isDark)
+    {
+        if (window == null) return;
+        try
+        {
+            var hwnd = new WindowInteropHelper(window).Handle;
+            if (hwnd == IntPtr.Zero) return;
+
+            int darkVal = isDark ? 1 : 0;
+            if (DwmSetWindowAttribute(hwnd, 20, ref darkVal, sizeof(int)) != 0)
+            {
+                DwmSetWindowAttribute(hwnd, 19, ref darkVal, sizeof(int));
+            }
+
+            // Windows 11 exact caption & text color (COLORREF 0x00BBGGRR)
+            int captionColor = isDark ? 0x002B2421 : 0x00FFFFFF; // #21242B / #FFFFFF
+            int textColor    = isDark ? 0x00F9F5F1 : 0x002A170F; // #F1F5F9 / #0F172A
+            DwmSetWindowAttribute(hwnd, 35, ref captionColor, sizeof(int));
+            DwmSetWindowAttribute(hwnd, 36, ref textColor, sizeof(int));
+        }
+        catch
+        {
+            // Ignored on unsupported Windows versions
+        }
     }
 
     /// <summary>
