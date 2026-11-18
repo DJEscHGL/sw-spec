@@ -1,0 +1,37 @@
+{
+  "General": {
+    "Theme": "Dark",
+    "Language": "ru-RU",
+    "FontFamily": "ГОСТ тип А",
+    "FontPath": "Fonts/GOST-TypeA.ttf",
+    "FontSize": 12.0
+  },
+  "Updates": {
+    "AutoCheckOnStartup": true,
+    "CheckFrequencyDays": 1,
+    "LastCheckDate": null,
+    "RepositoryOwner": "DJEscHGL",
+    "RepositoryName": "sw-spec",
+    "UpdateChannel": "stable"
+  },
+  "Pagination": {
+    "EmptyLinesBetweenSections": 1,
+    "ReservePositionsPerSection": {
+      "Documentation": 0,
+      "Complexes": 2,
+      "AssemblyUnits": 2,
+      "Parts": 5,
+      "StandardProducts": 3,
+      "OtherProducts": 2,
+      "Materials": 1,
+      "Kits": 0
+    },
+    "MaxLinesFirstPage": 29,
+    "MaxLinesSubsequentPages": 32
+  },
+  "Formatting": {
+    "AutoWrapText": true,
+    "SaveWrapBreaksToCadProperty": true,
+    "WrapPropertyName": "Переносы"
+  }
+}

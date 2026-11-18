@@ -1,0 +1,471 @@
+{
+  "Language": "en-US",
+  "DisplayName": "English",
+  "FontGostName": "ГОСТ тип А",
+  "WindowTitle": "SW-Specification - [Hinge.SLDASM]",
+  "Buttons": {
+    "New": "📄 New",
+    "Open": "📂 Open",
+    "Save": "💾 Save",
+    "Pdf": "📑 Export PDF",
+    "ReadSw": "📥 Read from Assembly",
+    "WriteSw": "📤 Write Positions to CAD",
+    "RefreshDrw": "🔄 Update Balloons",
+    "AddRow": "➕ Add Row",
+    "Renumber": "🔢 Renumber",
+    "ThemeDark": "Dark",
+    "ThemeLight": "Light",
+    "CheckUpdates": "🚀 Updates",
+    "Settings": "Settings",
+    "DeleteRow": "🗑 Delete Row",
+    "PrevPage": "◀ Previous",
+    "NextPage": "Next ▶",
+    "ZoomOut": "➖ 75%",
+    "Zoom100": "100%",
+    "ZoomIn": "➕ 125%",
+    "Close": "✕",
+    "UpdateNow": "Update Now"
+  },
+  "Tooltips": {
+    "New": "New specification",
+    "Open": "Open specification",
+    "Save": "Save specification",
+    "Pdf": "Export to PDF",
+    "ReadSw": "Read from SolidWorks assembly",
+    "WriteSw": "Write positions to SolidWorks assembly",
+    "RefreshDrw": "Refresh drawing balloons",
+    "AddRow": "Add row",
+    "DeleteRow": "Delete selected row",
+    "Renumber": "Renumber positions",
+    "Settings": "Settings",
+    "PrevPage": "Previous sheet",
+    "NextPage": "Next sheet",
+    "ZoomOut": "Zoom out",
+    "Zoom100": "Zoom 100%",
+    "ZoomIn": "Zoom in"
+  },
+  "Settings": {
+    "Title": "Settings",
+    "AppearanceSection": "Appearance",
+    "ThemeLabel": "Theme:",
+    "ThemeDark": "Dark",
+    "ThemeLight": "Light",
+    "LanguageLabel": "Interface language:",
+    "LangRu": "Русский",
+    "LangEn": "English",
+    "UpdatesSection": "Updates",
+    "CurrentVersion": "Current version: v1.0.0",
+    "AutoCheckUpdates": "Check for updates on startup",
+    "CheckNow": "Check for updates",
+    "UpToDate": "You are on the latest version (v1.0.0)",
+    "Close": "Close"
+  },
+  "Banner": {
+    "Text": "Update available: SW-Specification v1.1.0 with Forms B & C support!"
+  },
+  "Sidebar": {
+    "Header": "DOCUMENT STRUCTURE",
+    "ConfigLabel": "Assembly Configuration:",
+    "Configs": [
+      "00 (Default - Base)",
+      "01 (Variant -01 with long pin)",
+      "02 (Variant -02 reinforced)"
+    ],
+    "CardTitle": "Product Properties:",
+    "CardDesig": "Designation: ABVG.301182.001",
+    "CardName": "Name: Hinge",
+    "CardSheets": "Format: A4 | Sheets: 2",
+    "CardFont": "",
+    "Sections": {
+      "Docs": "📁 1. Documentation (1)",
+      "Assy": "📁 3. Assembly Units (1)",
+      "Parts": "📁 4. Parts (5)",
+      "Std": "📁 5. Standard Products (2)",
+      "Mat": "📁 7. Materials (1)"
+    }
+  },
+  "Tabs": {
+    "Editor": "📊 Table Editor",
+    "Sheet": "📐 1:1 Specification Sheet"
+  },
+  "Table": {
+    "Hint": "Double-click a cell to edit",
+    "ColRowNum": "Row",
+    "ColFormat": "Format",
+    "ColZone": "Zone",
+    "ColPos": "Pos.",
+    "ColDesignation": "Designation",
+    "ColName": "Name",
+    "ColQty": "Qty",
+    "ColNote": "Note",
+    "ColNoteTwoLine": "Note"
+  },
+  "Sheet": {
+    "PageCounter": "Sheet 1 of 2 (Form 1)",
+    "Page1Form": "Sheet 1 of 2 (Form 1)",
+    "Page2Form": "Sheet 2 of 2 (Form 1a)",
+    "ZoomLabel": "Zoom:",
+    "Side": {
+      "InvNumOrig": "Orig. Inv. No.",
+      "SignDateOrig": "Sign & Date",
+      "InvNumRepl": "Repl. Inv. No.",
+      "InvNumDup": "Dup. Inv. No.",
+      "SignDateDup": "Sign & Date",
+      "RefNum": "Ref. No.",
+      "FirstApp": "First Appl.",
+      "DocGroup": "Doc. .. gr. app. .."
+    },
+    "SubFrame": {
+      "FormatA4": "Format: A4",
+      "Copied": "Copied"
+    },
+    "Stamp": {
+      "Rev": "Rev.",
+      "SheetCol": "Sheet",
+      "DocNum": "Doc.No.",
+      "Sign": "Sign",
+      "Date": "Date",
+      "DeveloperRole": "Dev.",
+      "DeveloperName": "Ivanov",
+      "CheckerRole": "Check.",
+      "CheckerName": "Petrov",
+      "TechControlRole": "T.Contr.",
+      "TechControlName": "Sidorov",
+      "NormControlRole": "N.Contr.",
+      "NormControlName": "Vasiliev",
+      "ApproverRole": "Appr.",
+      "ApproverName": "Mikhailov",
+      "LitHeader": "Lit.",
+      "LitVal": "A",
+      "SheetHeader": "Sheet",
+      "SheetsHeader": "Sheets",
+      "RevTable": "Rev.|Sheet|Doc.No.|Sign|Date",
+      "Developer": "Dev.     Ivanov",
+      "Checker": "Check.   Petrov",
+      "TechControl": "T.Contr. Sidorov",
+      "NormControl": "N.Contr. Vasiliev",
+      "Approver": "Appr.    Mikhailov",
+      "Designation": "ABVG.301182.001",
+      "Name": "Hinge",
+      "Lit": "Lit.  |  A  |    |",
+      "Sheet": "Sheet 1  |  Sheets 2",
+      "Organization": "JSC OKB Constructor"
+    }
+  },
+  "Status": {
+    "CadConnected": "● SolidWorks 2020 SP5.0 Connected",
+    "Summary": " | Configuration: 00 | Total Rows: 19 | Sheets: 2",
+    "ThemeDark": "Theme: Dark",
+    "ThemeLight": "Theme: Light"
+  },
+  "SampleData": [
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "Documentation",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "ABVG.301182.001CD",
+      "Name": "Assembly drawing",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "Sub-assemblies",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "A4",
+      "Zone": "",
+      "Pos": "1",
+      "Designation": "ABVG.301182.010",
+      "Name": "Handle",
+      "Qty": "1",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "Parts",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "A4",
+      "Zone": "",
+      "Pos": "2",
+      "Designation": "ABVG.713141.001",
+      "Name": "Outer fork",
+      "Qty": "1",
+      "Note": ""
+    },
+    {
+      "Format": "A4",
+      "Zone": "",
+      "Pos": "3",
+      "Designation": "ABVG.713141.002",
+      "Name": "Inner fork",
+      "Qty": "1",
+      "Note": ""
+    },
+    {
+      "Format": "NL",
+      "Zone": "",
+      "Pos": "4",
+      "Designation": "ABVG.715112.003",
+      "Name": "Axis",
+      "Qty": "2",
+      "Note": ""
+    },
+    {
+      "Format": "A4",
+      "Zone": "",
+      "Pos": "5",
+      "Designation": "ABVG.741212.004",
+      "Name": "Spider cross",
+      "Qty": "1",
+      "Note": ""
+    },
+    {
+      "Format": "A4",
+      "Zone": "",
+      "Pos": "6",
+      "Designation": "ABVG.752311.005",
+      "Name": "Bracket",
+      "Qty": "1",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "Standard components",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "7",
+      "Designation": "",
+      "Name": "Bolt M8x25 GOST 7805-70",
+      "Qty": "4",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "8",
+      "Designation": "",
+      "Name": "Washer 8 GOST 11371-78",
+      "Qty": "4",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "Materials",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "9",
+      "Designation": "",
+      "Name": "Steel 45 GOST 1050-88",
+      "Qty": "",
+      "Note": "1.2 kg"
+    }
+  ],
+  "SampleDataPage2": [
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "STANDARD PRODUCTS (continued)",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "10",
+      "Designation": "",
+      "Name": "Screw M6x16 GOST 1491-80",
+      "Qty": "8",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "11",
+      "Designation": "",
+      "Name": "Nut M6 GOST 5915-70",
+      "Qty": "8",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "12",
+      "Designation": "",
+      "Name": "Cotter Pin 2x16 GOST 397-79",
+      "Qty": "2",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "OTHER PRODUCTS",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "13",
+      "Designation": "KEM-1A",
+      "Name": "Reed switch",
+      "Qty": "2",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "MATERIALS",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "14",
+      "Designation": "",
+      "Name": "Grease CIATIM-201 GOST 6267-74",
+      "Qty": "",
+      "Note": "0.05 kg"
+    }
+  ]
+}

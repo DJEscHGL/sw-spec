@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>SWSpec.UI</RootNamespace>
+    <AssemblyName>SWSpec.UI</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SWSpec.Core\SWSpec.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Fonts\GOST-TypeA.ttf" />
+    <Resource Include="Assets\Icons\SWSpec.ico" />
+  </ItemGroup>
+
+</Project>

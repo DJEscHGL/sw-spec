@@ -1,0 +1,30 @@
+name: CI Build & Test
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+jobs:
+  build:
+    name: Build & Test on Windows
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+
+    - name: Setup .NET 8 SDK
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '8.0.x'
+
+    - name: Restore NuGet Packages
+      run: dotnet restore SWSpec.sln
+
+    - name: Build Solution
+      run: dotnet build SWSpec.sln --configuration Release --no-restore
+
+    - name: Run Unit Tests
+      run: dotnet test SWSpec.sln --configuration Release --no-build --verbosity normal

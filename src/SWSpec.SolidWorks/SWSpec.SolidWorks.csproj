@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <RootNamespace>SWSpec.SolidWorks</RootNamespace>
+    <AssemblyName>SWSpec.SolidWorks</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SWSpec.Core\SWSpec.Core.csproj" />
+  </ItemGroup>
+
+  <!-- SolidWorks Interop Assemblies -->
+  <ItemGroup>
+    <PackageReference Include="SolidWorks.Interop.sldworks" Version="28.1.0" Condition="'$(UseLocalSolidWorksInterop)' != 'true'" />
+    <PackageReference Include="SolidWorks.Interop.swconst" Version="28.1.0" Condition="'$(UseLocalSolidWorksInterop)' != 'true'" />
+    <PackageReference Include="SolidWorks.Interop.swpublished" Version="28.1.0" Condition="'$(UseLocalSolidWorksInterop)' != 'true'" />
+    <PackageReference Include="SolidWorks.Interop.swcommands" Version="28.1.0" Condition="'$(UseLocalSolidWorksInterop)' != 'true'" />
+  </ItemGroup>
+
+</Project>

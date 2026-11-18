@@ -1,0 +1,62 @@
+## Visual Studio & .NET Build Artifacts
+bin/
+obj/
+out/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+build/
+TestResults/
+*.DotSettings.user
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+.vs/
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+packages/
+*.nupkg
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+## SolidWorks & CAD Temporary Files
+~$*.sld*
+~$*.SLD*
+*.sld*.bak
+*.SLD*.bak
+*.tmp
+*.swp
+*.dmp
+*.~*
+swxJArticle*
+*.err
+
+## Inno Setup & Packaging Outputs
+installer/Output/
+installer/InnoSetup/Output/
+Output/
+dist/
+publish/
+
+## Logs & Local User Cache
+*.log
+user_cache/
+*.cache
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+## Python Cache
+__pycache__/
+*.pyc
+*.pyo
+
+## Local User Settings
+config/user_settings.json

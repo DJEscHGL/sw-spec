@@ -1,0 +1,46 @@
+{
+  "Description": "Таблица сопоставления свойств SolidWorks с графами спецификации ЕСКД (ГОСТ 2.106-96)",
+  "Version": "1.0",
+  "Columns": {
+    "Format": {
+      "ColumnTitle": "Формат",
+      "CandidateProperties": ["Формат", "Format", "SW-Format"]
+    },
+    "Zone": {
+      "ColumnTitle": "Зона",
+      "CandidateProperties": ["Зона", "Zone"]
+    },
+    "Position": {
+      "ColumnTitle": "Поз.",
+      "CandidateProperties": ["Позиция", "Position", "ItemNo"]
+    },
+    "Designation": {
+      "ColumnTitle": "Обозначение",
+      "CandidateProperties": ["Обозначение", "Designation", "Номер документа", "PartNumber"]
+    },
+    "Name": {
+      "ColumnTitle": "Наименование",
+      "CandidateProperties": ["Наименование", "Description", "Название"]
+    },
+    "Quantity": {
+      "ColumnTitle": "Кол.",
+      "CandidateProperties": ["Количество", "Qty", "Quantity"]
+    },
+    "Note": {
+      "ColumnTitle": "Примечание",
+      "CandidateProperties": ["Примечание", "Note", "Comments"]
+    },
+    "Material": {
+      "ColumnTitle": "Материал",
+      "CandidateProperties": ["Материал", "Material", "SW-Material"]
+    },
+    "Mass": {
+      "ColumnTitle": "Масса",
+      "CandidateProperties": ["Масса", "Mass", "Weight", "SW-Mass"]
+    },
+    "Section": {
+      "ColumnTitle": "Раздел",
+      "CandidateProperties": ["Раздел", "Section", "ЕСКД_Раздел"]
+    }
+  }
+}

@@ -1,0 +1,379 @@
+{
+  "Language": "ru-RU",
+  "DisplayName": "Русский",
+  "FontGostName": "ГОСТ тип А",
+  "WindowTitle": "SW-Specification - [Шарнир.SLDASM]",
+  "Buttons": {
+    "New": "📄 Создать",
+    "Open": "📂 Открыть",
+    "Save": "💾 Сохранить",
+    "Pdf": "📑 Экспорт в PDF",
+    "ReadSw": "📥 Прочитать из сборки",
+    "WriteSw": "📤 Записать позиции в САПР",
+    "RefreshDrw": "🔄 Обновить выноски чертежа",
+    "AddRow": "➕ Добавить строку",
+    "Renumber": "🔢 Перенумеровать",
+    "ThemeDark": "Тёмная",
+    "ThemeLight": "Светлая",
+    "CheckUpdates": "🚀 Обновления",
+    "Settings": "Настройки",
+    "DeleteRow": "🗑 Удалить строку",
+    "PrevPage": "◀ Предыдущий",
+    "NextPage": "Следующий ▶",
+    "ZoomOut": "➖ 75%",
+    "Zoom100": "100%",
+    "ZoomIn": "➕ 125%",
+    "Close": "✕",
+    "UpdateNow": "Обновить сейчас"
+  },
+  "Tooltips": {
+    "New": "Создать спецификацию",
+    "Open": "Открыть спецификацию",
+    "Save": "Сохранить спецификацию",
+    "Pdf": "Экспорт в PDF",
+    "ReadSw": "Прочитать из сборки SolidWorks",
+    "WriteSw": "Записать позиции в сборку SolidWorks",
+    "RefreshDrw": "Обновить выноски на чертеже",
+    "AddRow": "Добавить строку",
+    "DeleteRow": "Удалить выбранную строку",
+    "Renumber": "Перенумеровать позиции",
+    "Settings": "Настройки",
+    "PrevPage": "Предыдущий лист",
+    "NextPage": "Следующий лист",
+    "ZoomOut": "Уменьшить масштаб",
+    "Zoom100": "Масштаб 100%",
+    "ZoomIn": "Увеличить масштаб"
+  },
+  "Settings": {
+    "Title": "Настройки",
+    "AppearanceSection": "Оформление",
+    "ThemeLabel": "Тема:",
+    "ThemeDark": "Тёмная",
+    "ThemeLight": "Светлая",
+    "LanguageLabel": "Язык интерфейса:",
+    "LangRu": "Русский",
+    "LangEn": "English",
+    "UpdatesSection": "Обновления",
+    "CurrentVersion": "Текущая версия: v1.0.0",
+    "AutoCheckUpdates": "Проверять обновления при запуске",
+    "CheckNow": "Проверить обновления",
+    "UpToDate": "Установлена последняя версия (v1.0.0)",
+    "Close": "Закрыть"
+  },
+  "Banner": {
+    "Text": "Доступно обновление SW-Specification v1.1.0 с поддержкой бланков Б и В!"
+  },
+  "Sidebar": {
+    "Header": "СТРУКТУРА ДОКУМЕНТА",
+    "ConfigLabel": "Конфигурация сборки:",
+    "Configs": [
+      "00 (По умолчанию - Базовое)",
+      "01 (Исполнение -01 с длинной осью)",
+      "02 (Исполнение -02 усиленное)"
+    ],
+    "CardTitle": "Свойства изделия:",
+    "CardDesig": "Обозначение: АБВГ.301182.001",
+    "CardName": "Наименование: Шарнир",
+    "CardSheets": "Формат: А4 | Листов: 2",
+    "CardFont": "",
+    "Sections": {
+      "Docs": "📁 1. Документация (1)",
+      "Assy": "📁 3. Сборочные единицы (1)",
+      "Parts": "📁 4. Детали (5)",
+      "Std": "📁 5. Стандартные изделия (2)",
+      "Mat": "📁 7. Материалы (1)"
+    }
+  },
+  "Tabs": {
+    "Editor": "📊 Табличный редактор",
+    "Sheet": "📐 Бланк спецификации 1:1"
+  },
+  "Table": {
+    "Hint": "Двойной клик по ячейке для редактирования",
+    "ColRowNum": "Стр.",
+    "ColFormat": "Формат",
+    "ColZone": "Зона",
+    "ColPos": "Поз.",
+    "ColDesignation": "Обозначение",
+    "ColName": "Наименование",
+    "ColQty": "Кол.",
+    "ColNote": "Примечание",
+    "ColNoteTwoLine": "Приме-\nчание"
+  },
+  "Sheet": {
+    "PageCounter": "Лист 1 из 2 (Форма 1)",
+    "Page1Form": "Лист 1 из 2 (Форма 1)",
+    "Page2Form": "Лист 2 из 2 (Форма 1а)",
+    "ZoomLabel": "Масштаб:",
+    "Side": {
+      "InvNumOrig": "Инв. № подл.",
+      "SignDateOrig": "Подп. и дата",
+      "InvNumRepl": "Взам. инв. №",
+      "InvNumDup": "Инв. № дубл.",
+      "SignDateDup": "Подп. и дата",
+      "RefNum": "Справ. №",
+      "FirstApp": "Перв. примен.",
+      "DocGroup": "Документ .. по гр.исп .."
+    },
+    "SubFrame": {
+      "FormatA4": "Формат: А4",
+      "Copied": "Копировал"
+    },
+    "Stamp": {
+      "Rev": "Изм.",
+      "SheetCol": "Лист",
+      "DocNum": "№ докум.",
+      "Sign": "Подп.",
+      "Date": "Дата",
+      "DeveloperRole": "Разраб.",
+      "DeveloperName": "Иванов",
+      "CheckerRole": "Пров.",
+      "CheckerName": "Петров",
+      "TechControlRole": "Т.контр.",
+      "TechControlName": "Сидоров",
+      "NormControlRole": "Н.контр.",
+      "NormControlName": "Васильев",
+      "ApproverRole": "Утв.",
+      "ApproverName": "Михайлов",
+      "LitHeader": "Лит.",
+      "LitVal": "А",
+      "SheetHeader": "Лист",
+      "SheetsHeader": "Листов",
+      "RevTable": "Изм.|Лист|№ докум.|Подп.|Дата",
+      "Developer": "Разраб.  Иванов",
+      "Checker": "Пров.    Петров",
+      "TechControl": "Т.контр. Сидоров",
+      "NormControl": "Н.контр. Васильев",
+      "Approver": "Утв.     Михайлов",
+      "Designation": "АБВГ.301182.001",
+      "Name": "Шарнир",
+      "Lit": "Лит.  |  А  |    |",
+      "Sheet": "Лист 1  |  Листов 2",
+      "Organization": "АО «ОКБ Конструктор»"
+    }
+  },
+  "Status": {
+    "CadConnected": "● SolidWorks 2020 SP5.0 подключен",
+    "Summary": " | Конфигурация: 00 | Всего строк: 19 | Листов: 2",
+    "ThemeDark": "Тема: Тёмная",
+    "ThemeLight": "Тема: Светлая"
+  },
+  "SampleData": [
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "Документация",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "АБВГ.301182.001СБ",
+      "Name": "Сборочный чертеж",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "Сборочные единицы",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "А4",
+      "Zone": "",
+      "Pos": "1",
+      "Designation": "АБВГ.301182.010",
+      "Name": "Рукоятка",
+      "Qty": "1",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "Детали",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "А4",
+      "Zone": "",
+      "Pos": "2",
+      "Designation": "АБВГ.713141.001",
+      "Name": "Вилка наружная",
+      "Qty": "1",
+      "Note": ""
+    },
+    {
+      "Format": "А4",
+      "Zone": "",
+      "Pos": "3",
+      "Designation": "АБВГ.713141.002",
+      "Name": "Вилка внутренняя",
+      "Qty": "1",
+      "Note": ""
+    },
+    {
+      "Format": "БЧ",
+      "Zone": "",
+      "Pos": "4",
+      "Designation": "АБВГ.715112.003",
+      "Name": "Ось",
+      "Qty": "2",
+      "Note": ""
+    },
+    {
+      "Format": "А4",
+      "Zone": "",
+      "Pos": "5",
+      "Designation": "АБВГ.741212.004",
+      "Name": "Крестовина",
+      "Qty": "1",
+      "Note": ""
+    },
+    {
+      "Format": "А4",
+      "Zone": "",
+      "Pos": "6",
+      "Designation": "АБВГ.752311.005",
+      "Name": "Кронштейн",
+      "Qty": "1",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "Стандартные изделия",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "7",
+      "Designation": "",
+      "Name": "Болт М8х25 ГОСТ 7805-70",
+      "Qty": "4",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "8",
+      "Designation": "",
+      "Name": "Шайба 8 ГОСТ 11371-78",
+      "Qty": "4",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "Материалы",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "",
+      "Designation": "",
+      "Name": "",
+      "Qty": "",
+      "Note": ""
+    },
+    {
+      "Format": "",
+      "Zone": "",
+      "Pos": "9",
+      "Designation": "",
+      "Name": "Сталь 45 ГОСТ 1050-88",
+      "Qty": "",
+      "Note": "1.2 кг"
+    }
+  ]
+}

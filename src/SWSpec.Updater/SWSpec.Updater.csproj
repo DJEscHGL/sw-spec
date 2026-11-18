@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>SWSpec.Updater</RootNamespace>
+    <AssemblyName>SWSpec.Updater</AssemblyName>
+  </PropertyGroup>
+
+</Project>

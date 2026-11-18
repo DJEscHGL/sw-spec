@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <UseWPF>true</UseWPF>
+    <EnableComHosting>true</EnableComHosting>
+    <RootNamespace>SWSpec.AddIn</RootNamespace>
+    <AssemblyName>SWSpec.AddIn</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SWSpec.Core\SWSpec.Core.csproj" />
+    <ProjectReference Include="..\SWSpec.SolidWorks\SWSpec.SolidWorks.csproj" />
+    <ProjectReference Include="..\SWSpec.UI\SWSpec.UI.csproj" />
+  </ItemGroup>
+
+</Project>

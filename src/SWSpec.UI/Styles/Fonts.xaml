@@ -1,0 +1,9 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- ЕСКД Шрифт спецификации по ГОСТ 2.304-81 (тип А) -->
+  <!-- Встроенный в проект шрифт с палитрой резервных системных шрифтов -->
+  <FontFamily x:Key="Font.Family.Gost">pack://application:,,,/SWSpec.UI;component/Fonts/#ГОСТ тип А, ./Fonts/#ГОСТ тип А, ГОСТ тип А, GOST type A, ISOCPEUR, Consolas</FontFamily>
+  <FontFamily x:Key="Font.Family.UI">Segoe UI, -apple-system, BlinkMacSystemFont, Arial, sans-serif</FontFamily>
+
+</ResourceDictionary>

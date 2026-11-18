@@ -1,0 +1,57 @@
+{
+  "Description": "Точные геометрические размеры спецификации по ГОСТ 2.106-96 и ГОСТ 2.104-2006 (в мм)",
+  "Sheet": {
+    "Format": "A4",
+    "Orientation": "Portrait",
+    "WidthMm": 210.0,
+    "HeightMm": 297.0,
+    "MarginsMm": {
+      "Left": 20.0,
+      "Top": 5.0,
+      "Right": 5.0,
+      "Bottom": 5.0
+    }
+  },
+  "Table": {
+    "WidthMm": 185.0,
+    "HeaderHeightMm": 15.0,
+    "RowHeightMm": 8.0,
+    "Columns": [
+      { "Key": "Format", "Title": "Формат", "WidthMm": 6.0, "Alignment": "Center" },
+      { "Key": "Zone", "Title": "Зона", "WidthMm": 6.0, "Alignment": "Center" },
+      { "Key": "Position", "Title": "Поз.", "WidthMm": 8.0, "Alignment": "Center" },
+      { "Key": "Designation", "Title": "Обозначение", "WidthMm": 70.0, "Alignment": "Left" },
+      { "Key": "Name", "Title": "Наименование", "WidthMm": 63.0, "Alignment": "Left" },
+      { "Key": "Quantity", "Title": "Кол.", "WidthMm": 10.0, "Alignment": "Center" },
+      { "Key": "Note", "Title": "Примечание", "WidthMm": 22.0, "Alignment": "Left" }
+    ]
+  },
+  "Stamps": {
+    "Sheet1": {
+      "Type": "Form2",
+      "HeightMm": 40.0,
+      "WidthMm": 185.0,
+      "MaxLines": 29
+    },
+    "Sheet2Plus": {
+      "Type": "Form2a",
+      "HeightMm": 15.0,
+      "WidthMm": 185.0,
+      "MaxLines": 32
+    }
+  },
+  "SideMarginBoxes": {
+    "WidthMm": 20.0,
+    "BottomUpBoxes": [
+      { "Key": "InvNumOrig", "Title": "Инв. № подл.", "HeightMm": 25.0 },
+      { "Key": "SignDateOrig", "Title": "Подп. и дата", "HeightMm": 35.0 },
+      { "Key": "InvNumRepl", "Title": "Взам. инв. №", "HeightMm": 25.0 },
+      { "Key": "InvNumDup", "Title": "Инв. № дубл.", "HeightMm": 25.0 },
+      { "Key": "SignDateDup", "Title": "Подп. и дата", "HeightMm": 35.0 }
+    ],
+    "TopBoxes": [
+      { "Key": "RefNum", "Title": "Справ. №", "HeightMm": 60.0 },
+      { "Key": "FirstApp", "Title": "Перв. примен.", "HeightMm": 60.0 }
+    ]
+  }
+}

@@ -1,0 +1,325 @@
+<UserControl x:Class="SWSpec.UI.Controls.SpecificationDataGrid"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:vm="clr-namespace:SWSpec.UI.ViewModels"
+             mc:Ignorable="d"
+             d:DesignHeight="600" d:DesignWidth="900"
+             d:DataContext="{d:DesignInstance Type=vm:TableEditorViewModel}">
+
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/SWSpec.UI;component/Styles/Styles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- ContextMenu for Table Rows -->
+            <ContextMenu x:Key="RowContextMenu">
+                <MenuItem Header="Вставить строку ниже" Command="{Binding DataContext.InsertRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                    <MenuItem.Icon>
+                        <Path Data="{StaticResource Icon.AddRow}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Добавить заголовок раздела" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <MenuItem Header="Вставить пустую строку" Command="{Binding DataContext.AddBlankRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <Separator />
+                <MenuItem Header="Переместить вверх" Command="{Binding DataContext.MoveRowUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                    <MenuItem.Icon>
+                        <Path Data="{StaticResource Icon.ArrowUp}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="Переместить вниз" Command="{Binding DataContext.MoveRowDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                    <MenuItem.Icon>
+                        <Path Data="{StaticResource Icon.ArrowDown}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="Удалить строку" Command="{Binding DataContext.DeleteRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                    <MenuItem.Icon>
+                        <Path Data="{StaticResource Icon.Trash}" Fill="{DynamicResource Brush.Danger}" Width="14" Height="14" Stretch="Uniform" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="Перенумеровать позиции" Command="{Binding DataContext.RenumberCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                    <MenuItem.Icon>
+                        <Path Data="{StaticResource Icon.NumberedList}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
+                    </MenuItem.Icon>
+                </MenuItem>
+            </ContextMenu>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Grid Background="{DynamicResource Brush.Window.Background}">
+        <Grid.RowDefinitions>
+            <!-- Table Local Action Toolbar -->
+            <RowDefinition Height="Auto" />
+            <!-- Locked 1:1 Fixed-Width Data Grid on Workspace Canvas -->
+            <RowDefinition Height="*" />
+            <!-- Clean Table Footer Hint Strip -->
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Top Table Action Bar -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource Brush.Surface.Background}"
+                BorderBrush="{DynamicResource Brush.Surface.Border}"
+                BorderThickness="0,0,0,1"
+                Padding="8,5">
+            <DockPanel LastChildFill="False">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                    <Button Style="{StaticResource Style.ToolbarButton}"
+                            Command="{Binding InsertRowCommand}"
+                            ToolTip="Добавить строку">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource Icon.AddRow}" Fill="{DynamicResource Brush.Accent}" Width="14" Height="14" Stretch="Uniform" Margin="0,0,5,0" />
+                            <TextBlock Text="Добавить строку" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+
+                    <Button Style="{StaticResource Style.ToolbarButton}"
+                            Command="{Binding AddSectionHeaderCommand}"
+                            ToolTip="Добавить заголовок раздела">
+                        <TextBlock Text="+ Раздел" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Primary}" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.ToolbarButton}"
+                            Command="{Binding AddBlankRowCommand}"
+                            ToolTip="Вставить пустую строку">
+                        <TextBlock Text="+ Пропуск" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Text.Secondary}" />
+                    </Button>
+
+                    <Rectangle Width="1" Height="18" Fill="{DynamicResource Brush.Surface.Border}" Margin="6,0" />
+
+                    <Button Style="{StaticResource Style.ToolbarButton}"
+                            Command="{Binding MoveRowUpCommand}"
+                            ToolTip="Переместить строку выше">
+                        <Path Data="{StaticResource Icon.ArrowUp}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.ToolbarButton}"
+                            Command="{Binding MoveRowDownCommand}"
+                            ToolTip="Переместить строку ниже">
+                        <Path Data="{StaticResource Icon.ArrowDown}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
+                    </Button>
+
+                    <Rectangle Width="1" Height="18" Fill="{DynamicResource Brush.Surface.Border}" Margin="6,0" />
+
+                    <Button Style="{StaticResource Style.ToolbarButton}"
+                            Command="{Binding DeleteRowCommand}"
+                            ToolTip="Удалить выбранную строку">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource Icon.Trash}" Fill="{DynamicResource Brush.Danger}" Width="14" Height="14" Stretch="Uniform" Margin="0,0,4,0" />
+                            <TextBlock Text="Удалить" VerticalAlignment="Center" Foreground="{DynamicResource Brush.Danger}" />
+                        </StackPanel>
+                    </Button>
+
+                    <Rectangle Width="1" Height="18" Fill="{DynamicResource Brush.Surface.Border}" Margin="6,0" />
+
+                    <Button Style="{StaticResource Style.ToolbarButton}"
+                            Command="{Binding RenumberCommand}"
+                            ToolTip="Автоматическая перенумерация позиций">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource Icon.NumberedList}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" Margin="0,0,5,0" />
+                            <TextBlock Text="Перенумеровать" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <!-- Right Side Quick Count -->
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <TextBlock Text="Строк в таблице: " Foreground="{DynamicResource Brush.Text.Muted}" FontSize="12" />
+                    <TextBlock Text="{Binding TotalRowsCount}" FontWeight="Bold" Foreground="{DynamicResource Brush.Text.Primary}" FontSize="12" Margin="0,0,8,0" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Locked 1:1 Fixed-Width Specification DataGrid (Width=775, left-aligned on empty canvas) -->
+        <Grid Grid.Row="1" Background="{DynamicResource Brush.Window.Background}">
+            <DataGrid ItemsSource="{Binding Rows}"
+                      SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                      SelectedIndex="{Binding SelectedIndex, Mode=TwoWay}"
+                      Style="{StaticResource Style.SpecificationDataGrid}"
+                      HorizontalAlignment="Left"
+                      Width="794"
+                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                      CanUserResizeColumns="False"
+                      CanUserReorderColumns="False"
+                      CanUserSortColumns="False"
+                      RowHeight="30"
+                      FontFamily="pack://application:,,,/SWSpec.UI;component/Fonts/#ГОСТ тип А, GOST type A, Consolas"
+                      FontSize="18"
+                      FontStyle="Italic"
+                      ContextMenu="{StaticResource RowContextMenu}">
+
+                <!-- Custom Row Style for Section Headers and Blanks -->
+                <DataGrid.RowStyle>
+                    <Style TargetType="DataGridRow">
+                        <Setter Property="BorderThickness" Value="0" />
+                        <Setter Property="Height" Value="30" />
+                        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
+                        <Style.Triggers>
+                            <!-- Section Header Styling -->
+                            <DataTrigger Binding="{Binding IsSectionHeader}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Brush.Table.SectionRowBackground}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Table.SectionRowForeground}" />
+                                <Setter Property="FontWeight" Value="Bold" />
+                            </DataTrigger>
+                            <!-- Blank Row Styling -->
+                            <DataTrigger Binding="{Binding IsBlankRow}" Value="True">
+                                <Setter Property="Opacity" Value="0.6" />
+                            </DataTrigger>
+                            <!-- Hover and Selection -->
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Brush.Table.RowHover}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource Brush.Table.RowSelected}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Table.RowSelectedForeground}" />
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </DataGrid.RowStyle>
+
+                <DataGrid.Columns>
+                    <!-- Leftmost Read-Only Row Number Column: Стр. (Width=36) -->
+                    <DataGridTextColumn Header="Стр."
+                                        Binding="{Binding RowNumber}"
+                                        IsReadOnly="True"
+                                        Width="36">
+                        <DataGridTextColumn.CellStyle>
+                            <Style TargetType="DataGridCell">
+                                <Setter Property="Background" Value="{DynamicResource Brush.Table.RowNumBackground}" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Table.RowNumForeground}" />
+                                <Setter Property="BorderThickness" Value="0" />
+                                <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                            </Style>
+                        </DataGridTextColumn.CellStyle>
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="FontFamily" Value="Segoe UI" />
+                                <Setter Property="FontSize" Value="12" />
+                                <Setter Property="FontStyle" Value="Normal" />
+                                <Setter Property="HorizontalAlignment" Value="Center" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="Foreground" Value="{DynamicResource Brush.Table.RowNumForeground}" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+
+                    <!-- Графа 1: Формат (Width=46) -->
+                    <DataGridTextColumn Header="Формат"
+                                        Binding="{Binding Format, UpdateSourceTrigger=PropertyChanged}"
+                                        Width="46">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="HorizontalAlignment" Value="Center" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+
+                    <!-- Графа 2: Зона (Width=36) -->
+                    <DataGridTextColumn Header="Зона"
+                                        Binding="{Binding Zone, UpdateSourceTrigger=PropertyChanged}"
+                                        Width="36">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="HorizontalAlignment" Value="Center" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+
+                    <!-- Графа 3: Поз. (Width=38) -->
+                    <DataGridTextColumn Header="Поз."
+                                        Binding="{Binding Position, UpdateSourceTrigger=PropertyChanged}"
+                                        Width="38">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="HorizontalAlignment" Value="Center" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+
+                    <!-- Графа 4: Обозначение (Width=262) -->
+                    <DataGridTextColumn Header="Обозначение"
+                                        Binding="{Binding Designation, UpdateSourceTrigger=PropertyChanged}"
+                                        Width="262">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="Padding" Value="6,0,0,0" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+
+                    <!-- Графа 5: Наименование (Width=236) -->
+                    <DataGridTextColumn Header="Наименование"
+                                        Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
+                                        Width="236">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="Padding" Value="6,0,0,0" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSectionHeader}" Value="True">
+                                        <Setter Property="HorizontalAlignment" Value="Center" />
+                                        <Setter Property="Padding" Value="0" />
+                                        <Setter Property="FontWeight" Value="Bold" />
+                                        <Setter Property="TextDecorations" Value="Underline" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+
+                    <!-- Графа 6: Кол. (Width=38) -->
+                    <DataGridTextColumn Header="Кол."
+                                        Binding="{Binding Quantity, UpdateSourceTrigger=PropertyChanged}"
+                                        Width="38">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="HorizontalAlignment" Value="Center" />
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+
+                    <!-- Графа 7: Примечание (Width=83, two-line header) -->
+                    <DataGridTextColumn Header="Приме-&#x0a;чание"
+                                        Binding="{Binding Note, UpdateSourceTrigger=PropertyChanged}"
+                                        Width="83">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="Padding" Value="4,0,0,0" />
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+        </Grid>
+
+        <!-- Table Footer Hint Strip -->
+        <Border Grid.Row="2"
+                Background="{DynamicResource Brush.Surface.Background}"
+                BorderBrush="{DynamicResource Brush.Surface.Border}"
+                BorderThickness="0,1,0,0"
+                Padding="10,5">
+            <DockPanel LastChildFill="True">
+                <TextBlock DockPanel.Dock="Right"
+                           Text="{Binding SelectedPositionInfo}"
+                           Foreground="{DynamicResource Brush.Text.Secondary}"
+                           FontSize="12"
+                           VerticalAlignment="Center" />
+                <TextBlock Text="Двойной клик по ячейке для редактирования"
+                           Foreground="{DynamicResource Brush.Text.Muted}"
+                           FontSize="11"
+                           VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</UserControl>

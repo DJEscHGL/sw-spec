@@ -1,0 +1,52 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- Dark Theme High-Contrast Semantic Palette -->
+  <SolidColorBrush x:Key="Brush.Window.Background" Color="#181A1F" />
+  <SolidColorBrush x:Key="Brush.Surface.Background" Color="#21242B" />
+  <SolidColorBrush x:Key="Brush.Toolbar.Background" Color="#21242B" />
+  <SolidColorBrush x:Key="Brush.Surface.Border" Color="#323642" />
+
+  <SolidColorBrush x:Key="Brush.Text.Primary" Color="#F1F5F9" />
+  <SolidColorBrush x:Key="Brush.Text.Secondary" Color="#94A3B8" />
+  <SolidColorBrush x:Key="Brush.Text.Muted" Color="#64748B" />
+
+  <SolidColorBrush x:Key="Brush.Accent" Color="#2563EB" />
+  <SolidColorBrush x:Key="Brush.Accent.Hover" Color="#3B82F6" />
+  <SolidColorBrush x:Key="Brush.Accent.Foreground" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Brush.Button.Hover" Color="#2E3340" />
+
+  <SolidColorBrush x:Key="Brush.Tab.ActiveBackground" Color="#1C1F26" />
+  <SolidColorBrush x:Key="Brush.Tab.ActiveForeground" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Brush.Tab.InactiveBackground" Color="#181A1F" />
+  <SolidColorBrush x:Key="Brush.Tab.InactiveForeground" Color="#94A3B8" />
+
+  <SolidColorBrush x:Key="Brush.Combo.Background" Color="#2A2E39" />
+  <SolidColorBrush x:Key="Brush.Combo.Foreground" Color="#F1F5F9" />
+  <SolidColorBrush x:Key="Brush.Combo.PopupBackground" Color="#252932" />
+
+  <SolidColorBrush x:Key="Brush.Table.Background" Color="#1C1F26" />
+  <SolidColorBrush x:Key="Brush.Table.AltRowBackground" Color="#22262F" />
+  <SolidColorBrush x:Key="Brush.Table.HeaderBackground" Color="#272B36" />
+  <SolidColorBrush x:Key="Brush.Table.HeaderForeground" Color="#E2E8F0" />
+  <SolidColorBrush x:Key="Brush.Table.GridLines" Color="#333846" />
+  <SolidColorBrush x:Key="Brush.Table.RowHover" Color="#2A2F3D" />
+  <SolidColorBrush x:Key="Brush.Table.RowSelected" Color="#1E3A5F" />
+  <SolidColorBrush x:Key="Brush.Table.RowSelectedForeground" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Brush.Table.SectionRowBackground" Color="#263047" />
+  <SolidColorBrush x:Key="Brush.Table.SectionRowForeground" Color="#93C5FD" />
+  <SolidColorBrush x:Key="Brush.Table.RowNumBackground" Color="#232732" />
+  <SolidColorBrush x:Key="Brush.Table.RowNumForeground" Color="#94A3B8" />
+
+  <SolidColorBrush x:Key="Brush.StatusBar.Background" Color="#1E293B" />
+  <SolidColorBrush x:Key="Brush.StatusBar.Foreground" Color="#E2E8F0" />
+  <SolidColorBrush x:Key="Brush.Danger" Color="#F87171" />
+  <SolidColorBrush x:Key="Brush.PdfIcon" Color="#FB7185" />
+
+  <!-- Sheet Vector Preview 1:1 Palette -->
+  <SolidColorBrush x:Key="Brush.Sheet.Background" Color="#121212" />
+  <SolidColorBrush x:Key="Brush.Sheet.Paper" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Brush.Sheet.Lines" Color="#000000" />
+  <SolidColorBrush x:Key="Brush.Sheet.Text" Color="#000000" />
+
+</ResourceDictionary>

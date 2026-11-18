@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>SWSpec.App</RootNamespace>
+    <AssemblyName>SWSpec.App</AssemblyName>
+    <ApplicationIcon>..\SWSpec.UI\Assets\Icons\SWSpec.ico</ApplicationIcon>
+    <ApplicationManifest Condition="Exists('app.manifest')">app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SWSpec.Core\SWSpec.Core.csproj" />
+    <ProjectReference Include="..\SWSpec.SolidWorks\SWSpec.SolidWorks.csproj" />
+    <ProjectReference Include="..\SWSpec.UI\SWSpec.UI.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,386 @@
+<Window x:Class="SWSpec.App.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:SWSpec.UI.ViewModels;assembly=SWSpec.UI"
+        xmlns:controls="clr-namespace:SWSpec.UI.Controls;assembly=SWSpec.UI"
+        mc:Ignorable="d"
+        Title="{Binding WindowTitle}"
+        Icon="pack://application:,,,/SWSpec.UI;component/Assets/Icons/SWSpec.ico"
+        Height="780" Width="1240"
+        MinHeight="600" MinWidth="960"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource Brush.Window.Background}"
+        Foreground="{DynamicResource Brush.Text.Primary}">
+
+    <Window.DataContext>
+        <vm:MainViewModel />
+    </Window.DataContext>
+
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/SWSpec.UI;component/Styles/Styles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <!-- Top Icon-Only Command Toolbar -->
+            <RowDefinition Height="Auto" />
+            <!-- Central Workspace (Sidebar + Central Tabs) -->
+            <RowDefinition Height="*" />
+            <!-- Bottom Status Bar -->
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- 1. Top Icon-Only Command Toolbar -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource Brush.Toolbar.Background}"
+                BorderBrush="{DynamicResource Brush.Surface.Border}"
+                BorderThickness="0,0,0,1"
+                Padding="8,5">
+            <DockPanel LastChildFill="False">
+                <!-- Left Group: File Operations | CAD Bridge | Table Quick Actions -->
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                    <!-- File Operations -->
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding NewCommand}"
+                            ToolTip="Создать новую спецификацию (Ctrl+N)">
+                        <Path Data="{StaticResource Icon.FileNew}"
+                              Fill="{DynamicResource Brush.Text.Primary}"
+                              Width="20" Height="20" Stretch="Uniform" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding OpenCommand}"
+                            ToolTip="Открыть файл спецификации (Ctrl+O)">
+                        <Path Data="{StaticResource Icon.FileOpen}"
+                              Fill="{DynamicResource Brush.Text.Primary}"
+                              Width="20" Height="20" Stretch="Uniform" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding SaveCommand}"
+                            ToolTip="Сохранить спецификацию (Ctrl+S)">
+                        <Path Data="{StaticResource Icon.FileSave}"
+                              Fill="{DynamicResource Brush.Text.Primary}"
+                              Width="20" Height="20" Stretch="Uniform" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding ExportPdfCommand}"
+                            ToolTip="Экспорт в PDF">
+                        <Path Data="{StaticResource Icon.ExportPdf}"
+                              Fill="{DynamicResource Brush.PdfIcon}"
+                              Width="20" Height="20" Stretch="Uniform" />
+                    </Button>
+
+                    <Rectangle Width="1" Height="22" Fill="{DynamicResource Brush.Surface.Border}" Margin="8,0" />
+
+                    <!-- CAD Bridge (SolidWorks) -->
+                    <Button Style="{StaticResource Style.AccentIconToolbarButton}"
+                            Command="{Binding ReadAssemblyCommand}"
+                            ToolTip="Прочитать из сборки SolidWorks">
+                        <Path Data="{StaticResource Icon.CadRead}"
+                              Fill="{DynamicResource Brush.Accent.Foreground}"
+                              Width="20" Height="20" Stretch="Uniform" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding SyncPositionsCommand}"
+                            ToolTip="Записать позиции в сборку SolidWorks">
+                        <Path Data="{StaticResource Icon.CadWrite}"
+                              Fill="{DynamicResource Brush.Text.Primary}"
+                              Width="20" Height="20" Stretch="Uniform" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding UpdateDrawingCommand}"
+                            ToolTip="Обновить позиционные выноски на чертеже">
+                        <Path Data="{StaticResource Icon.CadRefresh}"
+                              Fill="{DynamicResource Brush.Text.Primary}"
+                              Width="20" Height="20" Stretch="Uniform" />
+                    </Button>
+
+                    <Rectangle Width="1" Height="22" Fill="{DynamicResource Brush.Surface.Border}" Margin="8,0" />
+
+                    <!-- Table Editing Quick Actions -->
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding TableEditor.InsertRowCommand}"
+                            ToolTip="Добавить строку">
+                        <Path Data="{StaticResource Icon.AddRow}"
+                              Fill="{DynamicResource Brush.Text.Primary}"
+                              Width="20" Height="20" Stretch="Uniform" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding TableEditor.DeleteRowCommand}"
+                            ToolTip="Удалить выбранную строку">
+                        <Path Data="{StaticResource Icon.Trash}"
+                              Fill="{DynamicResource Brush.Danger}"
+                              Width="20" Height="20" Stretch="Uniform" />
+                    </Button>
+
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding TableEditor.RenumberCommand}"
+                            ToolTip="Перенумеровать позиции">
+                        <Path Data="{StaticResource Icon.NumberedList}"
+                              Fill="{DynamicResource Brush.Text.Primary}"
+                              Width="20" Height="20" Stretch="Uniform" />
+                    </Button>
+                </StackPanel>
+
+                <!-- Right Group: Single Settings Gear Button -->
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Click="OnOpenSettingsClick"
+                            ToolTip="Настройки">
+                        <Path Data="{StaticResource Icon.Settings}"
+                              Fill="{DynamicResource Brush.Text.Primary}"
+                              Width="20" Height="20" Stretch="Uniform" />
+                    </Button>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- 2. Central Work Area: Sidebar + Work Tabs with GridSplitter -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <!-- Left Sidebar: Document Structure Tree -->
+                <ColumnDefinition Width="260" MinWidth="210" MaxWidth="420" />
+                <!-- Splitter -->
+                <ColumnDefinition Width="4" />
+                <!-- Main Central Tab Workspace -->
+                <ColumnDefinition Width="*" MinWidth="500" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Sidebar -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource Brush.Surface.Background}"
+                    BorderBrush="{DynamicResource Brush.Surface.Border}"
+                    BorderThickness="0,0,1,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <!-- Configuration Selector Header -->
+                        <RowDefinition Height="Auto" />
+                        <!-- Sections Tree -->
+                        <RowDefinition Height="*" />
+                        <!-- Document Summary Card -->
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Configuration Selector -->
+                    <Border Grid.Row="0"
+                            Background="{DynamicResource Brush.Surface.Background}"
+                            BorderBrush="{DynamicResource Brush.Surface.Border}"
+                            BorderThickness="0,0,0,1"
+                            Padding="12,10">
+                        <StackPanel>
+                            <TextBlock Text="ИСПОЛНЕНИЕ / КОНФИГУРАЦИЯ"
+                                       FontSize="10"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource Brush.Text.Muted}"
+                                       Margin="0,0,0,6" />
+                            <ComboBox ItemsSource="{Binding DocumentTree.Configurations}"
+                                      SelectedItem="{Binding DocumentTree.SelectedConfiguration, Mode=TwoWay}"
+                                      Style="{StaticResource Style.ThemedComboBox}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Sections Hierarchy Tree -->
+                    <DockPanel Grid.Row="1">
+                        <Border DockPanel.Dock="Top"
+                                Padding="12,8,12,6"
+                                BorderBrush="{DynamicResource Brush.Surface.Border}"
+                                BorderThickness="0,0,0,1">
+                            <DockPanel LastChildFill="True">
+                                <TextBlock Text="РАЗДЕЛЫ СПЕЦИФИКАЦИИ"
+                                           FontSize="10"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource Brush.Text.Muted}"
+                                           VerticalAlignment="Center" />
+                                <TextBlock DockPanel.Dock="Right"
+                                           Text="{Binding DocumentTree.LineCount, StringFormat='Строк: {0}'}"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource Brush.Text.Secondary}"
+                                           HorizontalAlignment="Right"
+                                           VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+
+                        <TreeView ItemsSource="{Binding DocumentTree.Sections}"
+                                  SelectedItemChanged="OnTreeSelectedItemChanged"
+                                  Style="{StaticResource Style.ModernTreeView}"
+                                  Padding="6">
+                            <TreeView.ItemContainerStyle>
+                                <Style TargetType="TreeViewItem" BasedOn="{StaticResource Style.ModernTreeViewItem}">
+                                    <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                                    <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+                                </Style>
+                            </TreeView.ItemContainerStyle>
+                            <TreeView.ItemTemplate>
+                                <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                    <StackPanel Orientation="Horizontal" Margin="2,0">
+                                        <Path Data="{StaticResource Icon.DocumentTree}"
+                                              Fill="{DynamicResource Brush.Text.Secondary}"
+                                              Width="14" Height="14"
+                                              Stretch="Uniform"
+                                              Margin="0,0,6,0" />
+                                        <TextBlock Text="{Binding DisplayName}"
+                                                   Foreground="{DynamicResource Brush.Text.Primary}"
+                                                   FontSize="12"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </HierarchicalDataTemplate>
+                            </TreeView.ItemTemplate>
+                        </TreeView>
+                    </DockPanel>
+
+                    <!-- Document Summary Card at Bottom of Sidebar -->
+                    <Border Grid.Row="2"
+                            Background="{DynamicResource Brush.Window.Background}"
+                            BorderBrush="{DynamicResource Brush.Surface.Border}"
+                            BorderThickness="0,1,0,0"
+                            Padding="12,10">
+                        <StackPanel>
+                            <TextBlock Text="ДОКУМЕНТ"
+                                       FontSize="10"
+                                       FontWeight="Bold"
+                                       Foreground="{DynamicResource Brush.Text.Muted}"
+                                       Margin="0,0,0,4" />
+                            <TextBlock Text="{Binding SheetPreview.DocumentDesignation}"
+                                       FontWeight="Bold"
+                                       FontSize="13"
+                                       Foreground="{DynamicResource Brush.Text.Primary}" />
+                            <TextBlock Text="{Binding SheetPreview.DocumentName}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource Brush.Text.Secondary}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,2,0,6" />
+                            <TextBlock Text="{Binding SheetPreview.Organization}"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource Brush.Text.Muted}" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Column Splitter -->
+            <GridSplitter Grid.Column="1"
+                          Width="4"
+                          HorizontalAlignment="Stretch"
+                          VerticalAlignment="Stretch"
+                          Background="{DynamicResource Brush.Surface.Border}"
+                          Cursor="SizeWE" />
+
+            <!-- Central Work Area (Tabs: 1. Table Editor; 2. 1:1 Vector Sheet Preview) -->
+            <TabControl Grid.Column="2"
+                        SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}"
+                        Style="{StaticResource Style.ModernTabControl}">
+
+                <!-- Tab 1: Table Editor (Specification DataGrid) -->
+                <TabItem Style="{StaticResource Style.ModernTabItem}">
+                    <TabItem.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource Icon.NumberedList}"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"
+                                  Width="14" Height="14"
+                                  Stretch="Uniform"
+                                  Margin="0,0,6,0" />
+                            <TextBlock Text="Табличный редактор" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </TabItem.Header>
+
+                    <!-- Embedded Specification DataGrid Control -->
+                    <controls:SpecificationDataGrid DataContext="{Binding TableEditor}" />
+                </TabItem>
+
+                <!-- Tab 2: Vector Sheet 1:1 Preview -->
+                <TabItem Style="{StaticResource Style.ModernTabItem}">
+                    <TabItem.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource Icon.FileNew}"
+                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"
+                                  Width="14" Height="14"
+                                  Stretch="Uniform"
+                                  Margin="0,0,6,0" />
+                            <TextBlock Text="Бланк спецификации 1:1" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </TabItem.Header>
+
+                    <!-- Embedded Specification Sheet Viewer Control -->
+                    <controls:SpecificationSheetViewer DataContext="{Binding SheetPreview}" />
+                </TabItem>
+            </TabControl>
+        </Grid>
+
+        <!-- 3. Bottom Status Bar -->
+        <Border Grid.Row="2"
+                Background="{DynamicResource Brush.StatusBar.Background}"
+                BorderBrush="{DynamicResource Brush.Surface.Border}"
+                BorderThickness="0,1,0,0"
+                Padding="12,5">
+            <DockPanel LastChildFill="True">
+                <!-- Status Message (Left) -->
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding StatusMessage}"
+                               Foreground="{DynamicResource Brush.StatusBar.Foreground}"
+                               FontSize="12" />
+                </StackPanel>
+
+                <!-- Status Items (Right) -->
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <!-- Selected Position -->
+                    <TextBlock Text="{Binding SelectedPositionText}"
+                               Foreground="{DynamicResource Brush.StatusBar.Foreground}"
+                               Opacity="0.85"
+                               FontSize="11"
+                               Margin="0,0,12,0"
+                               VerticalAlignment="Center" />
+
+                    <Rectangle Width="1" Height="14" Fill="{DynamicResource Brush.StatusBar.Foreground}" Opacity="0.25" Margin="0,0,12,0" />
+
+                    <!-- Active Configuration -->
+                    <TextBlock Text="Конфигурация: " Foreground="{DynamicResource Brush.StatusBar.Foreground}" Opacity="0.7" FontSize="11" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding ActiveConfiguration}"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource Brush.StatusBar.Foreground}"
+                               FontSize="11"
+                               Margin="0,0,12,0"
+                               VerticalAlignment="Center" />
+
+                    <Rectangle Width="1" Height="14" Fill="{DynamicResource Brush.StatusBar.Foreground}" Opacity="0.25" Margin="0,0,12,0" />
+
+                    <!-- Total Line Count & Sheets Count -->
+                    <TextBlock Text="Строк: " Foreground="{DynamicResource Brush.StatusBar.Foreground}" Opacity="0.7" FontSize="11" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding DocumentTree.TotalLineCount}"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource Brush.StatusBar.Foreground}"
+                               FontSize="11"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding SheetPreview.TotalPages, StringFormat=' ({0} листа)'}"
+                               Foreground="{DynamicResource Brush.StatusBar.Foreground}"
+                               Opacity="0.85"
+                               FontSize="11"
+                               Margin="0,0,12,0"
+                               VerticalAlignment="Center" />
+
+                    <Rectangle Width="1" Height="14" Fill="{DynamicResource Brush.StatusBar.Foreground}" Opacity="0.25" Margin="0,0,12,0" />
+
+                    <!-- SolidWorks Connection Status -->
+                    <Ellipse Width="8" Height="8"
+                             Fill="{Binding IsSolidWorksConnected, Converter={StaticResource BoolToStatusBrush}}"
+                             Margin="0,0,6,0"
+                             VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding SolidWorksStatusText}"
+                               Foreground="{DynamicResource Brush.StatusBar.Foreground}"
+                               FontSize="11"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>
