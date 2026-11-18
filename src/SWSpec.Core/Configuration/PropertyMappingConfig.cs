@@ -84,24 +84,63 @@ public sealed class PropertyMappingConfig
     }
 
     /// <summary>
-    /// Создает конфигурацию сопоставления свойств по умолчанию (совместимую с шаблонами SolidWorks и SWR).
+    /// Встроенная схема свойств <c>swTemplates</c>, участвующих в формировании строк спецификации.
+    /// Свойства <c>Заготовка</c>, <c>Типоразмер</c>, <c>Материал</c>, <c>Масса</c> в таблицу спецификации не переносятся.
+    /// </summary>
+    public static readonly IReadOnlyList<string> BuiltInSpecPropertyNames = new[]
+    {
+        "Формат",
+        "Обозначение",
+        "Наименование",
+        "Примечание",
+        "Раздел"
+    };
+
+    /// <summary>
+    /// Встроенные служебные свойства SolidWorks Toolbox для распознавания стандартного крепежа.
+    /// </summary>
+    public static readonly IReadOnlyList<string> BuiltInToolboxPropertyNames = new[]
+    {
+        "file_name_as_product_name",
+        "IsFastener",
+        "SwToolboxPartType"
+    };
+
+    /// <summary>
+    /// Свойства шаблонов <c>swTemplates</c>, которые намеренно НЕ используются при заполнении таблицы спецификации.
+    /// </summary>
+    public static readonly IReadOnlySet<string> NonSpecTemplateProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "Заготовка",
+        "Типоразмер",
+        "Материал",
+        "Масса"
+    };
+
+    /// <summary>
+    /// Создает конфигурацию сопоставления свойств по умолчанию (встроенная схема <c>swTemplates</c> + Toolbox).
+    /// Приоритет чтения в SolidWorks: сначала свойства активной конфигурации (Config), затем общие (Global).
     /// </summary>
     public static PropertyMappingConfig CreateDefault() => new()
     {
+        Version = "2.0",
         Columns = new Dictionary<string, ColumnMapping>(StringComparer.OrdinalIgnoreCase)
         {
-            ["Format"]             = new("Формат", new() { "Формат", "Format", "SW-Format" }),
+            // Основные 5 свойств swTemplates для строк спецификации
+            ["Format"]      = new("Формат", new() { "Формат", "Format" }),
+            ["Designation"] = new("Обозначение", new() { "Обозначение", "Designation" }),
+            ["Name"]        = new("Наименование", new() { "Наименование", "Description" }),
+            ["Note"]        = new("Примечание", new() { "Примечание", "Note" }),
+            ["Section"]     = new("Раздел", new() { "Раздел", "Section" }),
+
+            // Признаки SolidWorks Toolbox
+            ["ToolboxFileNameAsProductName"] = new("Имя файла как наименование (Toolbox)", new() { "file_name_as_product_name" }),
+            ["ToolboxIsFastener"]            = new("Признак крепежа SolidWorks Toolbox", new() { "IsFastener", "SwToolboxPartType" }),
+
+            // Вспомогательные графы и штамп (совместимость со схемами)
             ["Zone"]               = new("Зона", new() { "Зона", "Zone" }),
             ["Position"]           = new("Поз.", new() { "Позиция", "Position", "ItemNo" }),
-            ["Designation"]        = new("Обозначение", new() { "Обозначение", "Designation", "Номер документа", "PartNumber" }),
-            ["Name"]               = new("Наименование", new() { "Наименование", "Description", "Название" }),
             ["Quantity"]           = new("Кол.", new() { "Количество", "Qty", "Quantity" }),
-            ["Note"]               = new("Примечание", new() { "Примечание", "Note", "Comments" }),
-            ["Material"]           = new("Материал", new() { "Материал", "Material", "SW-Material" }),
-            ["Mass"]               = new("Масса", new() { "Масса", "Mass", "Weight", "SW-Mass" }),
-            ["Section"]            = new("Раздел", new() { "Раздел", "Section", "ЕСКД_Раздел" }),
-            ["BlankType"]          = new("Заготовка", new() { "Заготовка", "Blank", "BlankType" }),
-            ["ProfileSize"]        = new("Типоразмер", new() { "Типоразмер", "ProfileSize", "Size" }),
             ["WrapBreaks"]         = new("Переносы", new() { "Переносы", "WrapBreaks" }),
             ["PrimaryApplication"] = new("Перв. примен.", new() { "ППрим", "Перв. примен.", "PrimaryApplication" }),
             ["DevelopedBy"]        = new("Разраб.", new() { "Разработал", "Разраб.", "DevelopedBy", "Author" }),

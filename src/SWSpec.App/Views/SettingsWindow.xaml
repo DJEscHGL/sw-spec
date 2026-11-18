@@ -96,7 +96,51 @@
             </StackPanel>
         </Border>
 
-        <!-- Section 3: Updates -->
+        <!-- Section 3: Default Stamp Profile -->
+        <Border Background="{DynamicResource Brush.Surface.Background}"
+                BorderBrush="{DynamicResource Brush.Surface.Border}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="16,14"
+                Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock x:Name="TxtStampProfileHeader"
+                           Text="Шаблон штампа по умолчанию"
+                           FontSize="13"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.Text.Primary}"
+                           Margin="0,0,0,4" />
+
+                <TextBlock x:Name="TxtStampProfileHint"
+                           Text="Используется для автоматического заполнения подписантов и организации"
+                           FontSize="11"
+                           Foreground="{DynamicResource Brush.Text.Secondary}"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,10" />
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <ComboBox x:Name="CmbDefaultStampProfile"
+                              Grid.Column="0"
+                              Style="{StaticResource Style.ThemedComboBox}"
+                              ItemsSource="{Binding Owner.DataContext.AvailableStampProfiles, RelativeSource={RelativeSource AncestorType=Window}}"
+                              SelectedItem="{Binding Owner.DataContext.SelectedStampProfileName, RelativeSource={RelativeSource AncestorType=Window}, Mode=TwoWay}"
+                              Margin="0,0,10,0" />
+
+                    <Button x:Name="BtnEditStampProfile"
+                            Grid.Column="1"
+                            Content="Настроить штамп..."
+                            Style="{StaticResource Style.SecondaryButton}"
+                            Command="{Binding Owner.DataContext.EditStampCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- Section 4: Updates -->
         <Border Background="{DynamicResource Brush.Surface.Background}"
                 BorderBrush="{DynamicResource Brush.Surface.Border}"
                 BorderThickness="1"

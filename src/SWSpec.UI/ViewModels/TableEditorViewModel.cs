@@ -894,6 +894,16 @@ public class TableEditorViewModel : ViewModelBase
     }
 
     /// <summary>
+    /// Применяет результат слияния сборки SolidWorks (Smart Merge) в таблицу в один шаг Undo.
+    /// </summary>
+    public void ApplyMergedRows(IEnumerable<SpecificationRow> coreRows)
+    {
+        ArgumentNullException.ThrowIfNull(coreRows);
+        PushUndoSnapshot();
+        ReplaceAllRows(coreRows.Select(SpecificationRowViewModel.FromCoreRow).ToList());
+    }
+
+    /// <summary>
     /// Загружает строки в таблицу из корневого документа <see cref="SpecificationDocument"/>.
     /// </summary>
     public void LoadFromDocument(SpecificationDocument document)

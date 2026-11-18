@@ -3,11 +3,26 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using SWSpec.Core.Enums;
+using SWSpec.Core.Models;
 
 namespace SWSpec.UI.ViewModels;
 
 /// <summary>
-/// Элемент дерева структуры документа, представляющий раздел ЕСКД (ГОСТ 2.106-96).
+/// Статус размещения элемента в дереве структуры документа:
+/// <see cref="Neutral"/> — заголовок раздела;
+/// <see cref="Placed"/> — компонент размещен в спецификации (зеленый индикатор);
+/// <see cref="Unclassified"/> — компонент не распределен (красный индикатор).
+/// </summary>
+public enum TreeItemPlacementStatus
+{
+    Neutral = 0,
+    Placed = 1,
+    Unclassified = 2
+}
+
+/// <summary>
+/// Элемент дерева структуры документа, представляющий раздел ЕСКД (ГОСТ 2.106-96),
+/// размещенный компонент или нераспределенный элемент сборки.
 /// </summary>
 public class DocumentSectionNode : ViewModelBase
 {
@@ -16,21 +31,42 @@ public class DocumentSectionNode : ViewModelBase
     private bool _isExpanded = true;
     private bool _isSelected;
     private string _icon = "Folder";
+    private TreeItemPlacementStatus _placementStatus = TreeItemPlacementStatus.Neutral;
+    private string _toolTipText = string.Empty;
 
-    public DocumentSectionNode(SectionType sectionType, string name, string icon = "Folder")
+    public DocumentSectionNode(
+        SectionType sectionType,
+        string name,
+        string icon = "Folder",
+        TreeItemPlacementStatus placementStatus = TreeItemPlacementStatus.Neutral,
+        bool isSectionGroup = true,
+        bool isUnclassifiedGroup = false)
     {
         SectionType = sectionType;
         _name = name;
         _icon = icon;
+        _placementStatus = placementStatus;
+        IsSectionGroup = isSectionGroup;
+        IsUnclassifiedGroup = isUnclassifiedGroup;
         Children = new ObservableCollection<DocumentSectionNode>();
     }
 
     public SectionType SectionType { get; }
 
+    public bool IsSectionGroup { get; }
+
+    public bool IsUnclassifiedGroup { get; }
+
     public string Name
     {
         get => _name;
-        set => SetField(ref _name, value);
+        set
+        {
+            if (SetField(ref _name, value))
+            {
+                OnPropertyChanged(nameof(DisplayName));
+            }
+        }
     }
 
     public int ItemCount
@@ -45,12 +81,26 @@ public class DocumentSectionNode : ViewModelBase
         }
     }
 
-    public string DisplayName => ItemCount > 0 ? $"{Name} ({ItemCount})" : Name;
+    public string DisplayName => (IsSectionGroup || IsUnclassifiedGroup) && ItemCount > 0
+        ? $"{Name} ({ItemCount})"
+        : Name;
 
     public string Icon
     {
         get => _icon;
         set => SetField(ref _icon, value);
+    }
+
+    public TreeItemPlacementStatus PlacementStatus
+    {
+        get => _placementStatus;
+        set => SetField(ref _placementStatus, value);
+    }
+
+    public string ToolTipText
+    {
+        get => _toolTipText;
+        set => SetField(ref _toolTipText, value);
     }
 
     public bool IsExpanded
@@ -69,18 +119,24 @@ public class DocumentSectionNode : ViewModelBase
 }
 
 /// <summary>
-/// ViewModel для левой панели структуры документа: иерархия 8 разделов ЕСКД, список исполнений и навигация.
+/// ViewModel для левой панели структуры документа: иерархия 8 разделов ЕСКД с зелеными индикаторами
+/// размещенных компонентов, красный узел «Не распределено», список исполнений и навигация.
 /// </summary>
 public class DocumentTreeViewModel : ViewModelBase
 {
+    private const string UnclassifiedSectionTitle = "Не распределено";
+
     private DocumentSectionNode? _selectedSection;
     private string? _selectedConfiguration;
     private int _lineCount;
+    private int _unclassifiedCount;
+    private IReadOnlyList<UnclassifiedComponentInfo> _lastUnclassified = Array.Empty<UnclassifiedComponentInfo>();
 
     public DocumentTreeViewModel()
     {
         Sections = new ObservableCollection<DocumentSectionNode>();
         Configurations = new ObservableCollection<string>();
+        UnclassifiedComponents = new ObservableCollection<UnclassifiedComponentInfo>();
 
         InitializeDefaultSections();
         InitializeDefaultConfigurations();
@@ -93,19 +149,22 @@ public class DocumentTreeViewModel : ViewModelBase
 
     public ObservableCollection<DocumentSectionNode> Sections { get; }
 
+    public ObservableCollection<string> Configurations { get; }
+
+    public ObservableCollection<UnclassifiedComponentInfo> UnclassifiedComponents { get; }
+
     public DocumentSectionNode? SelectedSection
     {
         get => _selectedSection;
         set
         {
-            if (SetField(ref _selectedSection, value) && value != null)
+            if (SetField(ref _selectedSection, value) && value != null && !value.IsUnclassifiedGroup &&
+                value.PlacementStatus != TreeItemPlacementStatus.Unclassified)
             {
                 SectionNavigationRequested?.Invoke(this, value.SectionType);
             }
         }
     }
-
-    public ObservableCollection<string> Configurations { get; }
 
     public string? SelectedConfiguration
     {
@@ -126,6 +185,12 @@ public class DocumentTreeViewModel : ViewModelBase
     }
 
     public int TotalLineCount => LineCount;
+
+    public int UnclassifiedCount
+    {
+        get => _unclassifiedCount;
+        private set => SetField(ref _unclassifiedCount, value);
+    }
 
     private void InitializeDefaultSections()
     {
@@ -155,20 +220,155 @@ public class DocumentTreeViewModel : ViewModelBase
         SelectedConfiguration = Configurations.FirstOrDefault();
     }
 
+    /// <summary>
+    /// Обновляет список доступных конфигураций сборки в выпадающем списке левой панели.
+    /// </summary>
+    public void SetConfigurations(IEnumerable<string>? configurations, string? activeConfiguration = null)
+    {
+        Configurations.Clear();
+        if (configurations != null)
+        {
+            foreach (var cfg in configurations.Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                Configurations.Add(cfg.Trim());
+            }
+        }
+
+        if (Configurations.Count == 0)
+        {
+            Configurations.Add(string.IsNullOrWhiteSpace(activeConfiguration) ? "По умолчанию (00)" : activeConfiguration.Trim());
+        }
+
+        SelectedConfiguration = !string.IsNullOrWhiteSpace(activeConfiguration) && Configurations.Contains(activeConfiguration.Trim())
+            ? activeConfiguration.Trim()
+            : Configurations.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Обновляет счетчики разделов и зеленые дочерние элементы по текущим строкам таблицы,
+    /// сохраняя ранее обнаруженные нераспределенные компоненты.
+    /// </summary>
     public void UpdateFromRows(IEnumerable<SpecificationRowViewModel> rows)
     {
+        RefreshFromMerge(rows, _lastUnclassified);
+    }
+
+    /// <summary>
+    /// Полностью обновляет дерево документа после чтения сборки / Smart Merge:
+    /// размещенные компоненты получают статус <see cref="TreeItemPlacementStatus.Placed"/> (зеленый),
+    /// а нераспределенные группируются в корневой узел «Не распределено» со статусом
+    /// <see cref="TreeItemPlacementStatus.Unclassified"/> (красный).
+    /// </summary>
+    public void RefreshFromMerge(
+        IEnumerable<SpecificationRowViewModel> rows,
+        IReadOnlyList<UnclassifiedComponentInfo>? unclassifiedComponents)
+    {
         var rowList = rows.ToList();
-        LineCount = rowList.Count(r => !r.IsSectionHeader && !r.IsBlankRow && !r.IsReserveRow);
+        var unclassifiedList = unclassifiedComponents ?? Array.Empty<UnclassifiedComponentInfo>();
+        _lastUnclassified = unclassifiedList;
+
+        UnclassifiedComponents.Clear();
+        foreach (var item in unclassifiedList)
+        {
+            UnclassifiedComponents.Add(item);
+        }
+
+        UnclassifiedCount = unclassifiedList.Count;
+
+        // Убираем предыдущий узел «Не распределено», если был
+        for (int i = Sections.Count - 1; i >= 0; i--)
+        {
+            if (Sections[i].IsUnclassifiedGroup)
+            {
+                Sections.RemoveAt(i);
+            }
+        }
+
+        var componentRows = rowList
+            .Where(r => !r.IsSectionHeader && !r.IsBlankRow && !r.IsReserveRow && !r.IsContinuationRow)
+            .ToList();
+
+        LineCount = componentRows.Count;
 
         foreach (var section in Sections)
         {
-            section.ItemCount = rowList.Count(r =>
-                !r.IsSectionHeader &&
-                !r.IsBlankRow &&
-                !r.IsReserveRow &&
-                r.SectionType == section.SectionType);
+            var matched = componentRows.Where(r => r.SectionType == section.SectionType).ToList();
+            section.ItemCount = matched.Count;
+            section.Children.Clear();
+
+            foreach (var row in matched)
+            {
+                var label = BuildPlacedRowLabel(row);
+                var child = new DocumentSectionNode(
+                    section.SectionType,
+                    label,
+                    icon: "Component",
+                    placementStatus: TreeItemPlacementStatus.Placed,
+                    isSectionGroup: false,
+                    isUnclassifiedGroup: false)
+                {
+                    IsExpanded = false,
+                    ToolTipText = string.IsNullOrWhiteSpace(row.CadFilePath)
+                        ? label
+                        : $"{label}\n{row.CadFilePath}"
+                };
+                section.Children.Add(child);
+            }
+        }
+
+        if (unclassifiedList.Count > 0)
+        {
+            var unclassifiedNode = new DocumentSectionNode(
+                SectionType.Parts,
+                UnclassifiedSectionTitle,
+                icon: "Warning",
+                placementStatus: TreeItemPlacementStatus.Unclassified,
+                isSectionGroup: false,
+                isUnclassifiedGroup: true)
+            {
+                ItemCount = unclassifiedList.Count,
+                IsExpanded = true,
+                ToolTipText = "Компоненты без заполненного свойства «Раздел» не добавлены в спецификацию"
+            };
+
+            foreach (var item in unclassifiedList)
+            {
+                var qtySuffix = item.Quantity > 1 ? $" (x{item.Quantity})" : string.Empty;
+                var child = new DocumentSectionNode(
+                    SectionType.Parts,
+                    $"{item.DisplayName}{qtySuffix}",
+                    icon: "Warning",
+                    placementStatus: TreeItemPlacementStatus.Unclassified,
+                    isSectionGroup: false,
+                    isUnclassifiedGroup: false)
+                {
+                    IsExpanded = false,
+                    ToolTipText = string.IsNullOrWhiteSpace(item.FilePath)
+                        ? item.Reason
+                        : $"{item.Reason}\n{item.FilePath}"
+                };
+                unclassifiedNode.Children.Add(child);
+            }
+
+            Sections.Add(unclassifiedNode);
         }
 
         OnPropertyChanged(nameof(TotalLineCount));
+    }
+
+    private static string BuildPlacedRowLabel(SpecificationRowViewModel row)
+    {
+        var name = string.IsNullOrWhiteSpace(row.Name) ? row.Designation : row.Name.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            name = "(без наименования)";
+        }
+
+        var posPrefix = string.IsNullOrWhiteSpace(row.Position) ? string.Empty : $"{row.Position}. ";
+        var qtySuffix = !string.IsNullOrWhiteSpace(row.Quantity) && row.Quantity != "1"
+            ? $" (x{row.Quantity})"
+            : string.Empty;
+
+        return $"{posPrefix}{name}{qtySuffix}";
     }
 }

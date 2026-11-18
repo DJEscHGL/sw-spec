@@ -1,6 +1,25 @@
 {
-  "Description": "Таблица сопоставления свойств SolidWorks с графами спецификации ЕСКД (ГОСТ 2.106-96)",
-  "Version": "1.0",
+  "Description": "Таблица сопоставления свойств SolidWorks (swTemplates) с графами спецификации ЕСКД (ГОСТ 2.106-96)",
+  "Version": "2.0",
+  "ReadPriority": "ConfigThenGlobal",
+  "TopLevelOnly": true,
+  "IgnoreEnvelope": true,
+  "IgnoreSuppressed": true,
+  "IgnoreExcludedFromBom": true,
+  "SpecReadProperties": [
+    "Формат",
+    "Обозначение",
+    "Наименование",
+    "Примечание",
+    "Раздел"
+  ],
+  "Toolbox": {
+    "FileNameAsProductNameProperty": "file_name_as_product_name",
+    "FileNameAsProductNameValues": ["Да", "Yes", "True", "1"],
+    "FastenerFlagProperties": ["IsFastener", "SwToolboxPartType"],
+    "FastenerFlagValues": ["1", "Да", "Yes", "True"],
+    "DefaultSection": "Стандартные изделия"
+  },
   "Columns": {
     "Format": {
       "ColumnTitle": "Формат",
@@ -30,6 +49,18 @@
       "ColumnTitle": "Примечание",
       "CandidateProperties": ["Примечание", "Note", "Comments"]
     },
+    "Section": {
+      "ColumnTitle": "Раздел",
+      "CandidateProperties": ["Раздел", "Section", "ЕСКД_Раздел"]
+    },
+    "ToolboxFileNameAsName": {
+      "ColumnTitle": "Имя файла как наименование (Toolbox)",
+      "CandidateProperties": ["file_name_as_product_name"]
+    },
+    "ToolboxIsFastener": {
+      "ColumnTitle": "Признак крепежа (Toolbox)",
+      "CandidateProperties": ["IsFastener", "SwToolboxPartType"]
+    },
     "Material": {
       "ColumnTitle": "Материал",
       "CandidateProperties": ["Материал", "Material", "SW-Material"]
@@ -37,10 +68,6 @@
     "Mass": {
       "ColumnTitle": "Масса",
       "CandidateProperties": ["Масса", "Mass", "Weight", "SW-Mass"]
-    },
-    "Section": {
-      "ColumnTitle": "Раздел",
-      "CandidateProperties": ["Раздел", "Section", "ЕСКД_Раздел"]
     },
     "BlankType": {
       "ColumnTitle": "Заготовка",

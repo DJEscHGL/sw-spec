@@ -1,5 +1,7 @@
 ﻿using System;
+using System.Collections.ObjectModel;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Input;
 using Microsoft.Win32;
@@ -14,14 +16,17 @@ namespace SWSpec.UI.ViewModels;
 /// <summary>
 /// Главная ViewModel приложения SW-Specification:
 /// полный жизненный цикл документов .swspec v2.0 (создание, открытие, атомарное сохранение, IsDirty),
-/// редактирование таблицы и основной надписи (штампа), навигация по дереву разделов и предпросмотр 1:1.
+/// редактирование таблицы и основной надписи (штампа), навигация по дереву разделов,
+/// Smart Merge снимков сборок SolidWorks и предпросмотр 1:1.
 /// </summary>
 public class MainViewModel : ViewModelBase
 {
     private const string SwSpecFileFilter = "SW-Specification (*.swspec)|*.swspec|JSON (*.json)|*.json|Все файлы (*.*)|*.*";
 
     private readonly SwSpecFileSerializer _serializer = new();
+    private readonly AssemblyMergeService _mergeService = new();
     private SpecificationDocument _document = new();
+    private StampProfile _activeStampProfile = StampProfile.CreateDefaultWhiteLabel();
     private string _currentFilePath = string.Empty;
     private bool _isDirty;
     private bool _isLoading;
@@ -31,6 +36,7 @@ public class MainViewModel : ViewModelBase
     private string _statusMessage = "Готов к работе";
     private bool _isSolidWorksConnected;
     private string _activeConfiguration = "По умолчанию (00)";
+    private string _selectedStampProfileName = "default";
     private int _selectedTabIndex;
     private string _selectedPositionText = "Строка не выбрана";
 
@@ -41,6 +47,9 @@ public class MainViewModel : ViewModelBase
         DocumentTree = new DocumentTreeViewModel();
         TableEditor  = new TableEditorViewModel();
         SheetPreview = new SheetPreviewViewModel();
+        AvailableStampProfiles = new ObservableCollection<string>();
+
+        LoadStampProfiles();
 
         _activeTheme = ThemeManager.Instance.CurrentTheme.ToString();
         ThemeManager.Instance.ThemeChanged += OnThemeChanged;
@@ -134,6 +143,27 @@ public class MainViewModel : ViewModelBase
     public int SelectedTabIndex { get => _selectedTabIndex; set => SetField(ref _selectedTabIndex, value); }
     public string SelectedPositionText { get => _selectedPositionText; set => SetField(ref _selectedPositionText, value); }
 
+    /// <summary>
+    /// Список доступных JSON-профилей основной надписи из <c>config/profiles/</c>.
+    /// </summary>
+    public ObservableCollection<string> AvailableStampProfiles { get; }
+
+    /// <summary>
+    /// Имя активного профиля основной надписи по умолчанию.
+    /// </summary>
+    public string SelectedStampProfileName
+    {
+        get => _selectedStampProfileName;
+        set
+        {
+            if (SetField(ref _selectedStampProfileName, value) && !string.IsNullOrWhiteSpace(value))
+            {
+                var loaded = ConfigManager?.LoadProfile(value) ?? StampProfile.CreateDefaultWhiteLabel();
+                ApplyDefaultStampProfile(loaded);
+            }
+        }
+    }
+
     #endregion
 
     public DocumentTreeViewModel DocumentTree { get; }
@@ -153,6 +183,82 @@ public class MainViewModel : ViewModelBase
     public ICommand UpdateDrawingCommand { get; }
 
     #endregion
+
+    /// <summary>
+    /// Обновляет активный профиль основной надписи по умолчанию и применяет его поля
+    /// (подписанты, организация, литеры) к текущему документу и предпросмотру 1:1.
+    /// </summary>
+    public void ApplyDefaultStampProfile(StampProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        _activeStampProfile = profile;
+        _document.ProfileName = profile.ProfileName;
+
+        var currentStamp = SheetPreview.ExportToStamp();
+        profile.ApplyTo(currentStamp, overwriteExisting: true);
+        _document.Stamp = currentStamp;
+        SheetPreview.LoadFromStamp(_document.Stamp);
+        StatusMessage = $"Применен профиль основной надписи «{profile.ProfileName}»";
+    }
+
+    /// <summary>
+    /// Выполняет Smart Merge снимка сборки SolidWorks <paramref name="snapshot"/> в текущий документ:
+    /// обновляет штамп и строку «Сборочный чертеж», защищает заблокированные строки (<c>IsRowLocked</c>),
+    /// обновляет таблицу, предпросмотр 1:1 и зеленые/красные статусы дерева документа.
+    /// </summary>
+    public AssemblyMergeResult ApplyAssemblySnapshot(SwAssemblySnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        var currentStamp = SheetPreview.ExportToStamp();
+        var existingFlatRows = TableEditor.Rows.Select(r => r.ToCoreRow()).ToList();
+
+        var (mergedRows, result) = _mergeService.MergeFlatRows(
+            existingFlatRows,
+            currentStamp,
+            snapshot,
+            _activeStampProfile);
+
+        _isLoading = true;
+        try
+        {
+            _document.SourceAssemblyPath  = snapshot.FilePath;
+            _document.ActiveConfiguration = snapshot.ActiveConfiguration;
+            _document.SolidWorksVersion   = snapshot.SolidWorksVersion;
+            _document.LastSyncedAt        = DateTime.Now;
+            _document.Stamp               = currentStamp;
+
+            SheetPreview.LoadFromStamp(_document.Stamp);
+            TableEditor.ApplyMergedRows(mergedRows);
+            TableEditor.ExportToDocument(_document);
+
+            if (snapshot.Configurations.Count > 0 || !string.IsNullOrWhiteSpace(snapshot.ActiveConfiguration))
+            {
+                DocumentTree.SetConfigurations(snapshot.Configurations, snapshot.ActiveConfiguration);
+                if (!string.IsNullOrWhiteSpace(snapshot.ActiveConfiguration))
+                {
+                    ActiveConfiguration = snapshot.ActiveConfiguration;
+                }
+            }
+
+            DocumentTree.RefreshFromMerge(TableEditor.Rows, result.UnclassifiedComponents);
+            SheetPreview.UpdateFromSpecification(TableEditor.Rows);
+            IsSolidWorksConnected = !string.IsNullOrWhiteSpace(snapshot.SolidWorksVersion);
+            IsDirty = true;
+            UpdateWindowTitle();
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+
+        StatusMessage =
+            $"Сборка считана: +{result.AddedCount} / ~{result.UpdatedCount} / -{result.RemovedCount}" +
+            (result.SkippedLockedCount > 0 ? $" | Защищено замком: {result.SkippedLockedCount}" : string.Empty) +
+            (result.UnclassifiedComponents.Count > 0 ? $" | Не распределено: {result.UnclassifiedComponents.Count}" : string.Empty);
+
+        return result;
+    }
 
     /// <summary>
     /// Применяет обновленные данные штампа после закрытия окна редактирования основной надписи.
@@ -326,13 +432,15 @@ public class MainViewModel : ViewModelBase
         {
             _document = new SpecificationDocument
             {
-                Stamp = new StampData { Name = "Спецификация" }
+                ProfileName = _activeStampProfile.ProfileName,
+                Stamp       = new StampData { Name = "Спецификация" }
             };
-            ConfigManager?.LoadProfile("default").ApplyTo(_document.Stamp, overwriteExisting: false);
+            _activeStampProfile.ApplyTo(_document.Stamp, overwriteExisting: true);
             SheetPreview.LoadFromStamp(_document.Stamp);
             TableEditor.ClearAllRows();
             TableEditor.AddSectionHeaderByParameter(SectionType.Documentation);
             TableEditor.AddBlankRow();
+            DocumentTree.RefreshFromMerge(TableEditor.Rows, Array.Empty<UnclassifiedComponentInfo>());
             CurrentFilePath = string.Empty;
             IsDirty = false;
         }
@@ -413,6 +521,37 @@ public class MainViewModel : ViewModelBase
             : Path.GetFileName(CurrentFilePath);
         var dirtyStar = IsDirty ? "*" : string.Empty;
         WindowTitle = $"SW-Specification — [{fileLabel}{dirtyStar}]";
+    }
+
+    private void LoadStampProfiles()
+    {
+        AvailableStampProfiles.Clear();
+        if (ConfigManager == null)
+        {
+            AvailableStampProfiles.Add("default");
+            _selectedStampProfileName = "default";
+            _activeStampProfile = StampProfile.CreateDefaultWhiteLabel();
+            return;
+        }
+
+        foreach (var profileName in ConfigManager.ListProfileNames())
+        {
+            AvailableStampProfiles.Add(profileName);
+        }
+
+        if (AvailableStampProfiles.Count == 0)
+        {
+            AvailableStampProfiles.Add("default");
+        }
+
+        var settings = ConfigManager.LoadSettings();
+        var preferred = !string.IsNullOrWhiteSpace(settings.General.ActiveProfileName) &&
+                        AvailableStampProfiles.Contains(settings.General.ActiveProfileName)
+            ? settings.General.ActiveProfileName
+            : AvailableStampProfiles[0];
+
+        _selectedStampProfileName = preferred;
+        _activeStampProfile = ConfigManager.LoadProfile(preferred);
     }
 
     private static ConfigManager? TryCreateConfigManager()

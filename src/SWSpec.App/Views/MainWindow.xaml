@@ -306,16 +306,74 @@
                             </TreeView.ItemContainerStyle>
                             <TreeView.ItemTemplate>
                                 <HierarchicalDataTemplate ItemsSource="{Binding Children}">
-                                    <StackPanel Orientation="Horizontal" Margin="2,0">
+                                    <StackPanel Orientation="Horizontal" Margin="2,1">
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding PlacementStatus}" Value="Unclassified">
+                                                        <Setter Property="ToolTip" Value="{Binding ToolTipText}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
+                                        <!-- Standard section folder icon (Neutral nodes) -->
                                         <Path Data="{StaticResource Icon.DocumentTree}"
                                               Fill="{DynamicResource Brush.Text.Secondary}"
                                               Width="14" Height="14"
                                               Stretch="Uniform"
-                                              Margin="0,0,6,0" />
+                                              Margin="0,0,6,0">
+                                            <Path.Style>
+                                                <Style TargetType="Path">
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding PlacementStatus}" Value="Placed">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding PlacementStatus}" Value="Unclassified">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Path.Style>
+                                        </Path>
+
+                                        <!-- Green / Red placement status indicator dot -->
+                                        <Ellipse Width="8" Height="8"
+                                                 Margin="2,0,7,0"
+                                                 VerticalAlignment="Center">
+                                            <Ellipse.Style>
+                                                <Style TargetType="Ellipse">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Setter Property="Fill" Value="{DynamicResource Brush.Text.Secondary}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding PlacementStatus}" Value="Placed">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                            <Setter Property="Fill" Value="{DynamicResource Brush.Accent.Success}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding PlacementStatus}" Value="Unclassified">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                            <Setter Property="Fill" Value="{DynamicResource Brush.Accent.Danger}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Ellipse.Style>
+                                        </Ellipse>
+
                                         <TextBlock Text="{Binding DisplayName}"
-                                                   Foreground="{DynamicResource Brush.Text.Primary}"
                                                    FontSize="12"
-                                                   VerticalAlignment="Center" />
+                                                   VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding PlacementStatus}" Value="Unclassified">
+                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Accent.Danger}" />
+                                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </StackPanel>
                                 </HierarchicalDataTemplate>
                             </TreeView.ItemTemplate>

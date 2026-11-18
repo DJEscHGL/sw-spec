@@ -51,11 +51,17 @@
     "LangRu": "Русский",
     "LangEn": "English",
     "UpdatesSection": "Обновления",
-    "CurrentVersion": "Текущая версия: v1.0.0",
+    "CurrentVersion": "Текущая версия: v0.2.0-alpha",
     "AutoCheckUpdates": "Проверять обновления при запуске",
     "CheckNow": "Проверить обновления",
-    "UpToDate": "Установлена последняя версия (v1.0.0)",
+    "UpToDate": "Установлена последняя альфа-версия (v0.2.0-alpha)",
+    "StampProfileHeader": "Шаблон штампа по умолчанию",
+    "StampProfileHint": "Используется для автоматического заполнения подписантов и организации",
+    "EditStampProfile": "Настроить штамп...",
     "Close": "Закрыть"
+  },
+  "Tree": {
+    "Unclassified": "Не распределено"
   },
   "Editor": {
     "AddRow": "+ Строка",
@@ -214,7 +220,9 @@
     "FormattedFmt": "Оформлено: поз. 1..{0}, переносов: {1}",
     "PdfGenerating": "Формирование PDF...",
     "PdfSavedFmt": "PDF сохранен: {0}",
-    "PreviewRefreshed": "Предпросмотр и выноски обновлены"
+    "PreviewRefreshed": "Предпросмотр и выноски обновлены",
+    "ReadSwLiveFmt": "Прочитано из SolidWorks: размещено {0}, не классифицировано {1}, защищено замком {2}",
+    "ReadSwDemoFmt": "SolidWorks не запущен — демо-чтение сборки: размещено {0}, не классифицировано {1}, защищено замком {2}"
   },
   "SampleData": [
     {
