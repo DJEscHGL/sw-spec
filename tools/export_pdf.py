@@ -406,8 +406,12 @@ class CanonicalTemplateEngine:
             self._draw_centered(page_n, str(sheet_num), (547.2, 575.3), 814.92, size=self.SZ_STAMP_SMALL)
 
         if output_path:
-            os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-            out_doc.save(output_path)
+            abs_out = os.path.abspath(output_path)
+            os.makedirs(os.path.dirname(abs_out), exist_ok=True)
+            # Write bytes via Python native file I/O so Unicode/Cyrillic paths work 100% reliably on Windows
+            pdf_bytes = out_doc.tobytes(deflate=True)
+            with open(abs_out, "wb") as f:
+                f.write(pdf_bytes)
 
         rendered_files = []
         if render_dir:
@@ -455,6 +459,11 @@ def run_daemon():
     Persistent warm stdin/stdout JSON-line worker.
     Pre-cleans template.pdf once on startup; handles each render/export request in ~45 ms.
     """
+    try:
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
     engine = get_engine()
     # Signal readiness to parent process
     sys.stdout.write(json.dumps({"status": "ready"}, ensure_ascii=True) + "\n")

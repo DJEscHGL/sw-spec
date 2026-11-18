@@ -29,8 +29,8 @@
   },
   "Tooltips": {
     "New": "New specification",
-    "Open": "Open specification",
-    "Save": "Save specification",
+    "Open": "Open specification (.swspec) (Ctrl+O)",
+    "Save": "Save specification (.swspec) (Ctrl+S)",
     "Pdf": "Export to PDF",
     "ReadSw": "Read from SolidWorks assembly",
     "WriteSw": "Write positions to SolidWorks assembly",
