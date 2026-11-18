@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.ObjectModel;
-using System.Linq;
 using System.Windows.Input;
 using SWSpec.Core.Configuration;
 using SWSpec.Core.Models;
@@ -14,7 +13,7 @@ namespace SWSpec.UI.ViewModels;
 public sealed class StampEditorViewModel : ViewModelBase
 {
     private readonly ConfigManager? _configManager;
-    private StampData _stamp;
+    private readonly StampData _stamp;
     private string _selectedProfileName = "default";
     private string _newProfileName = string.Empty;
     private string _statusMessage = string.Empty;

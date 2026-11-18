@@ -14,6 +14,8 @@
   <SolidColorBrush x:Key="Brush.Accent" Color="#2563EB" />
   <SolidColorBrush x:Key="Brush.Accent.Hover" Color="#1D4ED8" />
   <SolidColorBrush x:Key="Brush.Accent.Foreground" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="Brush.Accent.Success" Color="#16A34A" />
+  <SolidColorBrush x:Key="Brush.Accent.Danger" Color="#DC2626" />
   <SolidColorBrush x:Key="Brush.Button.Hover" Color="#E2E8F0" />
 
   <SolidColorBrush x:Key="Brush.Tab.ActiveBackground" Color="#FFFFFF" />
@@ -41,7 +43,6 @@
   <SolidColorBrush x:Key="Brush.StatusBar.Background" Color="#1E3A5F" />
   <SolidColorBrush x:Key="Brush.StatusBar.Foreground" Color="#FFFFFF" />
   <SolidColorBrush x:Key="Brush.Danger" Color="#DC2626" />
-  <SolidColorBrush x:Key="Brush.PdfIcon" Color="#E11D48" />
 
   <!-- Sheet Vector Preview 1:1 Palette -->
   <SolidColorBrush x:Key="Brush.Sheet.Background" Color="#9E9E9E" />

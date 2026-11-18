@@ -85,25 +85,7 @@ public sealed class LocalizationManager
     {
         try
         {
-            var baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            var candidates = new[]
-            {
-                Path.Combine(baseDir, "config", "i18n", $"{code}.json"),
-                Path.Combine(baseDir, "..", "..", "..", "..", "config", "i18n", $"{code}.json"),
-                Path.Combine(baseDir, "..", "..", "config", "i18n", $"{code}.json"),
-                Path.Combine(@"D:\Antigravity\SWSpec\sw-spec\config\i18n", $"{code}.json")
-            };
-
-            string? foundPath = null;
-            foreach (var path in candidates)
-            {
-                if (File.Exists(path))
-                {
-                    foundPath = path;
-                    break;
-                }
-            }
-
+            var foundPath = ResolveLanguageFilePath(code);
             if (foundPath == null)
             {
                 return false;
@@ -124,6 +106,23 @@ public sealed class LocalizationManager
         {
             return false;
         }
+    }
+
+    private static string? ResolveLanguageFilePath(string code)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            var candidate = Path.Combine(dir.FullName, "config", "i18n", $"{code}.json");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            dir = dir.Parent;
+        }
+
+        return null;
     }
 
     private void FlattenJson(JsonElement element, string prefix)

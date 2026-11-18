@@ -9,29 +9,19 @@
     "Save": "💾 Сохранить",
     "Pdf": "📑 Экспорт в PDF",
     "ReadSw": "📥 Прочитать из сборки",
-    "WriteSw": "📤 Записать позиции в САПР",
     "RefreshDrw": "🔄 Обновить выноски чертежа",
-    "AddRow": "➕ Добавить строку",
-    "Renumber": "🔢 Перенумеровать",
-    "ThemeDark": "Тёмная",
-    "ThemeLight": "Светлая",
-    "CheckUpdates": "🚀 Обновления",
     "Settings": "Настройки",
     "DeleteRow": "🗑 Удалить строку",
     "PrevPage": "◀ Предыдущий",
     "NextPage": "Следующий ▶",
     "ZoomOut": "-",
-    "Zoom100": "100%",
     "ZoomIn": "+",
-    "Close": "✕",
-    "UpdateNow": "Обновить сейчас",
     "ZoomFit": "По ширине"
   },
   "Tooltips": {
     "New": "Создать спецификацию",
     "Open": "Открыть спецификацию (.swspec) (Ctrl+O)",
     "Save": "Сохранить (.swspec) (Ctrl+S / Ctrl+Shift+S)",
-    "SaveAs": "Сохранить как... (.swspec) (Ctrl+Shift+S)",
     "Stamp": "Основная надпись (Штамп)",
     "Undo": "Отменить (Ctrl+Z)",
     "Redo": "Повторить (Ctrl+Y)",
@@ -43,7 +33,6 @@
     "MoveUp": "Переместить строку вверх (Alt+↑)",
     "MoveDown": "Переместить строку вниз (Alt+↓)",
     "FormatAll": "Оформить: убрать лишние пустые строки → сортировка → перенумерация → автоперенос",
-    "Renumber": "Убрать пустые → сортировка → перенумерация → автоперенос",
     "Settings": "Настройки",
     "PrevPage": "Предыдущий лист",
     "NextPage": "Следующий лист",
@@ -80,11 +69,9 @@
     "FormatAll": "Оформить (пустые → сортировка → нумерация → перенос)",
     "SaveMenu": "Сохранить (Ctrl+S)",
     "SaveAsMenu": "Сохранить как... (Ctrl+Shift+S)",
-    "StampEdit": "Штамп",
     "Undo": "Отменить (Ctrl+Z)",
     "Redo": "Повторить (Ctrl+Y)",
     "Delete": "Удалить",
-    "Renumber": "Перенумеровать",
     "Sections": [
       "Документация",
       "Комплексы",
@@ -101,7 +88,6 @@
     "ProfileSection": "Профиль основной надписи",
     "ApplyProfile": "Применить",
     "SaveProfile": "Сохранить профиль",
-    "ProfileNamePlaceholder": "Имя профиля",
     "Designation": "Обозначение:",
     "Name": "Наименование:",
     "Company": "Организация:",
@@ -124,9 +110,6 @@
     "UnsavedTitle": "Несохраненные изменения",
     "UnsavedPrompt": "В текущей спецификации есть несохраненные изменения. Сохранить перед продолжением?"
   },
-  "Banner": {
-    "Text": "Доступно обновление SW-Specification v1.1.0 с поддержкой бланков Б и В!"
-  },
   "Sidebar": {
     "Header": "СТРУКТУРА ДОКУМЕНТА",
     "ConfigLabel": "Конфигурация сборки:",
@@ -136,10 +119,6 @@
       "02 (Исполнение -02 усиленное)"
     ],
     "CardTitle": "Свойства изделия:",
-    "CardDesig": "Обозначение: АБВГ.301182.001",
-    "CardName": "Наименование: Шарнир",
-    "CardSheets": "Формат: А4 | Листов: 2",
-    "CardFont": "",
     "Sections": [
       {
         "Title": "1. Документация (1)",
@@ -195,7 +174,6 @@
     "Sheet": "📐 Бланк спецификации 1:1"
   },
   "Table": {
-    "Hint": "Двойной клик по ячейке для редактирования",
     "ColRowNum": "Стр.",
     "ColFormat": "Формат",
     "ColZone": "Зона",
@@ -207,54 +185,14 @@
     "ColNoteTwoLine": "Приме-\nчание"
   },
   "Sheet": {
-    "PageCounter": "Лист 1 из 2 (Форма 1)",
-    "Page1Form": "Лист 1 из 2 (Форма 1)",
-    "Page2Form": "Лист 2 из 2 (Форма 1а)",
-    "ZoomLabel": "Масштаб:",
-    "Side": {
-      "InvNumOrig": "Инв. № подл.",
-      "SignDateOrig": "Подп. и дата",
-      "InvNumRepl": "Взам. инв. №",
-      "InvNumDup": "Инв. № дубл.",
-      "SignDateDup": "Подп. и дата",
-      "RefNum": "Справ. №",
-      "FirstApp": "Перв. примен.",
-      "DocGroup": "Документ .. по гр.исп .."
-    },
-    "SubFrame": {
-      "FormatA4": "Формат: А4",
-      "Copied": "Копировал"
-    },
     "Stamp": {
-      "Rev": "Изм.",
-      "SheetCol": "Лист",
-      "DocNum": "№ докум.",
-      "Sign": "Подп.",
-      "Date": "Дата",
-      "DeveloperRole": "Разраб.",
       "DeveloperName": "Иванов",
-      "CheckerRole": "Пров.",
       "CheckerName": "Петров",
-      "TechControlRole": "Т.контр.",
       "TechControlName": "Сидоров",
-      "NormControlRole": "Н.контр.",
       "NormControlName": "Васильев",
-      "ApproverRole": "Утв.",
       "ApproverName": "Михайлов",
-      "LitHeader": "Лит.",
-      "LitVal": "А",
-      "SheetHeader": "Лист",
-      "SheetsHeader": "Листов",
-      "RevTable": "Изм.|Лист|№ докум.|Подп.|Дата",
-      "Developer": "Разраб.  Иванов",
-      "Checker": "Пров.    Петров",
-      "TechControl": "Т.контр. Сидоров",
-      "NormControl": "Н.контр. Васильев",
-      "Approver": "Утв.     Михайлов",
       "Designation": "АБВГ.301182.001",
       "Name": "Шарнир",
-      "Lit": "Лит.  |  А  |    |",
-      "Sheet": "Лист 1  |  Листов 2",
       "Organization": "АО «ОКБ Конструктор»"
     },
     "Page1Fmt": "Лист {0} из {1} (Форма 2)",
@@ -262,7 +200,6 @@
   },
   "Status": {
     "CadConnected": "● SolidWorks 2020 SP5.0 подключен",
-    "Summary": " | Конфигурация: 00 | Строк: 19 | Листов: 2",
     "SummaryFmt": " | Строк: {0} | Листов: {1}",
     "CardSheetsFmt": "Формат: {0} | Листов: {1}",
     "ThemeDark": "Тема: Тёмная",

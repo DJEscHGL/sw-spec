@@ -9,29 +9,19 @@
     "Save": "💾 Save",
     "Pdf": "📑 Export PDF",
     "ReadSw": "📥 Read from Assembly",
-    "WriteSw": "📤 Write Positions to CAD",
     "RefreshDrw": "🔄 Update Balloons",
-    "AddRow": "➕ Add Row",
-    "Renumber": "🔢 Renumber",
-    "ThemeDark": "Dark",
-    "ThemeLight": "Light",
-    "CheckUpdates": "🚀 Updates",
     "Settings": "Settings",
     "DeleteRow": "🗑 Delete Row",
     "PrevPage": "◀ Previous",
     "NextPage": "Next ▶",
     "ZoomOut": "-",
-    "Zoom100": "100%",
     "ZoomIn": "+",
-    "Close": "✕",
-    "UpdateNow": "Update Now",
     "ZoomFit": "Fit width"
   },
   "Tooltips": {
     "New": "New specification",
     "Open": "Open specification (.swspec) (Ctrl+O)",
     "Save": "Save (.swspec) (Ctrl+S / Ctrl+Shift+S)",
-    "SaveAs": "Save As... (.swspec) (Ctrl+Shift+S)",
     "Stamp": "Title Block (Stamp)",
     "Undo": "Undo (Ctrl+Z)",
     "Redo": "Redo (Ctrl+Y)",
@@ -43,7 +33,6 @@
     "MoveUp": "Move row up (Alt+Up)",
     "MoveDown": "Move row down (Alt+Down)",
     "FormatAll": "Format: Clean extra blanks -> Sort -> Renumber -> Auto-wrap",
-    "Renumber": "Clean blanks -> Sort -> Renumber -> Auto-wrap",
     "Settings": "Settings",
     "PrevPage": "Previous sheet",
     "NextPage": "Next sheet",
@@ -80,11 +69,9 @@
     "FormatAll": "Format (clean blanks -> sort -> renumber -> wrap)",
     "SaveMenu": "Save (Ctrl+S)",
     "SaveAsMenu": "Save As... (Ctrl+Shift+S)",
-    "StampEdit": "Stamp",
     "Undo": "Undo (Ctrl+Z)",
     "Redo": "Redo (Ctrl+Y)",
     "Delete": "Delete",
-    "Renumber": "Renumber",
     "Sections": [
       "Documentation",
       "Complexes",
@@ -101,7 +88,6 @@
     "ProfileSection": "Title Block Profile",
     "ApplyProfile": "Apply",
     "SaveProfile": "Save Profile",
-    "ProfileNamePlaceholder": "Profile name",
     "Designation": "Designation:",
     "Name": "Document Name:",
     "Company": "Organization:",
@@ -124,9 +110,6 @@
     "UnsavedTitle": "Unsaved Changes",
     "UnsavedPrompt": "The current specification has unsaved changes. Save before continuing?"
   },
-  "Banner": {
-    "Text": "Update available: SW-Specification v1.1.0 with Forms B & C support!"
-  },
   "Sidebar": {
     "Header": "DOCUMENT STRUCTURE",
     "ConfigLabel": "Assembly Configuration:",
@@ -136,10 +119,6 @@
       "02 (Variant -02 reinforced)"
     ],
     "CardTitle": "Product Properties:",
-    "CardDesig": "Designation: ABVG.301182.001",
-    "CardName": "Name: Hinge",
-    "CardSheets": "Format: A4 | Sheets: 2",
-    "CardFont": "",
     "Sections": [
       {
         "Title": "1. Documentation (1)",
@@ -195,7 +174,6 @@
     "Sheet": "📐 1:1 Specification Sheet"
   },
   "Table": {
-    "Hint": "Double-click a cell to edit",
     "ColRowNum": "Row",
     "ColFormat": "Format",
     "ColZone": "Zone",
@@ -207,54 +185,14 @@
     "ColNoteTwoLine": "Note"
   },
   "Sheet": {
-    "PageCounter": "Sheet 1 of 2 (Form 1)",
-    "Page1Form": "Sheet 1 of 2 (Form 1)",
-    "Page2Form": "Sheet 2 of 2 (Form 1a)",
-    "ZoomLabel": "Zoom:",
-    "Side": {
-      "InvNumOrig": "Orig. Inv. No.",
-      "SignDateOrig": "Sign & Date",
-      "InvNumRepl": "Repl. Inv. No.",
-      "InvNumDup": "Dup. Inv. No.",
-      "SignDateDup": "Sign & Date",
-      "RefNum": "Ref. No.",
-      "FirstApp": "First Appl.",
-      "DocGroup": "Doc. .. gr. app. .."
-    },
-    "SubFrame": {
-      "FormatA4": "Format: A4",
-      "Copied": "Copied"
-    },
     "Stamp": {
-      "Rev": "Rev.",
-      "SheetCol": "Sheet",
-      "DocNum": "Doc.No.",
-      "Sign": "Sign",
-      "Date": "Date",
-      "DeveloperRole": "Dev.",
       "DeveloperName": "Ivanov",
-      "CheckerRole": "Check.",
       "CheckerName": "Petrov",
-      "TechControlRole": "T.Contr.",
       "TechControlName": "Sidorov",
-      "NormControlRole": "N.Contr.",
       "NormControlName": "Vasiliev",
-      "ApproverRole": "Appr.",
       "ApproverName": "Mikhailov",
-      "LitHeader": "Lit.",
-      "LitVal": "A",
-      "SheetHeader": "Sheet",
-      "SheetsHeader": "Sheets",
-      "RevTable": "Rev.|Sheet|Doc.No.|Sign|Date",
-      "Developer": "Dev.     Ivanov",
-      "Checker": "Check.   Petrov",
-      "TechControl": "T.Contr. Sidorov",
-      "NormControl": "N.Contr. Vasiliev",
-      "Approver": "Appr.    Mikhailov",
       "Designation": "ABVG.301182.001",
       "Name": "Hinge",
-      "Lit": "Lit.  |  A  |    |",
-      "Sheet": "Sheet 1  |  Sheets 2",
       "Organization": "JSC OKB Constructor"
     },
     "Page1Fmt": "Sheet {0} of {1} (Form 2)",
@@ -262,7 +200,6 @@
   },
   "Status": {
     "CadConnected": "● SolidWorks 2020 SP5.0 Connected",
-    "Summary": " | Configuration: 00 | Rows: 19 | Sheets: 2",
     "SummaryFmt": " | Rows: {0} | Sheets: {1}",
     "CardSheetsFmt": "Format: {0} | Sheets: {1}",
     "ThemeDark": "Theme: Dark",

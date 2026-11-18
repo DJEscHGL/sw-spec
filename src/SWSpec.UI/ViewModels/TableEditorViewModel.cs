@@ -341,7 +341,7 @@ public class SpecificationRowViewModel : ViewModelBase
 
 /// <summary>
 /// Полноценный табличный редактор спецификации с поддержкой Undo/Redo, 8 разделов ГОСТ 2.106,
-/// резервных строк, сортировки, автопереноса длинных строк, БЧ и прямой интеграции с <see cref="SWSpec.Core"/>.
+/// резервных строк, сортировки, автопереноса длинных строк, блокировки строк и прямой интеграции с <see cref="SWSpec.Core"/>.
 /// </summary>
 public class TableEditorViewModel : ViewModelBase
 {

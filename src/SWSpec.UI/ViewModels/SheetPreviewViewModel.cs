@@ -64,9 +64,6 @@ public class SheetPreviewViewModel : ViewModelBase
         ResetZoomCommand = new RelayCommand(ResetZoom);
         FitToWidthCommand = new RelayCommand(FitToWidth);
         FitToPageCommand = new RelayCommand(FitToPage);
-
-        PrintCommand = new RelayCommand(ExecutePrint);
-        ExportPdfCommand = new RelayCommand(ExecuteExportPdf);
     }
 
     public int CurrentPage
@@ -184,8 +181,6 @@ public class SheetPreviewViewModel : ViewModelBase
     public ICommand ResetZoomCommand { get; }
     public ICommand FitToWidthCommand { get; }
     public ICommand FitToPageCommand { get; }
-    public ICommand PrintCommand { get; }
-    public ICommand ExportPdfCommand { get; }
 
     #endregion
 
@@ -269,9 +264,6 @@ public class SheetPreviewViewModel : ViewModelBase
     public void ResetZoom() => ZoomLevel = 1.0;
     public void FitToWidth() => ZoomLevel = 1.25;
     public void FitToPage() => ZoomLevel = 0.85;
-
-    private void ExecutePrint() { }
-    private void ExecuteExportPdf() { }
 
     public void UpdateFromSpecification(IEnumerable<SpecificationRowViewModel> rows)
     {

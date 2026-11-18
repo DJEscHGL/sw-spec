@@ -16,8 +16,7 @@ def find_file(relative_paths):
 def get_default_spec_data(lang_code="ru-RU", lang_dict=None):
     """Build default specification data from i18n JSON or canonical Russian fallback."""
     if lang_dict and "SampleData" in lang_dict:
-        rows = []
-        for item in lang_dict["SampleData"]:
+        def _convert_item(item):
             fmt = item.get("Format", "") or ""
             zone = item.get("Zone", "") or ""
             pos = item.get("Pos", "") or ""
@@ -26,46 +25,25 @@ def get_default_spec_data(lang_code="ru-RU", lang_dict=None):
             qty = item.get("Qty", "") or ""
             note = item.get("Note", "") or ""
             if not any([fmt, zone, pos, desig, name, qty, note]):
-                rows.append({"type": "empty"})
-            elif not fmt and not zone and not pos and not desig and not qty and not note and name:
-                rows.append({"type": "section", "name": name})
-            else:
-                rows.append({
-                    "type": "row",
-                    "format": fmt,
-                    "zone": zone,
-                    "pos": pos,
-                    "designation": desig,
-                    "name": name,
-                    "qty": qty,
-                    "note": note,
-                })
-        if "SampleDataPage2" in lang_dict and lang_dict["SampleDataPage2"]:
+                return {"type": "empty"}
+            if not fmt and not zone and not pos and not desig and not qty and not note and name:
+                return {"type": "section", "name": name}
+            return {
+                "type": "row",
+                "format": fmt,
+                "zone": zone,
+                "pos": pos,
+                "designation": desig,
+                "name": name,
+                "qty": qty,
+                "note": note,
+            }
+
+        rows = [_convert_item(item) for item in lang_dict["SampleData"]]
+        if lang_dict.get("SampleDataPage2"):
             while len(rows) < 26:
                 rows.append({"type": "empty"})
-            for item in lang_dict["SampleDataPage2"]:
-                fmt = item.get("Format", "") or ""
-                zone = item.get("Zone", "") or ""
-                pos = item.get("Pos", "") or ""
-                desig = item.get("Designation", "") or ""
-                name = item.get("Name", "") or ""
-                qty = item.get("Qty", "") or ""
-                note = item.get("Note", "") or ""
-                if not any([fmt, zone, pos, desig, name, qty, note]):
-                    rows.append({"type": "empty"})
-                elif not fmt and not zone and not pos and not desig and not qty and not note and name:
-                    rows.append({"type": "section", "name": name})
-                else:
-                    rows.append({
-                        "type": "row",
-                        "format": fmt,
-                        "zone": zone,
-                        "pos": pos,
-                        "designation": desig,
-                        "name": name,
-                        "qty": qty,
-                        "note": note,
-                    })
+            rows.extend(_convert_item(item) for item in lang_dict["SampleDataPage2"])
 
         stamp = lang_dict.get("Sheet", {}).get("Stamp", {})
         return {

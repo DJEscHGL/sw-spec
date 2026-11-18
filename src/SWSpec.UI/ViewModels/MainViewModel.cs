@@ -28,8 +28,6 @@ public class MainViewModel : ViewModelBase
 
     private string _windowTitle = "SW-Specification";
     private string _activeTheme = "Dark";
-    private bool _isUpdateBannerVisible;
-    private string _updateVersionText = string.Empty;
     private string _statusMessage = "Готов к работе";
     private bool _isSolidWorksConnected;
     private string _activeConfiguration = "По умолчанию (00)";
@@ -54,7 +52,6 @@ public class MainViewModel : ViewModelBase
 
         // Команды файлов (.swspec v2.0)
         NewCommand       = new RelayCommand(ExecuteNewDocument);
-        CreateCommand    = NewCommand;
         OpenCommand      = new RelayCommand(ExecuteOpenDocument);
         SaveCommand      = new RelayCommand(ExecuteSaveDocument);
         SaveAsCommand    = new RelayCommand(ExecuteSaveAsDocument);
@@ -64,12 +61,6 @@ public class MainViewModel : ViewModelBase
         // Команды SolidWorks (чтение сборки и обновление выносок чертежа)
         ReadAssemblyCommand  = new RelayCommand(ExecuteReadAssembly);
         UpdateDrawingCommand = new RelayCommand(ExecuteUpdateDrawing);
-
-        // Команды интерфейса
-        ToggleThemeCommand         = new RelayCommand(ExecuteToggleTheme);
-        CheckUpdatesCommand        = new RelayCommand(ExecuteCheckUpdates);
-        DismissUpdateBannerCommand = new RelayCommand(() => IsUpdateBannerVisible = false);
-        ApplyUpdateCommand         = new RelayCommand(ExecuteApplyUpdate);
 
         SyncInitialData();
         UpdateWindowTitle();
@@ -121,8 +112,6 @@ public class MainViewModel : ViewModelBase
     }
 
     public bool IsDarkTheme => string.Equals(ActiveTheme, "Dark", StringComparison.OrdinalIgnoreCase);
-    public bool IsUpdateBannerVisible { get => _isUpdateBannerVisible; set => SetField(ref _isUpdateBannerVisible, value); }
-    public string UpdateVersionText { get => _updateVersionText; set => SetField(ref _updateVersionText, value); }
     public string StatusMessage { get => _statusMessage; set => SetField(ref _statusMessage, value); }
 
     public bool IsSolidWorksConnected
@@ -154,7 +143,6 @@ public class MainViewModel : ViewModelBase
     #region Команды
 
     public ICommand NewCommand { get; }
-    public ICommand CreateCommand { get; }
     public ICommand OpenCommand { get; }
     public ICommand SaveCommand { get; }
     public ICommand SaveAsCommand { get; }
@@ -163,11 +151,6 @@ public class MainViewModel : ViewModelBase
 
     public ICommand ReadAssemblyCommand { get; }
     public ICommand UpdateDrawingCommand { get; }
-
-    public ICommand ToggleThemeCommand { get; }
-    public ICommand CheckUpdatesCommand { get; }
-    public ICommand DismissUpdateBannerCommand { get; }
-    public ICommand ApplyUpdateCommand { get; }
 
     #endregion
 
@@ -422,18 +405,6 @@ public class MainViewModel : ViewModelBase
 
     private void ExecuteUpdateDrawing() =>
         StatusMessage = "Позиционные выноски подготовлены к обновлению";
-
-    private void ExecuteToggleTheme() => ThemeManager.Instance.ToggleTheme();
-
-    private void ExecuteCheckUpdates()
-    {
-        StatusMessage = "Проверка обновлений GitHub Releases...";
-    }
-
-    private void ExecuteApplyUpdate()
-    {
-        IsUpdateBannerVisible = false;
-    }
 
     private void UpdateWindowTitle()
     {

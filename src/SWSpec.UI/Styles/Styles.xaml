@@ -8,13 +8,40 @@
     <converters:BooleanToStatusBrushConverter x:Key="BoolToStatusBrush" />
     <converters:StringToVisibilityConverter x:Key="StringToVis" />
 
-    <!-- Vector Icon Geometries -->
+    <!-- Unified Modern CAD Toolbar Vector Geometries (24x24 Canvas, uniform 1.8px rounded stroke) -->
+    <Geometry x:Key="Icon.Toolbar.New">M14,2 H6 A2,2 0 0,0 4,4 V20 A2,2 0 0,0 6,22 H18 A2,2 0 0,0 20,20 V8 Z M14,2 V8 H20 M12,11 V17 M9,14 H15</Geometry>
+    <Geometry x:Key="Icon.Toolbar.Open">M3,7 A2,2 0 0,1 5,5 H9.5 L11.5,7.5 H19 A2,2 0 0,1 21,9.5 V18 A2,2 0 0,1 19,20 H5 A2,2 0 0,1 3,18 Z</Geometry>
+    <Geometry x:Key="Icon.Toolbar.Save">M19,21 H5 A2,2 0 0,1 3,19 V5 A2,2 0 0,1 5,3 H16 L21,8 V19 A2,2 0 0,1 19,21 Z M7,3 V8 H15 V3 M7,21 V14 H17 V21</Geometry>
+    <Geometry x:Key="Icon.Toolbar.ExportPdf">M14,2 H6 A2,2 0 0,0 4,4 V20 A2,2 0 0,0 6,22 H18 A2,2 0 0,0 20,20 V8 Z M14,2 V8 H20 M12,11 V18 M9,15 L12,18 L15,15</Geometry>
+    <Geometry x:Key="Icon.Toolbar.Stamp">M3,5 A2,2 0 0,1 5,3 H19 A2,2 0 0,1 21,5 V19 A2,2 0 0,1 19,21 H5 A2,2 0 0,1 3,19 Z M9,14 H21 M9,14 V21 M15,14 V21 M9,17.5 H21</Geometry>
+    <Geometry x:Key="Icon.Toolbar.ReadSw">M12,3 L20,7.5 V16.5 L12,21 L4,16.5 V7.5 Z M12,12 L20,7.5 M12,12 L4,7.5 M12,12 V21</Geometry>
+    <Geometry x:Key="Icon.Toolbar.RefreshDrw">M20,12 A8,8 0 0,1 6.3,17.7 M4,12 A8,8 0 0,1 17.7,6.3 M18,3 V7 H14 M6,21 V17 H10</Geometry>
+    <Geometry x:Key="Icon.Toolbar.Add">M12,5 V19 M5,12 H19</Geometry>
+    <Geometry x:Key="Icon.Toolbar.Delete">M3,6 H21 M8,6 V4 A1,1 0 0,1 9,3 H15 A1,1 0 0,1 16,4 V6 M6,6 L7,20 A1,1 0 0,0 8,21 H16 A1,1 0 0,0 17,20 L18,6 M10,10 V17 M14,10 V17</Geometry>
+    <Geometry x:Key="Icon.Toolbar.MoveUp">M12,19 V5 M6,11 L12,5 L18,11</Geometry>
+    <Geometry x:Key="Icon.Toolbar.MoveDown">M12,5 V19 M6,13 L12,19 L18,13</Geometry>
+    <Geometry x:Key="Icon.Toolbar.Format">M11,6 H20 M11,12 H18 M11,18 H15 M6,5 V19 M3.5,16.5 L6,19 L8.5,16.5</Geometry>
+    <Geometry x:Key="Icon.Toolbar.Undo">M9,14 L4,9 L9,4 M4,9 H14.5 A5.5,5.5 0 0,1 14.5,20 H11</Geometry>
+    <Geometry x:Key="Icon.Toolbar.Redo">M15,14 L20,9 L15,4 M20,9 H9.5 A5.5,5.5 0 0,0 9.5,20 H13</Geometry>
+    <Geometry x:Key="Icon.Toolbar.Settings">M15,12 A3,3 0 1,1 9,12 A3,3 0 1,1 15,12 M19.4,15 A1.65,1.65 0 0,0 19.73,16.82 L19.79,16.88 A2,2 0 0,1 16.96,19.71 L16.9,19.65 A1.65,1.65 0 0,0 15.08,19.32 A1.65,1.65 0 0,0 14.08,20.83 V21 A2,2 0 0,1 10.08,21 V20.91 A1.65,1.65 0 0,0 9,19.4 A1.65,1.65 0 0,0 7.18,19.73 L7.12,19.79 A2,2 0 0,1 4.29,16.96 L4.35,16.9 A1.65,1.65 0 0,0 4.68,15.08 A1.65,1.65 0 0,0 3.17,14.08 H3 A2,2 0 0,1 3,10.08 H3.09 A1.65,1.65 0 0,0 4.6,9 A1.65,1.65 0 0,0 4.27,7.18 L4.21,7.12 A2,2 0 0,1 7.04,4.29 L7.1,4.35 A1.65,1.65 0 0,0 8.92,4.68 H9 A1.65,1.65 0 0,0 10,3.17 V3 A2,2 0 0,1 14,3 V3.09 A1.65,1.65 0 0,0 15,4.6 A1.65,1.65 0 0,0 16.82,4.27 L16.88,4.21 A2,2 0 0,1 19.71,7.04 L19.65,7.1 A1.65,1.65 0 0,0 19.32,8.92 V9 A1.65,1.65 0 0,0 20.83,10 H21 A2,2 0 0,1 21,14 H20.91 A1.65,1.65 0 0,0 19.4,15 Z</Geometry>
+    <Geometry x:Key="Icon.Toolbar.ChevronDown">M6,9 L12,15 L18,9</Geometry>
+
+    <!-- Shared Stroked Toolbar Icon Style -->
+    <Style x:Key="Style.ToolbarIconPath" TargetType="Path">
+        <Setter Property="Stroke" Value="{DynamicResource Brush.Text.Primary}" />
+        <Setter Property="StrokeThickness" Value="1.8" />
+        <Setter Property="StrokeStartLineCap" Value="Round" />
+        <Setter Property="StrokeEndLineCap" Value="Round" />
+        <Setter Property="StrokeLineJoin" Value="Round" />
+        <Setter Property="Fill" Value="Transparent" />
+    </Style>
+
+    <!-- Auxiliary Vector Icon Geometries (Menus, Tree, Sheet Viewer) -->
     <Geometry x:Key="Icon.FileNew">M14 2H6C4.9 2 4 2.9 4 4V20C4 21.1 4.9 22 6 22H18C19.1 22 20 21.1 20 20V8L14 2M13 3.5L18.5 9H13V3.5M12 11C12.55 11 13 11.45 13 12V14H15C15.55 14 16 14.45 16 15C16 15.55 15.55 16 15 16H13V18C13 18.55 12.55 19 12 19C11.45 19 11 18.55 11 18V16H9C8.45 16 8 15.55 8 15C8 14.45 8.45 14 9 14H11V12C11 11.45 11.45 11 12 11Z</Geometry>
     <Geometry x:Key="Icon.FileOpen">M19 20H4C2.9 20 2 19.1 2 18V6C2 4.9 2.9 4 4 4H10L12 6H19C20.1 6 21 6.9 21 8V18C21 19.1 20.1 20 19 20M4 6V18H19V8H11.17L9.17 6H4Z</Geometry>
     <Geometry x:Key="Icon.FileSave">M15 9H5V5H15M12 19A3 3 0 0 1 9 16A3 3 0 0 1 12 13A3 3 0 0 1 15 16A3 3 0 0 1 12 19M17 3H5C3.89 3 3 3.89 3 5V19A2 2 0 0 0 5 21H19A2 2 0 0 0 21 19V7L17 3Z</Geometry>
     <Geometry x:Key="Icon.ExportPdf">M19 3H5C3.9 3 3 3.9 3 5V19C3 20.1 3.9 21 5 21H19C20.1 21 21 20.1 21 19V5C21 3.9 20.1 3 19 3M9.5 11.5C9.5 12.3 8.8 13 8 13H7V15H5.5V9H8C8.8 9 9.5 9.7 9.5 10.5V11.5M14.5 13.5C14.5 14.3 13.8 15 13 15H10.5V9H13C13.8 9 14.5 9.7 14.5 10.5V13.5M18.5 10.5H16V11.5H18V13H16V15H14.5V9H18.5V10.5M7 10.5V11.5H8V10.5H7M12 10.5V13.5H13V10.5H12Z</Geometry>
     <Geometry x:Key="Icon.CadRead">M4 4H10V10H4V4M4 14H10V20H4V14M14 4H20V10H14V4M14 17L17 14V16H20V18H17V20L14 17Z</Geometry>
-    <Geometry x:Key="Icon.CadWrite">M4 4H10V10H4V4M4 14H10V20H4V14M14 4H20V10H14V4M20 17L17 20V18H14V16H17V14L20 17Z</Geometry>
     <Geometry x:Key="Icon.CadRefresh">M12 4V1L8 5L12 9V6C15.31 6 18 8.69 18 12C18 13.04 17.73 14.02 17.26 14.87L18.73 16.34C19.53 15.11 20 13.62 20 12C20 7.58 16.42 4 12 4M12 18C8.69 18 6 15.31 6 12C6 10.96 6.27 9.98 6.74 9.13L5.27 7.66C4.47 8.89 4 10.38 4 12C4 16.42 7.58 20 12 20V23L16 19L12 15V18Z</Geometry>
     <Geometry x:Key="Icon.Settings">M19.14,12.94C19.18,12.64 19.2,12.33 19.2,12C19.2,11.68 19.18,11.36 19.13,11.06L21.16,9.48C21.34,9.34 21.39,9.07 21.28,8.87L19.36,5.55C19.24,5.33 18.99,5.26 18.77,5.33L16.38,6.29C15.88,5.91 15.35,5.59 14.76,5.35L14.4,2.81C14.36,2.57 14.16,2.4 13.92,2.4H10.08C9.84,2.4 9.65,2.57 9.61,2.81L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33C5.02,5.25 4.77,5.33 4.65,5.55L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48L4.89,11.06C4.84,11.36 4.8,11.69 4.8,12C4.8,12.31 4.82,12.64 4.87,12.94L2.84,14.52C2.66,14.66 2.61,14.93 2.72,15.13L4.64,18.45C4.76,18.67 5.01,18.74 5.23,18.67L7.62,17.71C8.12,18.09 8.65,18.41 9.24,18.65L9.6,21.19C9.65,21.43 9.84,21.6 10.08,21.6H13.92C14.16,21.6 14.36,21.43 14.39,21.19L14.75,18.65C15.34,18.41 15.88,18.09 16.37,17.71L18.76,18.67C18.98,18.75 19.23,18.67 19.35,18.45L21.27,15.13C21.39,14.91 21.34,14.66 21.15,14.52L19.14,12.94M12,15.6C10.02,15.6 8.4,13.98 8.4,12C8.4,10.02 10.02,8.4 12,8.4C13.98,8.4 15.6,10.02 15.6,12C15.6,13.98 13.98,15.6 12,15.6Z</Geometry>
     <Geometry x:Key="Icon.Trash">M6 19A2 2 0 0 0 8 21H16A2 2 0 0 0 18 19V7H6V19M8 9H16V19H8V9M15.5 4L14.5 3H9.5L8.5 4H5V6H19V4H15.5Z</Geometry>
@@ -74,10 +101,10 @@
         </Setter>
     </Style>
 
-    <!-- Icon-Only Toolbar Button Style (38x36, CornerRadius=6) -->
+    <!-- Icon-Only Toolbar Button Style (Uniform 34x34, CornerRadius=6, Padding=0) -->
     <Style x:Key="Style.IconToolbarButton" TargetType="Button">
-        <Setter Property="Width" Value="38" />
-        <Setter Property="Height" Value="36" />
+        <Setter Property="Width" Value="34" />
+        <Setter Property="Height" Value="34" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
         <Setter Property="BorderThickness" Value="1" />
@@ -85,6 +112,7 @@
         <Setter Property="Margin" Value="2,0" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -93,7 +121,8 @@
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
                             CornerRadius="6"
-                            Padding="{TemplateBinding Padding}">
+                            Padding="{TemplateBinding Padding}"
+                            SnapsToDevicePixels="True">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -113,10 +142,10 @@
         </Setter>
     </Style>
 
-    <!-- Primary Accent Icon-Only Toolbar Button Style (Read from SolidWorks) -->
+    <!-- Primary Accent Icon-Only Toolbar Button Style (Read from SolidWorks, Uniform 34x34) -->
     <Style x:Key="Style.AccentIconToolbarButton" TargetType="Button">
-        <Setter Property="Width" Value="38" />
-        <Setter Property="Height" Value="36" />
+        <Setter Property="Width" Value="34" />
+        <Setter Property="Height" Value="34" />
         <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Accent.Foreground}" />
         <Setter Property="BorderThickness" Value="1" />
@@ -124,6 +153,7 @@
         <Setter Property="Margin" Value="2,0" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -132,7 +162,8 @@
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
                             CornerRadius="6"
-                            Padding="{TemplateBinding Padding}">
+                            Padding="{TemplateBinding Padding}"
+                            SnapsToDevicePixels="True">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
