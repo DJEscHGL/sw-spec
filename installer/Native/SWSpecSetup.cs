@@ -1,18 +1,23 @@
 using System;
 using System.Diagnostics;
-using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Threading;
-using System.Windows.Forms;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
 using Microsoft.Win32;
+using Path = System.IO.Path;
 
 namespace SWSpec.Installer
 {
-    public class SetupForm : Form
+    public class SetupApp : Application
     {
         private const string AppTitle = "SW-Specification";
         private const string AppVersion = "0.2.0-alpha";
@@ -26,300 +31,632 @@ namespace SWSpec.Installer
         private const uint WM_FONTCHANGE = 0x001D;
         private static readonly IntPtr HWND_BROADCAST = new IntPtr(0xffff);
 
-        private TextBox txtPath;
-        private Button btnBrowse;
-        private CheckBox chkRegisterAddIn;
-        private CheckBox chkInstallFont;
-        private CheckBox chkDesktopShortcut;
-        private CheckBox chkStartMenuShortcut;
-        private CheckBox chkLaunchAfter;
-        private ProgressBar progressBar;
-        private Label lblStatus;
-        private Button btnInstall;
-        private Button btnCancel;
-
-        private bool isInstalled = false;
-
-        public SetupForm() : this(null) { }
-
-        public SetupForm(string initialDir)
+        // Modern IFileOpenDialog COM Interop (Vista / Windows 7 / 8 / 10 / 11)
+        [ComImport]
+        [Guid("42f85136-db7e-439c-85f1-e4075d135fc8")]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IFileOpenDialog
         {
-            InitializeComponent(initialDir);
+            [PreserveSig] int Show([In] IntPtr parent);
+            void SetFileTypes([In] uint cFileTypes, [In] IntPtr rgFilterSpec);
+            void SetFileTypeIndex([In] uint iFileType);
+            void GetFileTypeIndex(out uint piFileType);
+            void Advise([In, MarshalAs(UnmanagedType.Interface)] IntPtr pfde, out uint pdwCookie);
+            void Unadvise([In] uint dwCookie);
+            void SetOptions([In] uint fos);
+            void GetOptions(out uint pfos);
+            void SetDefaultFolder([In, MarshalAs(UnmanagedType.Interface)] IShellItem psi);
+            void SetFolder([In, MarshalAs(UnmanagedType.Interface)] IShellItem psi);
+            void GetFolder([MarshalAs(UnmanagedType.Interface)] out IShellItem ppsi);
+            void GetCurrentSelection([MarshalAs(UnmanagedType.Interface)] out IShellItem ppsi);
+            void SetFileName([In, MarshalAs(UnmanagedType.LPWStr)] string pszName);
+            void GetFileName([MarshalAs(UnmanagedType.LPWStr)] out string pszName);
+            void SetTitle([In, MarshalAs(UnmanagedType.LPWStr)] string pszTitle);
+            void SetOkButtonLabel([In, MarshalAs(UnmanagedType.LPWStr)] string pszText);
+            void SetFileNameLabel([In, MarshalAs(UnmanagedType.LPWStr)] string pszLabel);
+            void GetResult([MarshalAs(UnmanagedType.Interface)] out IShellItem ppsi);
+            void AddPlace([In, MarshalAs(UnmanagedType.Interface)] IShellItem psi, int fdap);
+            void SetDefaultExtension([In, MarshalAs(UnmanagedType.LPWStr)] string pszDefaultExtension);
+            void Close([MarshalAs(UnmanagedType.Error)] int hr);
+            void SetClientGuid([In] ref Guid guid);
+            void ClearClientData();
+            void SetFilter([MarshalAs(UnmanagedType.Interface)] IntPtr pFilter);
+            void GetResults([MarshalAs(UnmanagedType.Interface)] out IntPtr ppenum);
+            void GetSelectedItems([MarshalAs(UnmanagedType.Interface)] out IntPtr ppsai);
         }
 
-        private void InitializeComponent(string initialDir)
+        [ComImport]
+        [Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe")]
+        [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        private interface IShellItem
         {
-            this.Text = "Установка " + AppTitle + " " + AppVersion;
-            this.Size = new Size(540, 480);
-            this.FormBorderStyle = FormBorderStyle.FixedDialog;
-            this.StartPosition = FormStartPosition.CenterScreen;
-            this.MaximizeBox = false;
-            this.MinimizeBox = true;
-            this.BackColor = Color.FromArgb(245, 247, 250);
-            this.Font = new Font("Segoe UI", 9F, FontStyle.Regular);
+            void BindToHandler([In, MarshalAs(UnmanagedType.Interface)] IntPtr pbc, [In] ref Guid bhid, [In] ref Guid riid, out IntPtr ppv);
+            void GetParent([MarshalAs(UnmanagedType.Interface)] out IShellItem ppsi);
+            void GetDisplayName([In] uint sigdnName, [MarshalAs(UnmanagedType.LPWStr)] out string ppszName);
+            void GetAttributes([In] uint sfgaoMask, out uint psfgaoAttribs);
+            void Compare([In, MarshalAs(UnmanagedType.Interface)] IShellItem psi, [In] uint hint, out int piOrder);
+        }
 
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern int SHCreateItemFromParsingName(
+            [MarshalAs(UnmanagedType.LPWStr)] string pszPath,
+            IntPtr pbc,
+            [In] ref Guid riid,
+            [MarshalAs(UnmanagedType.Interface)] out IShellItem ppv);
+
+        private static string SelectFolderModern(IntPtr owner, string initialDir)
+        {
             try
             {
-                using (Stream icoStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("AppIcon"))
+                Type dialogType = Type.GetTypeFromCLSID(new Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7"));
+                IFileOpenDialog dialog = (IFileOpenDialog)Activator.CreateInstance(dialogType);
+
+                uint options;
+                dialog.GetOptions(out options);
+                // FOS_PICKFOLDERS = 0x20, FOS_FORCEFILESYSTEM = 0x40
+                dialog.SetOptions(options | 0x00000020 | 0x00000040);
+                dialog.SetTitle("Выберите папку для установки SW-Specification");
+
+                if (!string.IsNullOrEmpty(initialDir) && Directory.Exists(initialDir))
                 {
-                    if (icoStream != null) this.Icon = new Icon(icoStream);
+                    Guid shellItemGuid = new Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe");
+                    IShellItem folderItem;
+                    if (SHCreateItemFromParsingName(initialDir, IntPtr.Zero, ref shellItemGuid, out folderItem) == 0 && folderItem != null)
+                    {
+                        dialog.SetFolder(folderItem);
+                    }
+                }
+
+                int hr = dialog.Show(owner);
+                if (hr == 0)
+                {
+                    IShellItem resultItem;
+                    dialog.GetResult(out resultItem);
+                    if (resultItem != null)
+                    {
+                        string path;
+                        resultItem.GetDisplayName(0x80058000 /* SIGDN_FILESYSPATH */, out path);
+                        return path;
+                    }
                 }
             }
             catch { }
+            return null;
+        }
 
-            // 1. Header Banner
-            Panel pnlHeader = new Panel
-            {
-                Dock = DockStyle.Top,
-                Height = 72,
-                BackColor = Color.FromArgb(33, 36, 43)
-            };
-            this.Controls.Add(pnlHeader);
+        public class ModernSetupWindow : Window
+        {
+            private TextBox txtPath;
+            private Button btnBrowse;
+            private CheckBox chkRegisterAddIn;
+            private CheckBox chkInstallFont;
+            private CheckBox chkDesktopShortcut;
+            private CheckBox chkStartMenuShortcut;
+            private ProgressBar progressBar;
+            private TextBlock lblStatus;
+            private CheckBox chkLaunchAfter;
+            private Button btnInstall;
+            private Button btnCancel;
+            private Border pnlOptions;
+            private Border pnlPath;
+            private StackPanel pnlSuccess;
 
-            Label lblTitle = new Label
-            {
-                Text = "Мастер установки " + AppTitle,
-                Font = new Font("Segoe UI", 12F, FontStyle.Bold),
-                ForeColor = Color.White,
-                Location = new Point(20, 14),
-                AutoSize = true
-            };
-            pnlHeader.Controls.Add(lblTitle);
+            private bool isInstalled = false;
 
-            Label lblSub = new Label
+            public ModernSetupWindow(string initialDir)
             {
-                Text = "Установка программы и плагина для SolidWorks 2020–2026+",
-                Font = new Font("Segoe UI", 9F, FontStyle.Regular),
-                ForeColor = Color.FromArgb(160, 174, 192),
-                Location = new Point(22, 40),
-                AutoSize = true
-            };
-            pnlHeader.Controls.Add(lblSub);
+                InitializeWindow(initialDir);
+            }
 
-            // 2. Target Directory Group
-            GroupBox grpPath = new GroupBox
+            private void InitializeWindow(string initialDir)
             {
-                Text = " Папка назначения ",
-                Location = new Point(20, 88),
-                Size = new Size(484, 80),
-                ForeColor = Color.FromArgb(45, 55, 72)
-            };
-            this.Controls.Add(grpPath);
+                this.Title = "Установка " + AppTitle + " " + AppVersion;
+                this.Width = 620;
+                this.Height = 560;
+                this.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+                this.ResizeMode = ResizeMode.CanMinimize;
+                this.Background = new SolidColorBrush(Color.FromRgb(248, 250, 252)); // Slate 50
+                this.FontFamily = new FontFamily("Segoe UI, Segoe UI Variable, Arial");
 
-            txtPath = new TextBox
-            {
-                Location = new Point(16, 32),
-                Size = new Size(360, 24),
-                Text = !string.IsNullOrEmpty(initialDir) ? initialDir : GetDefaultInstallDir()
-            };
-            grpPath.Controls.Add(txtPath);
-
-            btnBrowse = new Button
-            {
-                Text = "Обзор...",
-                Location = new Point(386, 30),
-                Size = new Size(84, 28),
-                BackColor = Color.White
-            };
-            btnBrowse.Click += (s, e) =>
-            {
-                using (FolderBrowserDialog fbd = new FolderBrowserDialog())
+                try
                 {
-                    fbd.SelectedPath = txtPath.Text;
-                    if (fbd.ShowDialog() == DialogResult.OK)
+                    using (Stream icoStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("AppIcon"))
                     {
-                        txtPath.Text = fbd.SelectedPath;
+                        if (icoStream != null)
+                        {
+                            this.Icon = BitmapFrame.Create(icoStream);
+                        }
                     }
                 }
-            };
-            grpPath.Controls.Add(btnBrowse);
+                catch { }
 
-            // 3. Components / Options Group
-            GroupBox grpOptions = new GroupBox
-            {
-                Text = " Компоненты и действия ",
-                Location = new Point(20, 180),
-                Size = new Size(484, 140),
-                ForeColor = Color.FromArgb(45, 55, 72)
-            };
-            this.Controls.Add(grpOptions);
+                Grid rootGrid = new Grid();
+                rootGrid.RowDefinitions.Add(new RowDefinition() { Height = new GridLength(82, GridUnitType.Pixel) }); // Header
+                rootGrid.RowDefinitions.Add(new RowDefinition() { Height = new GridLength(1, GridUnitType.Star) });   // Body
+                rootGrid.RowDefinitions.Add(new RowDefinition() { Height = new GridLength(64, GridUnitType.Pixel) }); // Footer
+                this.Content = rootGrid;
 
-            chkRegisterAddIn = new CheckBox
-            {
-                Text = "Зарегистрировать встраиваемый плагин для SolidWorks (2020–2026+)",
-                Location = new Point(16, 26),
-                Size = new Size(450, 22),
-                Checked = true
-            };
-            grpOptions.Controls.Add(chkRegisterAddIn);
-
-            chkInstallFont = new CheckBox
-            {
-                Text = "Установить чертежный шрифт ЕСКД (ГОСТ тип А) в систему",
-                Location = new Point(16, 52),
-                Size = new Size(450, 22),
-                Checked = true
-            };
-            grpOptions.Controls.Add(chkInstallFont);
-
-            chkDesktopShortcut = new CheckBox
-            {
-                Text = "Создать ярлык на Рабочем столе",
-                Location = new Point(16, 78),
-                Size = new Size(450, 22),
-                Checked = true
-            };
-            grpOptions.Controls.Add(chkDesktopShortcut);
-
-            chkStartMenuShortcut = new CheckBox
-            {
-                Text = "Создать группу в меню «Пуск»",
-                Location = new Point(16, 104),
-                Size = new Size(450, 22),
-                Checked = true
-            };
-            grpOptions.Controls.Add(chkStartMenuShortcut);
-
-            // 4. Progress and Status
-            progressBar = new ProgressBar
-            {
-                Location = new Point(20, 335),
-                Size = new Size(484, 20),
-                Visible = false
-            };
-            this.Controls.Add(progressBar);
-
-            lblStatus = new Label
-            {
-                Location = new Point(20, 360),
-                Size = new Size(484, 20),
-                ForeColor = Color.FromArgb(74, 85, 104),
-                Text = "Нажмите «Установить» для начала копирования файлов."
-            };
-            this.Controls.Add(lblStatus);
-
-            chkLaunchAfter = new CheckBox
-            {
-                Text = "Запустить SW-Specification после завершения",
-                Location = new Point(20, 390),
-                Size = new Size(320, 22),
-                Checked = true,
-                Visible = false
-            };
-            this.Controls.Add(chkLaunchAfter);
-
-            // 5. Action Buttons
-            btnInstall = new Button
-            {
-                Text = "Установить",
-                Location = new Point(300, 390),
-                Size = new Size(100, 32),
-                BackColor = Color.FromArgb(59, 130, 246),
-                ForeColor = Color.White,
-                FlatStyle = FlatStyle.Flat
-            };
-            btnInstall.Click += BtnInstall_Click;
-            this.Controls.Add(btnInstall);
-
-            btnCancel = new Button
-            {
-                Text = "Отмена",
-                Location = new Point(410, 390),
-                Size = new Size(94, 32),
-                BackColor = Color.White
-            };
-            btnCancel.Click += (s, e) => this.Close();
-            this.Controls.Add(btnCancel);
-        }
-
-        private static string GetDefaultInstallDir()
-        {
-            bool isAdmin = new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
-            if (isAdmin)
-            {
-                string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-                return Path.Combine(pf, "SWSpec");
-            }
-            else
-            {
-                string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-                return Path.Combine(local, "Programs\\SWSpec");
-            }
-        }
-
-        private void BtnInstall_Click(object sender, EventArgs e)
-        {
-            if (isInstalled)
-            {
-                if (chkLaunchAfter.Checked)
+                // 1. HEADER (Deep Slate with accent line)
+                Border headerBorder = new Border
                 {
-                    string exePath = Path.Combine(txtPath.Text, "SWSpec.exe");
-                    if (File.Exists(exePath))
+                    Background = new SolidColorBrush(Color.FromRgb(15, 23, 42)), // Slate 900
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+                    BorderThickness = new Thickness(0, 0, 0, 1)
+                };
+                Grid.SetRow(headerBorder, 0);
+                rootGrid.Children.Add(headerBorder);
+
+                Grid headerContent = new Grid { Margin = new Thickness(24, 0, 24, 0) };
+                headerContent.ColumnDefinitions.Add(new ColumnDefinition() { Width = new GridLength(48, GridUnitType.Pixel) });
+                headerContent.ColumnDefinitions.Add(new ColumnDefinition() { Width = new GridLength(1, GridUnitType.Star) });
+                headerBorder.Child = headerContent;
+
+                // App Icon in header
+                Border iconBox = new Border
+                {
+                    Width = 38,
+                    Height = 38,
+                    CornerRadius = new CornerRadius(8),
+                    Background = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
+                    BorderThickness = new Thickness(1),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                try
+                {
+                    using (Stream icoStream = Assembly.GetExecutingAssembly().GetManifestResourceStream("AppIcon"))
                     {
-                        Process.Start(new ProcessStartInfo(exePath) { WorkingDirectory = txtPath.Text });
+                        if (icoStream != null)
+                        {
+                            Image img = new Image
+                            {
+                                Source = BitmapFrame.Create(icoStream),
+                                Width = 26,
+                                Height = 26,
+                                HorizontalAlignment = HorizontalAlignment.Center,
+                                VerticalAlignment = VerticalAlignment.Center
+                            };
+                            iconBox.Child = img;
+                        }
                     }
                 }
-                this.Close();
-                return;
+                catch { }
+                Grid.SetColumn(iconBox, 0);
+                headerContent.Children.Add(iconBox);
+
+                // Titles in header
+                StackPanel titleStack = new StackPanel
+                {
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(10, 0, 0, 0)
+                };
+                Grid.SetColumn(titleStack, 1);
+                headerContent.Children.Add(titleStack);
+
+                StackPanel titleLine = new StackPanel { Orientation = Orientation.Horizontal };
+                titleStack.Children.Add(titleLine);
+
+                TextBlock txtTitle = new TextBlock
+                {
+                    Text = "Мастер установки " + AppTitle,
+                    FontSize = 16,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = Brushes.White,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                titleLine.Children.Add(txtTitle);
+
+                Border versionBadge = new Border
+                {
+                    Background = new SolidColorBrush(Color.FromRgb(30, 41, 59)),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(51, 65, 85)),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(6, 1, 6, 1),
+                    Margin = new Thickness(10, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                versionBadge.Child = new TextBlock
+                {
+                    Text = AppVersion,
+                    FontSize = 11,
+                    FontWeight = FontWeights.Medium,
+                    Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184))
+                };
+                titleLine.Children.Add(versionBadge);
+
+                TextBlock txtSub = new TextBlock
+                {
+                    Text = "Установка программы и интеграции с SolidWorks 2020–2026+",
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184)), // Slate 400
+                    Margin = new Thickness(0, 3, 0, 0)
+                };
+                titleStack.Children.Add(txtSub);
+
+                // 2. BODY CONTENT
+                StackPanel bodyStack = new StackPanel
+                {
+                    Margin = new Thickness(24, 16, 24, 12)
+                };
+                Grid.SetRow(bodyStack, 1);
+                rootGrid.Children.Add(bodyStack);
+
+                // CARD 1: Destination Folder
+                pnlPath = CreateCard("Папка назначения", "Программа будет установлена в каталог на вашем компьютере:");
+                bodyStack.Children.Add(pnlPath);
+
+                Grid pathRow = new Grid { Margin = new Thickness(0, 8, 0, 0) };
+                pathRow.ColumnDefinitions.Add(new ColumnDefinition() { Width = new GridLength(1, GridUnitType.Star) });
+                pathRow.ColumnDefinitions.Add(new ColumnDefinition() { Width = new GridLength(96, GridUnitType.Pixel) });
+
+                Border txtBoxBorder = new Border
+                {
+                    Background = Brushes.White,
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(203, 213, 225)), // Slate 300
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(6, 4, 6, 4)
+                };
+                txtPath = new TextBox
+                {
+                    Text = !string.IsNullOrEmpty(initialDir) ? initialDir : GetDefaultInstallDir(),
+                    BorderThickness = new Thickness(0),
+                    Background = Brushes.Transparent,
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42)),
+                    VerticalContentAlignment = VerticalAlignment.Center
+                };
+                txtBoxBorder.Child = txtPath;
+                Grid.SetColumn(txtBoxBorder, 0);
+                pathRow.Children.Add(txtBoxBorder);
+
+                btnBrowse = CreateStyledButton("Обзор...", false);
+                btnBrowse.Margin = new Thickness(8, 0, 0, 0);
+                btnBrowse.Click += (s, e) =>
+                {
+                    IntPtr handle = new WindowInteropHelper(this).Handle;
+                    string selected = SelectFolderModern(handle, txtPath.Text);
+                    if (!string.IsNullOrEmpty(selected))
+                    {
+                        txtPath.Text = selected;
+                    }
+                };
+                Grid.SetColumn(btnBrowse, 1);
+                pathRow.Children.Add(btnBrowse);
+
+                ((StackPanel)pnlPath.Child).Children.Add(pathRow);
+
+                // CARD 2: Components & Options
+                pnlOptions = CreateCard("Компоненты и интеграция", "Выберите действия, выполняемые мастером установки:");
+                pnlOptions.Margin = new Thickness(0, 12, 0, 0);
+                bodyStack.Children.Add(pnlOptions);
+
+                StackPanel optsStack = (StackPanel)pnlOptions.Child;
+
+                chkRegisterAddIn = CreateOptionCheckBox(
+                    "Зарегистрировать встраиваемый плагин для SolidWorks (2020–2026+)",
+                    "Интеграция в меню САПР, чтение дерева сборки и синхронизация позиций",
+                    true);
+                optsStack.Children.Add(chkRegisterAddIn);
+
+                chkInstallFont = CreateOptionCheckBox(
+                    "Установить чертежный шрифт ЕСКД (ГОСТ тип А) в систему",
+                    "Точное векторное отображение чертежных надписей и таблиц спецификации",
+                    true);
+                optsStack.Children.Add(chkInstallFont);
+
+                chkDesktopShortcut = CreateOptionCheckBox(
+                    "Создать ярлык на Рабочем столе",
+                    "Быстрый запуск автономного редактора спецификаций",
+                    true);
+                optsStack.Children.Add(chkDesktopShortcut);
+
+                chkStartMenuShortcut = CreateOptionCheckBox(
+                    "Создать группу в меню «Пуск»",
+                    "Ярлыки SW-Specification и утилиты удаления программы",
+                    true);
+                optsStack.Children.Add(chkStartMenuShortcut);
+
+                // Progress & Status Area (Below cards)
+                StackPanel statusPanel = new StackPanel { Margin = new Thickness(4, 12, 4, 0) };
+                bodyStack.Children.Add(statusPanel);
+
+                progressBar = new ProgressBar
+                {
+                    Height = 6,
+                    BorderThickness = new Thickness(0),
+                    Background = new SolidColorBrush(Color.FromRgb(226, 232, 240)),
+                    Foreground = new SolidColorBrush(Color.FromRgb(37, 99, 235)), // Blue 600
+                    IsIndeterminate = false,
+                    Visibility = Visibility.Collapsed,
+                    Margin = new Thickness(0, 0, 0, 6)
+                };
+                statusPanel.Children.Add(progressBar);
+
+                lblStatus = new TextBlock
+                {
+                    Text = "Нажмите «Установить» для начала копирования файлов.",
+                    FontSize = 12,
+                    Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139)) // Slate 500
+                };
+                statusPanel.Children.Add(lblStatus);
+
+                // Success panel (hidden until installed)
+                pnlSuccess = new StackPanel { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 6, 0, 0) };
+                chkLaunchAfter = new CheckBox
+                {
+                    Content = "Запустить SW-Specification после закрытия",
+                    IsChecked = true,
+                    FontSize = 13,
+                    FontWeight = FontWeights.Medium,
+                    Foreground = new SolidColorBrush(Color.FromRgb(30, 41, 59))
+                };
+                pnlSuccess.Children.Add(chkLaunchAfter);
+                statusPanel.Children.Add(pnlSuccess);
+
+                // 3. FOOTER
+                Border footerBorder = new Border
+                {
+                    Background = new SolidColorBrush(Color.FromRgb(241, 245, 249)), // Slate 100
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(226, 232, 240)),
+                    BorderThickness = new Thickness(0, 1, 0, 0),
+                    Padding = new Thickness(24, 0, 24, 0)
+                };
+                Grid.SetRow(footerBorder, 2);
+                rootGrid.Children.Add(footerBorder);
+
+                Grid footerGrid = new Grid();
+                footerBorder.Child = footerGrid;
+
+                // Left footer hint
+                TextBlock txtFooterHint = new TextBlock
+                {
+                    Text = "🔒 Пользовательские настройки защищены от перезаписи",
+                    FontSize = 11,
+                    Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139)),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Left
+                };
+                footerGrid.Children.Add(txtFooterHint);
+
+                // Right buttons
+                StackPanel btnPanel = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                footerGrid.Children.Add(btnPanel);
+
+                btnInstall = CreateStyledButton("Установить", true);
+                btnInstall.Width = 115;
+                btnInstall.Height = 36;
+                btnInstall.Click += BtnInstall_Click;
+                btnPanel.Children.Add(btnInstall);
+
+                btnCancel = CreateStyledButton("Отмена", false);
+                btnCancel.Width = 90;
+                btnCancel.Height = 36;
+                btnCancel.Margin = new Thickness(8, 0, 0, 0);
+                btnCancel.Click += (s, e) => this.Close();
+                btnPanel.Children.Add(btnCancel);
             }
 
-            string targetDir = txtPath.Text.Trim();
-            if (string.IsNullOrEmpty(targetDir))
+            private Border CreateCard(string title, string subtitle)
             {
-                MessageBox.Show("Укажите папку для установки.", "SW-Specification", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
+                Border card = new Border
+                {
+                    Background = Brushes.White,
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(226, 232, 240)), // Slate 200
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(16, 12, 16, 12)
+                };
+
+                StackPanel stack = new StackPanel();
+                card.Child = stack;
+
+                TextBlock txtTitle = new TextBlock
+                {
+                    Text = title,
+                    FontSize = 13,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush(Color.FromRgb(15, 23, 42))
+                };
+                stack.Children.Add(txtTitle);
+
+                if (!string.IsNullOrEmpty(subtitle))
+                {
+                    TextBlock txtSub = new TextBlock
+                    {
+                        Text = subtitle,
+                        FontSize = 11,
+                        Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139)),
+                        Margin = new Thickness(0, 1, 0, 0)
+                    };
+                    stack.Children.Add(txtSub);
+                }
+
+                return card;
             }
 
-            btnInstall.Enabled = false;
-            btnCancel.Enabled = false;
-            btnBrowse.Enabled = false;
-            txtPath.ReadOnly = true;
-            progressBar.Visible = true;
-            progressBar.Style = ProgressBarStyle.Marquee;
+            private CheckBox CreateOptionCheckBox(string title, string subtitle, bool isChecked)
+            {
+                CheckBox chk = new CheckBox
+                {
+                    IsChecked = isChecked,
+                    Margin = new Thickness(0, 8, 0, 0),
+                    VerticalContentAlignment = VerticalAlignment.Top
+                };
 
-            Thread worker = new Thread(() => PerformInstall(targetDir));
-            worker.IsBackground = true;
-            worker.Start();
+                StackPanel itemStack = new StackPanel { Margin = new Thickness(4, 0, 0, 0) };
+                itemStack.Children.Add(new TextBlock
+                {
+                    Text = title,
+                    FontSize = 12,
+                    FontWeight = FontWeights.Medium,
+                    Foreground = new SolidColorBrush(Color.FromRgb(30, 41, 59))
+                });
+                if (!string.IsNullOrEmpty(subtitle))
+                {
+                    itemStack.Children.Add(new TextBlock
+                    {
+                        Text = subtitle,
+                        FontSize = 11,
+                        Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139)),
+                        Margin = new Thickness(0, 1, 0, 0)
+                    });
+                }
+
+                chk.Content = itemStack;
+                return chk;
+            }
+
+            private Button CreateStyledButton(string text, bool isPrimary)
+            {
+                Button btn = new Button
+                {
+                    Content = text,
+                    FontSize = 12,
+                    FontWeight = isPrimary ? FontWeights.SemiBold : FontWeights.Medium,
+                    Cursor = System.Windows.Input.Cursors.Hand,
+                    Padding = new Thickness(12, 6, 12, 6)
+                };
+
+                Style style = new Style(typeof(Button));
+                ControlTemplate template = new ControlTemplate(typeof(Button));
+                FrameworkElementFactory border = new FrameworkElementFactory(typeof(Border));
+                border.Name = "BtnBorder";
+                border.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+
+                if (isPrimary)
+                {
+                    border.SetValue(Border.BackgroundProperty, new SolidColorBrush(Color.FromRgb(37, 99, 235))); // Blue 600
+                    border.SetValue(Border.BorderThicknessProperty, new Thickness(0));
+                    btn.Foreground = Brushes.White;
+                }
+                else
+                {
+                    border.SetValue(Border.BackgroundProperty, Brushes.White);
+                    border.SetValue(Border.BorderBrushProperty, new SolidColorBrush(Color.FromRgb(203, 213, 225)));
+                    border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+                    btn.Foreground = new SolidColorBrush(Color.FromRgb(51, 65, 85));
+                }
+
+                FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
+                cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+                cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+                border.AppendChild(cp);
+                template.VisualTree = border;
+
+                // Hover triggers
+                Trigger hoverTrigger = new Trigger { Property = Button.IsMouseOverProperty, Value = true };
+                if (isPrimary)
+                {
+                    hoverTrigger.Setters.Add(new Setter(Border.BackgroundProperty, new SolidColorBrush(Color.FromRgb(29, 78, 216)), "BtnBorder"));
+                }
+                else
+                {
+                    hoverTrigger.Setters.Add(new Setter(Border.BackgroundProperty, new SolidColorBrush(Color.FromRgb(241, 245, 249)), "BtnBorder"));
+                }
+                template.Triggers.Add(hoverTrigger);
+
+                style.Setters.Add(new Setter(Button.TemplateProperty, template));
+                btn.Style = style;
+                return btn;
+            }
+
+            private void BtnInstall_Click(object sender, RoutedEventArgs e)
+            {
+                if (isInstalled)
+                {
+                    if (chkLaunchAfter.IsChecked == true)
+                    {
+                        string exePath = Path.Combine(txtPath.Text, "SWSpec.exe");
+                        if (File.Exists(exePath))
+                        {
+                            Process.Start(new ProcessStartInfo(exePath) { WorkingDirectory = txtPath.Text });
+                        }
+                    }
+                    this.Close();
+                    return;
+                }
+
+                string targetDir = txtPath.Text.Trim();
+                if (string.IsNullOrEmpty(targetDir))
+                {
+                    MessageBox.Show("Укажите папку для установки программы.", AppTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                btnInstall.IsEnabled = false;
+                btnCancel.IsEnabled = false;
+                btnBrowse.IsEnabled = false;
+                txtPath.IsEnabled = false;
+                chkRegisterAddIn.IsEnabled = false;
+                chkInstallFont.IsEnabled = false;
+                chkDesktopShortcut.IsEnabled = false;
+                chkStartMenuShortcut.IsEnabled = false;
+                progressBar.Visibility = Visibility.Visible;
+                progressBar.IsIndeterminate = true;
+
+                bool doAddIn = chkRegisterAddIn.IsChecked == true;
+                bool doFont  = chkInstallFont.IsChecked == true;
+                bool doDesk  = chkDesktopShortcut.IsChecked == true;
+                bool doMenu  = chkStartMenuShortcut.IsChecked == true;
+
+                Thread worker = new Thread(() =>
+                {
+                    try
+                    {
+                        InstallCore(targetDir, doFont, doAddIn, doDesk, doMenu, msg =>
+                        {
+                            this.Dispatcher.Invoke((Action)(() => lblStatus.Text = msg));
+                        });
+
+                        this.Dispatcher.Invoke((Action)(() =>
+                        {
+                            progressBar.IsIndeterminate = false;
+                            progressBar.Value = 100;
+                            lblStatus.Text = "Установка успешно завершена!";
+                            lblStatus.Foreground = new SolidColorBrush(Color.FromRgb(22, 101, 52)); // Green 800
+                            lblStatus.FontWeight = FontWeights.SemiBold;
+
+                            pnlOptions.Visibility = Visibility.Collapsed;
+                            pnlPath.Visibility = Visibility.Collapsed;
+                            pnlSuccess.Visibility = Visibility.Visible;
+
+                            btnInstall.Content = "Готово";
+                            btnInstall.IsEnabled = true;
+                            btnCancel.Visibility = Visibility.Collapsed;
+                            isInstalled = true;
+                        }));
+                    }
+                    catch (Exception ex)
+                    {
+                        this.Dispatcher.Invoke((Action)(() =>
+                        {
+                            progressBar.Visibility = Visibility.Collapsed;
+                            lblStatus.Text = "Ошибка установки: " + ex.Message;
+                            lblStatus.Foreground = new SolidColorBrush(Color.FromRgb(185, 28, 28)); // Red 700
+                            btnInstall.IsEnabled = true;
+                            btnCancel.IsEnabled = true;
+                            MessageBox.Show("Во время установки произошла ошибка:\n" + ex.Message, "Ошибка установки", MessageBoxButton.OK, MessageBoxImage.Error);
+                        }));
+                    }
+                });
+                worker.IsBackground = true;
+                worker.Start();
+            }
         }
 
-        private void PerformInstall(string targetDir)
+        public static string GetDefaultInstallDir()
         {
-            try
-            {
-                InstallCore(
-                    targetDir,
-                    chkInstallFont.Checked,
-                    chkRegisterAddIn.Checked,
-                    chkDesktopShortcut.Checked,
-                    chkStartMenuShortcut.Checked,
-                    SetStatus);
-
-                this.Invoke((MethodInvoker)delegate
-                {
-                    progressBar.Style = ProgressBarStyle.Blocks;
-                    progressBar.Value = 100;
-                    lblStatus.Text = "Установка успешно завершена!";
-                    lblStatus.ForeColor = Color.FromArgb(22, 101, 52);
-                    btnInstall.Text = "Готово";
-                    btnInstall.BackColor = Color.FromArgb(22, 163, 74);
-                    btnInstall.Enabled = true;
-                    btnCancel.Visible = false;
-                    chkLaunchAfter.Visible = true;
-                    isInstalled = true;
-                });
-            }
-            catch (Exception ex)
-            {
-                this.Invoke((MethodInvoker)delegate
-                {
-                    progressBar.Visible = false;
-                    lblStatus.Text = "Ошибка установки: " + ex.Message;
-                    lblStatus.ForeColor = Color.FromArgb(185, 28, 28);
-                    btnInstall.Enabled = true;
-                    btnCancel.Enabled = true;
-                    MessageBox.Show("Во время установки произошла ошибка:\n" + ex.Message, "Ошибка установки", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                });
-            }
+            // Requirement 2: Installation path MUST be in C:\Program Files\SWSpec
+            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            return Path.Combine(pf, "SWSpec");
         }
 
         public static void InstallCore(string targetDir, bool installFont, bool registerAddIn, bool desktopShortcut, bool startMenuShortcut, Action<string> statusCallback)
@@ -390,25 +727,12 @@ namespace SWSpec.Installer
             RegisterUninstall(targetDir);
         }
 
-        private void SetStatus(string text)
-        {
-            if (this.InvokeRequired)
-            {
-                this.Invoke((MethodInvoker)(() => SetStatus(text)));
-                return;
-            }
-            lblStatus.Text = text;
-        }
-
         private static void InstallFont(string targetDir)
         {
             try
             {
                 string fontSrc = Path.Combine(targetDir, "Fonts\\GOST-TypeA.ttf");
-                if (!File.Exists(fontSrc))
-                {
-                    fontSrc = Path.Combine(targetDir, "GOST-TypeA.ttf");
-                }
+                if (!File.Exists(fontSrc)) fontSrc = Path.Combine(targetDir, "GOST-TypeA.ttf");
 
                 if (File.Exists(fontSrc))
                 {
@@ -425,7 +749,6 @@ namespace SWSpec.Installer
                     }
                     catch
                     {
-                        // Fallback to HKCU font registry
                         using (RegistryKey key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows NT\CurrentVersion\Fonts", true))
                         {
                             if (key != null) key.SetValue("ГОСТ тип А (TrueType)", destFont);
@@ -499,10 +822,7 @@ namespace SWSpec.Installer
                 }
                 catch { }
             }
-            catch (Exception ex)
-            {
-                try { File.AppendAllText(Path.Combine(targetDir, "install.log"), "AddIn reg error: " + ex.ToString() + "\r\n"); } catch { }
-            }
+            catch { }
         }
 
         private static void CreateShortcuts(string targetDir, bool desktop, bool startMenu)
@@ -572,10 +892,18 @@ namespace SWSpec.Installer
                     }
                 }
             }
-            catch (Exception ex)
+            catch { }
+        }
+
+        private static bool IsAdministrator()
+        {
+            WindowsIdentity identity = WindowsIdentity.GetCurrent();
+            if (identity != null)
             {
-                try { File.AppendAllText(Path.Combine(targetDir, "install.log"), "Uninstall reg error: " + ex.ToString() + "\r\n"); } catch { }
+                WindowsPrincipal principal = new WindowsPrincipal(identity);
+                return principal.IsInRole(WindowsBuiltInRole.Administrator);
             }
+            return false;
         }
 
         [STAThread]
@@ -599,6 +927,7 @@ namespace SWSpec.Installer
                 }
             }
 
+            // Silent headless install
             if (silent)
             {
                 string targetDir = !string.IsNullOrEmpty(customDir) ? customDir : GetDefaultInstallDir();
@@ -614,9 +943,34 @@ namespace SWSpec.Installer
                 }
             }
 
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new SetupForm(customDir));
+            // Interactive GUI mode: if installing to Program Files and not elevated, prompt UAC elevation
+            if (!IsAdministrator() && !HasFlag(args, "--no-elevate"))
+            {
+                try
+                {
+                    ProcessStartInfo psi = new ProcessStartInfo();
+                    psi.FileName = Process.GetCurrentProcess().MainModule.FileName;
+                    if (args != null && args.Length > 0)
+                    {
+                        psi.Arguments = string.Join(" ", args);
+                    }
+                    psi.Verb = "runas";
+                    psi.UseShellExecute = true;
+                    Process p = Process.Start(psi);
+                    if (p != null)
+                    {
+                        return 0; // successfully launched elevated installer
+                    }
+                }
+                catch
+                {
+                    // User declined UAC prompt; continue as current user
+                }
+            }
+
+            SetupApp app = new SetupApp();
+            ModernSetupWindow win = new ModernSetupWindow(customDir);
+            app.Run(win);
             return 0;
         }
 

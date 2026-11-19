@@ -123,7 +123,14 @@ $cscArgs = @(
     "/win32icon:$icoPath",
     "/resource:$icoPath,AppIcon",
     "/resource:$zipPath,Payload",
-    "/r:System.Windows.Forms.dll,System.Drawing.dll,System.IO.Compression.dll,System.IO.Compression.FileSystem.dll,Microsoft.CSharp.dll",
+    "/r:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationCore.dll",
+    "/r:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationFramework.dll",
+    "/r:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll",
+    "/r:System.Xaml.dll",
+    "/r:System.dll",
+    "/r:System.IO.Compression.dll",
+    "/r:System.IO.Compression.FileSystem.dll",
+    "/r:Microsoft.CSharp.dll",
     "/out:$outExe",
     "$setupCs"
 )
