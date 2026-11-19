@@ -64,6 +64,15 @@
   "Tree": {
     "Unclassified": "Unclassified"
   },
+  "Update": {
+    "BannerText": "Update {0} is available",
+    "ViewAndInstall": "View and update",
+    "DialogTitle": "Update Available",
+    "InstallNow": "Update Now",
+    "RemindLater": "Remind Later",
+    "Checking": "Checking for updates...",
+    "UpToDate": "You are on the latest version"
+  },
   "Editor": {
     "AddRow": "+ Row",
     "AddSection": "+ Section",

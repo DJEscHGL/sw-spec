@@ -43,6 +43,8 @@
         <Grid.RowDefinitions>
             <!-- Top Icon-Only Command Toolbar -->
             <RowDefinition Height="Auto" />
+            <!-- Update Notification Banner Bar -->
+            <RowDefinition Height="Auto" />
             <!-- Central Workspace (Sidebar + Central Tabs) -->
             <RowDefinition Height="*" />
             <!-- Bottom Status Bar -->
@@ -215,8 +217,18 @@
                     </Button>
                 </StackPanel>
 
-                <!-- Right Group: Single Settings Gear Button -->
+                <!-- Right Group: Help / Updates + Settings -->
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding CheckUpdatesCommand}"
+                            ToolTip="Справка: Проверить обновления..."
+                            Margin="0,0,4,0">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="{StaticResource Icon.CheckUpdates}" Fill="{DynamicResource Brush.Text.Primary}" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Click="OnOpenSettingsClick"
                             ToolTip="Настройки">
@@ -230,8 +242,53 @@
             </DockPanel>
         </Border>
 
-        <!-- 2. Central Work Area: Sidebar + Work Tabs with GridSplitter -->
-        <Grid Grid.Row="1">
+        <!-- 2. Update Notification Banner Bar (Pill/Card, collapsible) -->
+        <Border Grid.Row="1"
+                Visibility="{Binding IsUpdateBannerVisible, Converter={StaticResource BoolToVis}}"
+                Background="{DynamicResource Brush.Surface.Background}"
+                BorderBrush="{DynamicResource Brush.Surface.Border}"
+                BorderThickness="0,0,0,1"
+                Padding="16,6">
+            <Border Background="{DynamicResource Brush.Combo.Background}"
+                    BorderBrush="{DynamicResource Brush.Accent}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12,6">
+                <DockPanel LastChildFill="True">
+                    <!-- Right Actions: Install Button + Dismiss Button -->
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <Button Style="{StaticResource Style.AccentButton}"
+                                Command="{Binding InstallUpdateCommand}"
+                                Content="Посмотреть и обновить..."
+                                Height="26"
+                                Padding="12,0"
+                                Margin="0,0,8,0" />
+                        <Button Style="{StaticResource Style.IconToolbarButton}"
+                                Command="{Binding DismissUpdateBannerCommand}"
+                                ToolTip="Закрыть уведомление"
+                                Width="26" Height="26"
+                                Padding="0">
+                            <Path Data="{StaticResource Icon.Close}"
+                                  Fill="{DynamicResource Brush.Text.Secondary}"
+                                  Width="10" Height="10"
+                                  Stretch="Uniform" />
+                        </Button>
+                    </StackPanel>
+
+                    <!-- Left: Sparkle Icon + Update Text -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="✨" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBlock VerticalAlignment="Center" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}">
+                            <Run Text="Доступно обновление " />
+                            <Run Text="{Binding AvailableUpdateVersion, FallbackValue='0.2.0-alpha'}" FontWeight="Bold" Foreground="{DynamicResource Brush.Accent}" />
+                        </TextBlock>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </Border>
+
+        <!-- 3. Central Work Area: Sidebar + Work Tabs with GridSplitter -->
+        <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
                 <!-- Left Sidebar: Document Structure Tree -->
                 <ColumnDefinition Width="260" MinWidth="210" MaxWidth="420" />
@@ -487,8 +544,8 @@
             </TabControl>
         </Grid>
 
-        <!-- 3. Bottom Status Bar -->
-        <Border Grid.Row="2"
+        <!-- 4. Bottom Status Bar -->
+        <Border Grid.Row="3"
                 Background="{DynamicResource Brush.StatusBar.Background}"
                 BorderBrush="{DynamicResource Brush.Surface.Border}"
                 BorderThickness="0,1,0,0"

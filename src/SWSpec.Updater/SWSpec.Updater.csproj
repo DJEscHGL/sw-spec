@@ -5,6 +5,12 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>SWSpec.Updater</RootNamespace>
     <AssemblyName>SWSpec.Updater</AssemblyName>
+    <ApplicationIcon>..\SWSpec.UI\Assets\Icons\SWSpec.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SWSpec.Core\SWSpec.Core.csproj" />
+    <ProjectReference Include="..\SWSpec.UI\SWSpec.UI.csproj" />
+  </ItemGroup>
 
 </Project>

@@ -1,7 +1,11 @@
 ﻿using System;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
+using System.Reflection;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using Microsoft.Win32;
@@ -17,7 +21,7 @@ namespace SWSpec.UI.ViewModels;
 /// Главная ViewModel приложения SW-Specification:
 /// полный жизненный цикл документов .swspec v2.0 (создание, открытие, атомарное сохранение, IsDirty),
 /// редактирование таблицы и основной надписи (штампа), навигация по дереву разделов,
-/// Smart Merge снимков сборок SolidWorks и предпросмотр 1:1.
+/// Smart Merge снимков сборок SolidWorks, предпросмотр 1:1 и подсистема автоматического обновления.
 /// </summary>
 public class MainViewModel : ViewModelBase
 {
@@ -25,6 +29,7 @@ public class MainViewModel : ViewModelBase
 
     private readonly SwSpecFileSerializer _serializer = new();
     private readonly AssemblyMergeService _mergeService = new();
+    private readonly UpdateCheckerService _updateChecker = new();
     private SpecificationDocument _document = new();
     private StampProfile _activeStampProfile = StampProfile.CreateDefaultWhiteLabel();
     private string _currentFilePath = string.Empty;
@@ -39,6 +44,10 @@ public class MainViewModel : ViewModelBase
     private string _selectedStampProfileName = "default";
     private int _selectedTabIndex;
     private string _selectedPositionText = "Строка не выбрана";
+
+    private bool _isUpdateBannerVisible;
+    private string _availableUpdateVersion = string.Empty;
+    private UpdateCheckResult? _availableUpdateResult;
 
     public MainViewModel()
     {
@@ -72,8 +81,14 @@ public class MainViewModel : ViewModelBase
         UpdateDrawingCommand = new RelayCommand(ExecuteUpdateDrawing);
         SelectConfigurationsCommand = new RelayCommand(_ => SelectConfigurationsRequested?.Invoke(this, EventArgs.Empty));
 
+        // Команды подсистемы обновлений
+        CheckUpdatesCommand        = new RelayCommand(async _ => await CheckForUpdatesAsync(silent: false));
+        InstallUpdateCommand      = new RelayCommand(async param => await ExecuteInstallUpdateAsync(param));
+        DismissUpdateBannerCommand = new RelayCommand(_ => IsUpdateBannerVisible = false);
+
         SyncInitialData();
         UpdateWindowTitle();
+        StartBackgroundUpdateCheck();
     }
 
     public ConfigManager? ConfigManager { get; }
@@ -81,6 +96,7 @@ public class MainViewModel : ViewModelBase
     public event EventHandler<StampData>? EditStampRequested;
     public event EventHandler<SpecificationRowViewModel>? ScrollToRowRequested;
     public event EventHandler? SelectConfigurationsRequested;
+    public event EventHandler<UpdateCheckResult>? ShowUpdateDialogRequested;
 
     #region Свойства главного окна
 
@@ -166,6 +182,38 @@ public class MainViewModel : ViewModelBase
         }
     }
 
+    /// <summary>
+    /// Признак видимости баннера доступного обновления в рабочей области.
+    /// </summary>
+    public bool IsUpdateBannerVisible
+    {
+        get => _isUpdateBannerVisible;
+        set => SetField(ref _isUpdateBannerVisible, value);
+    }
+
+    /// <summary>
+    /// Номер доступной версии обновления (например, «0.2.0-alpha»).
+    /// </summary>
+    public string AvailableUpdateVersion
+    {
+        get => _availableUpdateVersion;
+        set => SetField(ref _availableUpdateVersion, value);
+    }
+
+    /// <summary>
+    /// Полный результат проверки обновлений из GitHub Releases API.
+    /// </summary>
+    public UpdateCheckResult? AvailableUpdateResult
+    {
+        get => _availableUpdateResult;
+        set => SetField(ref _availableUpdateResult, value);
+    }
+
+    /// <summary>
+    /// Текущая версия установленного приложения.
+    /// </summary>
+    public string CurrentAppVersion => GetCurrentAppVersion();
+
     #endregion
 
     public DocumentTreeViewModel DocumentTree { get; }
@@ -184,6 +232,10 @@ public class MainViewModel : ViewModelBase
     public ICommand ReadAssemblyCommand { get; }
     public ICommand UpdateDrawingCommand { get; }
     public ICommand SelectConfigurationsCommand { get; }
+
+    public ICommand CheckUpdatesCommand { get; }
+    public ICommand InstallUpdateCommand { get; }
+    public ICommand DismissUpdateBannerCommand { get; }
 
     #endregion
 
@@ -607,4 +659,308 @@ public class MainViewModel : ViewModelBase
 
         return null;
     }
+
+    #region Подсистема обновлений
+
+    /// <summary>
+    /// Возвращает текущую версию сборки приложения (SemVer).
+    /// </summary>
+    public static string GetCurrentAppVersion()
+    {
+        var assembly = Assembly.GetEntryAssembly() ?? typeof(MainViewModel).Assembly;
+        var infoVer = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(infoVer))
+        {
+            var plusIdx = infoVer.IndexOf('+');
+            return plusIdx > 0 ? infoVer[..plusIdx] : infoVer;
+        }
+
+        var ver = assembly.GetName().Version;
+        return ver != null ? $"{ver.Major}.{ver.Minor}.{ver.Build}" : "1.0.0-alpha";
+    }
+
+    /// <summary>
+    /// Выполняет асинхронную проверку обновлений через GitHub Releases API.
+    /// При <paramref name="silent"/> = true (на старте) не выводит информационных модальных окон при отсутствии обновлений.
+    /// </summary>
+    public async Task<UpdateCheckResult> CheckForUpdatesAsync(bool silent = false)
+    {
+        var settings = ConfigManager?.LoadSettings() ?? new AppSettings();
+        var updateSettings = settings.Updates;
+        var curVersion = GetCurrentAppVersion();
+
+        if (!silent)
+        {
+            StatusMessage = "Проверка обновлений...";
+        }
+
+        try
+        {
+            var result = await _updateChecker.CheckForUpdatesAsync(curVersion, updateSettings).ConfigureAwait(true);
+
+            if (result.IsSuccess)
+            {
+                updateSettings.LastCheckDate = DateTime.UtcNow;
+                ConfigManager?.SaveSettings(settings);
+
+                if (result.IsUpdateAvailable)
+                {
+                    AvailableUpdateResult = result;
+                    AvailableUpdateVersion = result.LatestVersion;
+                    IsUpdateBannerVisible = true;
+                    StatusMessage = $"Доступно обновление: {result.LatestVersion}";
+
+                    if (!silent)
+                    {
+                        ShowUpdateDialog(result);
+                    }
+                }
+                else
+                {
+                    AvailableUpdateResult = result;
+                    AvailableUpdateVersion = string.Empty;
+                    IsUpdateBannerVisible = false;
+                    StatusMessage = "У вас установлена последняя версия";
+
+                    if (!silent)
+                    {
+                        MessageBox.Show(
+                            "У вас установлена последняя версия SW-Specification.",
+                            "Проверка обновлений",
+                            MessageBoxButton.OK,
+                            MessageBoxImage.Information);
+                    }
+                }
+            }
+            else
+            {
+                StatusMessage = $"Ошибка проверки обновлений: {result.ErrorMessage}";
+
+                if (!silent)
+                {
+                    MessageBox.Show(
+                        $"Не удалось проверить обновления:\n{result.ErrorMessage}",
+                        "Проверка обновлений",
+                        MessageBoxButton.OK,
+                        MessageBoxImage.Warning);
+                }
+            }
+
+            return result;
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Ошибка проверки обновлений: {ex.Message}";
+
+            if (!silent)
+            {
+                MessageBox.Show(
+                    $"Ошибка проверки обновлений:\n{ex.Message}",
+                    "Проверка обновлений",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+
+            return UpdateCheckResult.Failed(curVersion, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Отображает диалоговое окно со сведениями об обновлении и списком изменений.
+    /// </summary>
+    public bool? ShowUpdateDialog(UpdateCheckResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+
+        if (ShowUpdateDialogRequested != null)
+        {
+            ShowUpdateDialogRequested.Invoke(this, result);
+            return true;
+        }
+
+        var vm = new UpdateAvailableViewModel(result);
+        var dialog = new Views.UpdateAvailableDialog(vm)
+        {
+            Owner = Application.Current?.MainWindow,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        return dialog.ShowDialog();
+    }
+
+    /// <summary>
+    /// Загружает релизный пакет .zip во временный каталог с отображением прогресса
+    /// и запускает автономный установщик SWSpec.Updater.exe, после чего завершает приложение.
+    /// </summary>
+    public async Task ExecuteInstallUpdateAsync(object? parameter = null)
+    {
+        var skipDialog = parameter is bool b && b;
+
+        if (AvailableUpdateResult == null || !AvailableUpdateResult.IsUpdateAvailable)
+        {
+            var checkResult = await CheckForUpdatesAsync(silent: false).ConfigureAwait(true);
+            if (!checkResult.IsUpdateAvailable || AvailableUpdateResult == null)
+            {
+                return;
+            }
+        }
+
+        if (!skipDialog)
+        {
+            var confirmed = ShowUpdateDialog(AvailableUpdateResult);
+            if (confirmed != true)
+            {
+                return;
+            }
+        }
+
+        var targetVersion = AvailableUpdateResult.LatestVersion;
+        var downloadUrl = AvailableUpdateResult.DownloadUrl;
+
+        if (string.IsNullOrWhiteSpace(downloadUrl))
+        {
+            MessageBox.Show(
+                "Не удалось определить прямую ссылку для загрузки пакета обновления.",
+                "Обновление SW-Specification",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            return;
+        }
+
+        var tempZipPath = Path.Combine(Path.GetTempPath(), $"swspec_update_{targetVersion}.zip");
+
+        try
+        {
+            StatusMessage = $"Загрузка обновления {targetVersion}...";
+
+            using (var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) })
+            {
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("SW-Specification-Updater/1.0");
+
+                using var response = await client.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(true);
+                response.EnsureSuccessStatusCode();
+
+                var totalBytes = response.Content.Headers.ContentLength;
+                await using var contentStream = await response.Content.ReadAsStreamAsync().ConfigureAwait(true);
+                await using var fileStream = new FileStream(tempZipPath, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true);
+
+                var buffer = new byte[8192];
+                long totalRead = 0;
+                int bytesRead;
+
+                while ((bytesRead = await contentStream.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(true)) > 0)
+                {
+                    await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead)).ConfigureAwait(true);
+                    totalRead += bytesRead;
+
+                    if (totalBytes.HasValue && totalBytes.Value > 0)
+                    {
+                        var progress = (int)((totalRead * 100) / totalBytes.Value);
+                        StatusMessage = $"Загрузка обновления {targetVersion}: {progress}%";
+                    }
+                }
+            }
+
+            StatusMessage = "Пакет обновления загружен. Запуск программы обновления...";
+
+            var appDir = AppContext.BaseDirectory.TrimEnd('\\', '/');
+            var curVer = GetCurrentAppVersion();
+            var updaterExe = FindUpdaterExecutable();
+
+            if (!File.Exists(updaterExe))
+            {
+                MessageBox.Show(
+                    $"Пакет обновления успешно загружен:\n{tempZipPath}\n\n" +
+                    $"Программа установки SWSpec.Updater.exe не найдена по пути:\n{updaterExe}\n\n" +
+                    "Вы можете обновить приложение вручную, распаковав архив в каталог программы.",
+                    "Обновление SW-Specification",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+                return;
+            }
+
+            var psi = new ProcessStartInfo
+            {
+                FileName = updaterExe,
+                Arguments = $"--target-dir \"{appDir}\" --package \"{tempZipPath}\" --current-version \"{curVer}\" --new-version \"{targetVersion}\" --auto-restart",
+                UseShellExecute = true
+            };
+
+            Process.Start(psi);
+            Application.Current?.Shutdown();
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Ошибка загрузки обновления: {ex.Message}";
+            MessageBox.Show(
+                $"Не удалось загрузить или запустить обновление:\n{ex.Message}",
+                "Ошибка обновления",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+    }
+
+    private void StartBackgroundUpdateCheck()
+    {
+        var settings = ConfigManager?.LoadSettings() ?? new AppSettings();
+        if (!UpdateCheckerService.ShouldAutoCheckNow(settings.Updates, DateTime.UtcNow))
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(2000).ConfigureAwait(false);
+
+            try
+            {
+                var curVersion = GetCurrentAppVersion();
+                var result = await _updateChecker.CheckForUpdatesAsync(curVersion, settings.Updates).ConfigureAwait(false);
+
+                if (result.IsSuccess && result.IsUpdateAvailable)
+                {
+                    Application.Current?.Dispatcher?.Invoke(() =>
+                    {
+                        AvailableUpdateResult = result;
+                        AvailableUpdateVersion = result.LatestVersion;
+                        IsUpdateBannerVisible = true;
+                    });
+                }
+            }
+            catch
+            {
+                // Фоновая проверка не должна генерировать необработанных исключений
+            }
+        });
+    }
+
+    private static string FindUpdaterExecutable()
+    {
+        var baseDir = AppContext.BaseDirectory;
+        var directPath = Path.Combine(baseDir, "SWSpec.Updater.exe");
+        if (File.Exists(directPath))
+        {
+            return directPath;
+        }
+
+        var candidateDirs = new[]
+        {
+            Path.Combine(baseDir, "..", "SWSpec.Updater", "bin", "Debug", "net8.0-windows", "SWSpec.Updater.exe"),
+            Path.Combine(baseDir, "..", "SWSpec.Updater", "bin", "Release", "net8.0-windows", "SWSpec.Updater.exe"),
+            Path.Combine(baseDir, "..", "..", "..", "..", "src", "SWSpec.Updater", "bin", "Debug", "net8.0-windows", "SWSpec.Updater.exe"),
+            Path.Combine(baseDir, "..", "..", "..", "..", "src", "SWSpec.Updater", "bin", "Release", "net8.0-windows", "SWSpec.Updater.exe")
+        };
+
+        foreach (var dir in candidateDirs)
+        {
+            var full = Path.GetFullPath(dir);
+            if (File.Exists(full))
+            {
+                return full;
+            }
+        }
+
+        return directPath;
+    }
+
+    #endregion
 }

@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>Library</OutputType>
@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\src\SWSpec.Core\SWSpec.Core.csproj" />
     <ProjectReference Include="..\..\src\SWSpec.UI\SWSpec.UI.csproj" />
     <ProjectReference Include="..\..\src\SWSpec.AddIn\SWSpec.AddIn.csproj" />
+    <ProjectReference Include="..\..\src\SWSpec.Updater\SWSpec.Updater.csproj" />
   </ItemGroup>
 
 </Project>

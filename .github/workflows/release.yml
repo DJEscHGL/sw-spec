@@ -1,0 +1,66 @@
+name: Release Packages & Assets
+
+'on':
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Release Assets
+    runs-on: windows-latest
+
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Setup .NET 8 SDK
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '8.0.x'
+
+    - name: Install Inno Setup 6
+      shell: pwsh
+      run: |
+        choco install innosetup --no-progress
+        echo "C:\Program Files (x86)\Inno Setup 6" >> $env:GITHUB_PATH
+
+    - name: Extract Release Version
+      id: get_version
+      shell: pwsh
+      run: |
+        $tag = $env:GITHUB_REF_NAME
+        $version = $tag.TrimStart('v')
+        echo "VERSION=$version" >> $env:GITHUB_ENV
+        echo "TAG=$tag" >> $env:GITHUB_ENV
+        Write-Host "Releasing version: $version (Tag: $tag)"
+
+    - name: Build and Package Release Artifacts
+      shell: pwsh
+      run: |
+        .\tools\build_release.ps1 -Configuration Release -Version $env:VERSION
+
+    - name: Verify Release Assets
+      shell: pwsh
+      run: |
+        $setup = "dist\SWSpec_Setup.exe"
+        $zip   = "dist\SWSpec_Update.zip"
+        if (-not (Test-Path $setup)) { throw "Expected asset not found: $setup" }
+        if (-not (Test-Path $zip))   { throw "Expected asset not found: $zip" }
+        Get-Item $setup, $zip | Select-Object Name, Length, LastWriteTime | Format-Table -AutoSize
+
+    - name: Create GitHub Release
+      uses: softprops/action-gh-release@v2
+      with:
+        name: SW-Specification ${{ env:TAG }}
+        draft: false
+        prerelease: ${{ contains(env:VERSION, 'alpha') || contains(env:VERSION, 'beta') || contains(env:VERSION, 'rc') }}
+        files: |
+          dist/SWSpec_Setup.exe
+          dist/SWSpec_Update.zip
+        generate_release_notes: true

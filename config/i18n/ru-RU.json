@@ -64,6 +64,15 @@
   "Tree": {
     "Unclassified": "Не распределено"
   },
+  "Update": {
+    "BannerText": "Доступно обновление {0}",
+    "ViewAndInstall": "Посмотреть и обновить",
+    "DialogTitle": "Доступно обновление",
+    "InstallNow": "Обновить сейчас",
+    "RemindLater": "Напомнить позже",
+    "Checking": "Проверка обновлений...",
+    "UpToDate": "У вас установлена последняя версия"
+  },
   "Editor": {
     "AddRow": "+ Строка",
     "AddSection": "+ Раздел",
