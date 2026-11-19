@@ -42,6 +42,7 @@ swxJArticle*
 installer/Output/
 installer/InnoSetup/Output/
 installer/Native/*.exe
+installer/Native/*.dll
 Output/
 dist/
 publish/

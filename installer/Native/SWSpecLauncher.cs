@@ -58,9 +58,10 @@ namespace SWSpec.Launcher
                 return 1;
             }
 
+            string extraArgs = (args != null && args.Length > 0) ? " " + string.Join(" ", args) : "";
             ProcessStartInfo psi = new ProcessStartInfo();
             psi.FileName = "powershell.exe";
-            psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + scriptPath + "\"";
+            psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + scriptPath + "\"" + extraArgs;
             psi.WorkingDirectory = baseDir;
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
@@ -82,63 +83,95 @@ namespace SWSpec.Launcher
             try
             {
                 string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-                string dllPath = Path.Combine(baseDir, "SWSpec.AddIn.comhost.dll");
+                string dllPath = Path.Combine(baseDir, "SWSpec.AddIn.dll");
                 if (!File.Exists(dllPath))
                 {
-                    dllPath = Path.Combine(baseDir, "SWSpec.AddIn.dll");
+                    dllPath = Path.Combine(baseDir, "SWSpec.AddIn.comhost.dll");
                 }
 
-                using (RegistryKey baseKey = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64))
+                string windir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                string regasm = Path.Combine(windir, "Microsoft.NET", "Framework64", "v4.0.30319", "regasm.exe");
+                if (!File.Exists(regasm))
                 {
-                    using (RegistryKey key = baseKey.CreateSubKey(@"Software\SolidWorks\AddIns\{" + AddInGuid + "}"))
+                    regasm = Path.Combine(windir, "Microsoft.NET", "Framework", "v4.0.30319", "regasm.exe");
+                }
+
+                if (File.Exists(regasm) && File.Exists(dllPath))
+                {
+                    try
                     {
-                        if (key != null)
+                        ProcessStartInfo psi = new ProcessStartInfo
                         {
-                            key.SetValue("Title", DefaultTitle, RegistryValueKind.String);
-                            key.SetValue("Description", DefaultDescription, RegistryValueKind.String);
-                            key.SetValue("Default", 1, RegistryValueKind.DWord);
+                            FileName = regasm,
+                            Arguments = "/codebase /silent \"" + dllPath + "\"",
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        };
+                        using (Process p = Process.Start(psi))
+                        {
+                            if (p != null) p.WaitForExit(10000);
                         }
                     }
+                    catch { }
+                }
 
-                    using (RegistryKey key = baseKey.CreateSubKey(@"Software\SolidWorks\AddInsStartup\{" + AddInGuid + "}"))
-                    {
-                        if (key != null)
-                        {
-                            key.SetValue("", 1, RegistryValueKind.DWord);
-                        }
-                    }
+                string codebaseUri = "file:///" + dllPath.Replace('\\', '/');
 
-                    using (RegistryKey key = baseKey.CreateSubKey(@"Software\Classes\CLSID\{" + AddInGuid + "}"))
+                Action<RegistryHive> registerHive = (hive) =>
+                {
+                    try
                     {
-                        if (key != null)
+                        using (RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64))
                         {
-                            key.SetValue("", DefaultTitle);
-                            using (RegistryKey inproc = key.CreateSubKey("InprocServer32"))
+                            using (RegistryKey key = baseKey.CreateSubKey(@"Software\SolidWorks\AddIns\{" + AddInGuid + "}"))
                             {
-                                if (inproc != null)
+                                if (key != null)
                                 {
-                                    inproc.SetValue("", dllPath);
-                                    inproc.SetValue("ThreadingModel", "Both");
+                                    key.SetValue("Title", DefaultTitle, RegistryValueKind.String);
+                                    key.SetValue("Description", DefaultDescription, RegistryValueKind.String);
+                                    key.SetValue("Default", 1, RegistryValueKind.DWord);
+                                }
+                            }
+
+                            using (RegistryKey key = baseKey.CreateSubKey(@"Software\SolidWorks\AddInsStartup\{" + AddInGuid + "}"))
+                            {
+                                if (key != null)
+                                {
+                                    key.SetValue("", 1, RegistryValueKind.DWord);
+                                }
+                            }
+
+                            using (RegistryKey key = baseKey.CreateSubKey(@"Software\Classes\CLSID\{" + AddInGuid + "}"))
+                            {
+                                if (key != null)
+                                {
+                                    key.SetValue("", "SWSpec.AddIn.SwAddin");
+                                    using (RegistryKey inproc = key.CreateSubKey("InprocServer32"))
+                                    {
+                                        if (inproc != null)
+                                        {
+                                            inproc.SetValue("", "mscoree.dll");
+                                            inproc.SetValue("ThreadingModel", "Both");
+                                            inproc.SetValue("Class", "SWSpec.AddIn.SwAddin");
+                                            inproc.SetValue("Assembly", "SWSpec.AddIn, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null");
+                                            inproc.SetValue("RuntimeVersion", "v4.0.30319");
+                                            inproc.SetValue("CodeBase", codebaseUri);
+                                        }
+                                    }
+
+                                    using (RegistryKey progId = key.CreateSubKey("ProgId"))
+                                    {
+                                        if (progId != null) progId.SetValue("", "SWSpec.AddIn.SwAddin");
+                                    }
                                 }
                             }
                         }
                     }
-                }
+                    catch { }
+                };
 
-                try
-                {
-                    using (RegistryKey baseHklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
-                    using (RegistryKey key = baseHklm.CreateSubKey(@"SOFTWARE\SolidWorks\AddIns\{" + AddInGuid + "}"))
-                    {
-                        if (key != null)
-                        {
-                            key.SetValue("Title", DefaultTitle, RegistryValueKind.String);
-                            key.SetValue("Description", DefaultDescription, RegistryValueKind.String);
-                            key.SetValue("Default", 1, RegistryValueKind.DWord);
-                        }
-                    }
-                }
-                catch { }
+                registerHive(RegistryHive.CurrentUser);
+                registerHive(RegistryHive.LocalMachine);
 
                 message = "Плагин SW-Specification успешно зарегистрирован в SolidWorks.";
                 return true;
@@ -194,7 +227,8 @@ namespace SWSpec.Launcher
 
         public static void GenerateRegScripts(string outDir)
         {
-            string dll = Path.Combine(outDir, "SWSpec.AddIn.comhost.dll").Replace(@"\", @"\\");
+            string dll = Path.Combine(outDir, "SWSpec.AddIn.dll").Replace(@"\", @"\\");
+            string codebase = "file:///" + Path.Combine(outDir, "SWSpec.AddIn.dll").Replace('\\', '/');
             string install = "Windows Registry Editor Version 5.00\r\n\r\n" +
                 "[HKEY_CURRENT_USER\\Software\\SolidWorks\\AddIns\\{" + AddInGuid + "}]\r\n" +
                 "\"Title\"=\"" + DefaultTitle + "\"\r\n" +
@@ -203,10 +237,16 @@ namespace SWSpec.Launcher
                 "[HKEY_CURRENT_USER\\Software\\SolidWorks\\AddInsStartup\\{" + AddInGuid + "}]\r\n" +
                 "@=dword:00000001\r\n\r\n" +
                 "[HKEY_CURRENT_USER\\Software\\Classes\\CLSID\\{" + AddInGuid + "}]\r\n" +
-                "@=\"" + DefaultTitle + "\"\r\n\r\n" +
+                "@=\"SWSpec.AddIn.SwAddin\"\r\n\r\n" +
                 "[HKEY_CURRENT_USER\\Software\\Classes\\CLSID\\{" + AddInGuid + "}\\InprocServer32]\r\n" +
-                "@=\"" + dll + "\"\r\n" +
-                "\"ThreadingModel\"=\"Both\"\r\n";
+                "@=\"mscoree.dll\"\r\n" +
+                "\"ThreadingModel\"=\"Both\"\r\n" +
+                "\"Class\"=\"SWSpec.AddIn.SwAddin\"\r\n" +
+                "\"Assembly\"=\"SWSpec.AddIn, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null\"\r\n" +
+                "\"RuntimeVersion\"=\"v4.0.30319\"\r\n" +
+                "\"CodeBase\"=\"" + codebase + "\"\r\n\r\n" +
+                "[HKEY_CURRENT_USER\\Software\\Classes\\CLSID\\{" + AddInGuid + "}\\ProgId]\r\n" +
+                "@=\"SWSpec.AddIn.SwAddin\"\r\n";
 
             string uninstall = "Windows Registry Editor Version 5.00\r\n\r\n" +
                 "[-HKEY_CURRENT_USER\\Software\\SolidWorks\\AddIns\\{" + AddInGuid + "}]\r\n" +

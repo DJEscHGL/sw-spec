@@ -18,6 +18,7 @@ Write-Host "Installer finished with code 0 (Success)!" -ForegroundColor Green
 Write-Host "2. Checking required files in target folder..." -ForegroundColor Cyan
 $required = @(
     "SWSpec.exe",
+    "SWSpec.AddIn.dll",
     "uninstall.exe",
     "run_preview.ps1",
     "run_preview.bat",

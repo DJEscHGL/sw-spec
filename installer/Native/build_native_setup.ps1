@@ -71,11 +71,27 @@ $cscArgs = @(
 & $csc $cscArgs
 if ($LASTEXITCODE -ne 0) { throw "Compilation of uninstall.exe failed!" }
 
-# 4. Generate Registry Scripts
+# 4. Compile SWSpec.AddIn.dll (SolidWorks COM Add-In)
+Write-Host "Compiling SWSpec.AddIn.dll..." -ForegroundColor Yellow
+$addinCs = Join-Path $scriptDir "SWSpecAddIn.cs"
+$addinOut = Join-Path $stageDir "SWSpec.AddIn.dll"
+$cscArgs = @(
+    "/target:library",
+    "/optimize+",
+    "/platform:x64",
+    "/out:$addinOut",
+    "/r:System.Windows.Forms.dll,System.Drawing.dll,Microsoft.CSharp.dll",
+    "$addinCs"
+)
+& $csc $cscArgs
+if ($LASTEXITCODE -ne 0) { throw "Compilation of SWSpec.AddIn.dll failed!" }
+Copy-Item -Path $addinOut -Destination (Join-Path $scriptDir "SWSpec.AddIn.dll") -Force
+
+# 5. Generate Registry Scripts
 Write-Host "Generating Add-In registry scripts..." -ForegroundColor Yellow
 & $launcherOut "--generate-reg"
 
-# 5. Populate Payload
+# 6. Populate Payload
 Write-Host "Populating installation payload..." -ForegroundColor Yellow
 
 # Core runtime script
@@ -106,14 +122,14 @@ Copy-Item -Path (Join-Path $repoDir "CHANGELOG.md") -Destination (Join-Path $sta
 Copy-Item -Path (Join-Path $repoDir "README.md") -Destination (Join-Path $stageDir "README.md") -Force
 Copy-Item -Path (Join-Path $repoDir "LICENSE") -Destination (Join-Path $stageDir "LICENSE") -Force
 
-# 6. Compress Payload into payload.zip
+# 7. Compress Payload into payload.zip
 Write-Host "Compressing payload to archive..." -ForegroundColor Yellow
 [System.Reflection.Assembly]::LoadWithPartialName("System.IO.Compression.FileSystem") | Out-Null
 [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 $zipSizeKb = [math]::Round((Get-Item $zipPath).Length / 1KB, 1)
 Write-Host "Payload archive created: $zipPath ($zipSizeKb KB)" -ForegroundColor Green
 
-# 7. Compile SWSpec_Setup.exe (Single-file self-extracting GUI installer)
+# 8. Compile SWSpec_Setup.exe (Single-file self-extracting GUI installer)
 Write-Host "Compiling SWSpec_Setup.exe..." -ForegroundColor Yellow
 $setupCs = Join-Path $scriptDir "SWSpecSetup.cs"
 $cscArgs = @(
@@ -140,15 +156,15 @@ if ($LASTEXITCODE -ne 0) { throw "Compilation of SWSpec_Setup.exe failed!" }
 $exeSizeKb = [math]::Round((Get-Item $outExe).Length / 1KB, 1)
 Write-Host "Installer executable created successfully: $outExe ($exeSizeKb KB)" -ForegroundColor Green
 
-# 8. Copy to workspace root for quick access
+# 9. Copy to workspace root for quick access
 Copy-Item -Path $outExe -Destination $rootExe -Force
 Write-Host "Copied installer to workspace root: $rootExe" -ForegroundColor Green
 
-# 9. Clean up staging directory and intermediate zip
+# 10. Clean up staging directory and intermediate zip
 Remove-Item -Path $stageDir -Recurse -Force
 Remove-Item -Path $zipPath -Force
 
-# 10. Self-Test / Verification
+# 11. Self-Test / Verification
 if (-not $SkipTest) {
     Write-Host "Running automated silent test installation..." -ForegroundColor Yellow
     $testDir = Join-Path ([System.IO.Path]::GetTempPath()) "SWSpec_TestInstall_$([Guid]::NewGuid().ToString('N').Substring(0,8))"
@@ -158,6 +174,7 @@ if (-not $SkipTest) {
         
         $requiredFiles = @(
             "SWSpec.exe",
+            "SWSpec.AddIn.dll",
             "uninstall.exe",
             "run_preview.ps1",
             "run_preview.bat",

@@ -766,61 +766,97 @@ namespace SWSpec.Installer
         {
             try
             {
-                string dllPath = Path.Combine(targetDir, "SWSpec.AddIn.comhost.dll");
-                if (!File.Exists(dllPath)) dllPath = Path.Combine(targetDir, "SWSpec.AddIn.dll");
+                string dllPath = Path.Combine(targetDir, "SWSpec.AddIn.dll");
+                if (!File.Exists(dllPath)) dllPath = Path.Combine(targetDir, "SWSpec.AddIn.comhost.dll");
 
-                // HKCU SolidWorks AddIns (Open via Registry64)
-                using (RegistryKey baseKey = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Registry64))
+                // 1. Invoke regasm.exe /codebase to register .NET COM component
+                string windir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                string regasm = Path.Combine(windir, "Microsoft.NET", "Framework64", "v4.0.30319", "regasm.exe");
+                if (!File.Exists(regasm))
                 {
-                    using (RegistryKey key = baseKey.CreateSubKey(@"Software\SolidWorks\AddIns\{" + AddInGuid + "}"))
+                    regasm = Path.Combine(windir, "Microsoft.NET", "Framework", "v4.0.30319", "regasm.exe");
+                }
+
+                if (File.Exists(regasm) && File.Exists(dllPath))
+                {
+                    try
                     {
-                        if (key != null)
+                        ProcessStartInfo psi = new ProcessStartInfo
                         {
-                            key.SetValue("Title", AppTitle, RegistryValueKind.String);
-                            key.SetValue("Description", "Редактор и генератор спецификаций", RegistryValueKind.String);
-                            key.SetValue("Default", 1, RegistryValueKind.DWord);
+                            FileName = regasm,
+                            Arguments = "/codebase /silent \"" + dllPath + "\"",
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        };
+                        using (Process p = Process.Start(psi))
+                        {
+                            if (p != null) p.WaitForExit(10000);
                         }
                     }
+                    catch { }
+                }
 
-                    using (RegistryKey key = baseKey.CreateSubKey(@"Software\SolidWorks\AddInsStartup\{" + AddInGuid + "}"))
-                    {
-                        if (key != null) key.SetValue("", 1, RegistryValueKind.DWord);
-                    }
+                // 2. Ensure explicit 64-bit registry entries for SolidWorks AddIns and COM host mscoree.dll
+                string codebaseUri = "file:///" + dllPath.Replace('\\', '/');
 
-                    using (RegistryKey key = baseKey.CreateSubKey(@"Software\Classes\CLSID\{" + AddInGuid + "}"))
+                Action<RegistryHive> registerHive = (hive) =>
+                {
+                    try
                     {
-                        if (key != null)
+                        using (RegistryKey baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64))
                         {
-                            key.SetValue("", AppTitle);
-                            using (RegistryKey inproc = key.CreateSubKey("InprocServer32"))
+                            // SolidWorks AddIns key
+                            using (RegistryKey key = baseKey.CreateSubKey(@"Software\SolidWorks\AddIns\{" + AddInGuid + "}"))
                             {
-                                if (inproc != null)
+                                if (key != null)
                                 {
-                                    inproc.SetValue("", dllPath);
-                                    inproc.SetValue("ThreadingModel", "Both");
+                                    key.SetValue("Title", AppTitle, RegistryValueKind.String);
+                                    key.SetValue("Description", "Редактор и генератор спецификаций", RegistryValueKind.String);
+                                    key.SetValue("Default", 1, RegistryValueKind.DWord);
+                                }
+                            }
+
+                            // SolidWorks AddInsStartup key
+                            using (RegistryKey key = baseKey.CreateSubKey(@"Software\SolidWorks\AddInsStartup\{" + AddInGuid + "}"))
+                            {
+                                if (key != null)
+                                {
+                                    key.SetValue("", 1, RegistryValueKind.DWord);
+                                }
+                            }
+
+                            // COM Class registration with mscoree.dll host
+                            using (RegistryKey key = baseKey.CreateSubKey(@"Software\Classes\CLSID\{" + AddInGuid + "}"))
+                            {
+                                if (key != null)
+                                {
+                                    key.SetValue("", "SWSpec.AddIn.SwAddin");
+                                    using (RegistryKey inproc = key.CreateSubKey("InprocServer32"))
+                                    {
+                                        if (inproc != null)
+                                        {
+                                            inproc.SetValue("", "mscoree.dll");
+                                            inproc.SetValue("ThreadingModel", "Both");
+                                            inproc.SetValue("Class", "SWSpec.AddIn.SwAddin");
+                                            inproc.SetValue("Assembly", "SWSpec.AddIn, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null");
+                                            inproc.SetValue("RuntimeVersion", "v4.0.30319");
+                                            inproc.SetValue("CodeBase", codebaseUri);
+                                        }
+                                    }
+
+                                    using (RegistryKey progId = key.CreateSubKey("ProgId"))
+                                    {
+                                        if (progId != null) progId.SetValue("", "SWSpec.AddIn.SwAddin");
+                                    }
                                 }
                             }
                         }
                     }
-                }
+                    catch { }
+                };
 
-                // Try HKLM if running with admin rights
-                try
-                {
-                    using (RegistryKey baseHklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
-                    {
-                        using (RegistryKey key = baseHklm.CreateSubKey(@"SOFTWARE\SolidWorks\AddIns\{" + AddInGuid + "}"))
-                        {
-                            if (key != null)
-                            {
-                                key.SetValue("Title", AppTitle, RegistryValueKind.String);
-                                key.SetValue("Description", "Редактор и генератор спецификаций", RegistryValueKind.String);
-                                key.SetValue("Default", 1, RegistryValueKind.DWord);
-                            }
-                        }
-                    }
-                }
-                catch { }
+                registerHive(RegistryHive.CurrentUser);
+                registerHive(RegistryHive.LocalMachine);
             }
             catch { }
         }
