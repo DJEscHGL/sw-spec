@@ -3,27 +3,106 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace SWSpec.AddIn
 {
+    /// <summary>
+    /// Официальный COM-интерфейс надстроек SolidWorks (версии 2020-2026+).
+    /// </summary>
     [ComImport]
-    [Guid("8C7186CE-3B2A-4B6A-81E8-E4B65B58C366")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [Guid("DA306A0D-EAC5-4406-8610-B1DA805D9270")]
+    [InterfaceType(ComInterfaceType.InterfaceIsDual)]
     public interface ISwAddin
     {
-        [PreserveSig] bool ConnectToSW([MarshalAs(UnmanagedType.IUnknown)] object ThisSW, int Cookie);
-        [PreserveSig] bool DisconnectFromSW();
+        [DispId(1)]
+        bool ConnectToSW([MarshalAs(UnmanagedType.IDispatch)] object ThisSW, int Cookie);
+
+        [DispId(2)]
+        bool DisconnectFromSW();
     }
 
     [Guid("4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10")]
     [ComVisible(true)]
     [ClassInterface(ClassInterfaceType.None)]
+    [ProgId("SWSpec.AddIn")]
     public class SwAddin : ISwAddin
     {
         private const int CommandGroupId = 1050;
         private object _swApp;
         private object _cmdMgr;
         private int _cookie;
+
+        [ComRegisterFunction]
+        public static void RegisterFunction(Type t)
+        {
+            try
+            {
+                string clsid = t.GUID.ToString("B");
+
+                // 1. SolidWorks CATID_SWAddins Implemented Category
+                using (RegistryKey catKey = Registry.ClassesRoot.CreateSubKey(@"CLSID\" + clsid + @"\Implemented Categories\{62C8FE65-4EBB-45e7-B440-6E39B2CDBF29}")) { }
+
+                // 2. SolidWorks AddIns key in HKLM
+                try
+                {
+                    using (RegistryKey hklm = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\SolidWorks\AddIns\" + clsid))
+                    {
+                        if (hklm != null)
+                        {
+                            hklm.SetValue("", 1, RegistryValueKind.DWord);
+                            hklm.SetValue("Title", "SW-Specification", RegistryValueKind.String);
+                            hklm.SetValue("Description", "Редактор и генератор спецификаций ГОСТ", RegistryValueKind.String);
+                        }
+                    }
+                }
+                catch { }
+
+                // 3. SolidWorks AddIns key in HKCU
+                try
+                {
+                    using (RegistryKey hkcu = Registry.CurrentUser.CreateSubKey(@"Software\SolidWorks\AddIns\" + clsid))
+                    {
+                        if (hkcu != null)
+                        {
+                            hkcu.SetValue("", 1, RegistryValueKind.DWord);
+                            hkcu.SetValue("Title", "SW-Specification", RegistryValueKind.String);
+                            hkcu.SetValue("Description", "Редактор и генератор спецификаций ГОСТ", RegistryValueKind.String);
+                        }
+                    }
+                    using (RegistryKey hkcuStartup = Registry.CurrentUser.CreateSubKey(@"Software\SolidWorks\AddInsStartup\" + clsid))
+                    {
+                        if (hkcuStartup != null)
+                        {
+                            hkcuStartup.SetValue("", 1, RegistryValueKind.DWord);
+                        }
+                    }
+                }
+                catch { }
+            }
+            catch { }
+        }
+
+        [ComUnregisterFunction]
+        public static void UnregisterFunction(Type t)
+        {
+            try
+            {
+                string clsid = t.GUID.ToString("B");
+                try { Registry.ClassesRoot.DeleteSubKeyTree(@"CLSID\" + clsid, false); } catch { }
+                try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\SolidWorks\AddIns\" + clsid, false); } catch { }
+                try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\SolidWorks\AddIns\" + clsid, false); } catch { }
+                try
+                {
+                    using (RegistryKey hkcuStartup = Registry.CurrentUser.OpenSubKey(@"Software\SolidWorks\AddInsStartup", true))
+                    {
+                        if (hkcuStartup != null) hkcuStartup.DeleteValue(clsid, false);
+                    }
+                }
+                catch { }
+            }
+            catch { }
+        }
 
         public bool ConnectToSW(object ThisSW, int Cookie)
         {

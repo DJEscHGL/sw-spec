@@ -202,14 +202,14 @@
   },
   "Sheet": {
     "Stamp": {
-      "DeveloperName": "Ivanov",
-      "CheckerName": "Petrov",
-      "TechControlName": "Sidorov",
-      "NormControlName": "Vasiliev",
-      "ApproverName": "Mikhailov",
-      "Designation": "ABVG.301182.001",
-      "Name": "Hinge",
-      "Organization": "JSC OKB Constructor"
+      "DeveloperName": "",
+      "CheckerName": "",
+      "TechControlName": "",
+      "NormControlName": "",
+      "ApproverName": "",
+      "Designation": "",
+      "Name": "",
+      "Organization": ""
     },
     "Page1Fmt": "Sheet {0} of {1} (Form 2)",
     "Page2Fmt": "Sheet {0} of {1} (Form 2a)"

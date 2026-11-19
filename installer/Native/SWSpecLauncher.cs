@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -10,11 +11,15 @@ namespace SWSpec.Launcher
     {
         private const string AddInGuid = "4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10";
         private const string DefaultTitle = "SW-Specification";
-        private const string DefaultDescription = "Редактор и генератор спецификаций";
+        private const string DefaultDescription = "Редактор и генератор спецификаций ГОСТ";
+
+        [DllImport("shell32.dll", SetLastError = true)]
+        private static extern void SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string AppID);
 
         [STAThread]
         static int Main(string[] args)
         {
+            try { SetCurrentProcessExplicitAppUserModelID("SWSpec.Application"); } catch { }
             if (args != null && args.Length > 0)
             {
                 string cmd = args[0].ToLowerInvariant();
@@ -127,9 +132,9 @@ namespace SWSpec.Launcher
                             {
                                 if (key != null)
                                 {
+                                    key.SetValue("", 1, RegistryValueKind.DWord);
                                     key.SetValue("Title", DefaultTitle, RegistryValueKind.String);
                                     key.SetValue("Description", DefaultDescription, RegistryValueKind.String);
-                                    key.SetValue("Default", 1, RegistryValueKind.DWord);
                                 }
                             }
 
@@ -146,6 +151,8 @@ namespace SWSpec.Launcher
                                 if (key != null)
                                 {
                                     key.SetValue("", "SWSpec.AddIn.SwAddin");
+                                    using (RegistryKey cat = key.CreateSubKey(@"Implemented Categories\{62C8FE65-4EBB-45e7-B440-6E39B2CDBF29}")) { }
+
                                     using (RegistryKey inproc = key.CreateSubKey("InprocServer32"))
                                     {
                                         if (inproc != null)
@@ -161,9 +168,14 @@ namespace SWSpec.Launcher
 
                                     using (RegistryKey progId = key.CreateSubKey("ProgId"))
                                     {
-                                        if (progId != null) progId.SetValue("", "SWSpec.AddIn.SwAddin");
+                                        if (progId != null) progId.SetValue("", "SWSpec.AddIn");
                                     }
                                 }
+                            }
+
+                            using (RegistryKey progIdKey = baseKey.CreateSubKey(@"Software\Classes\SWSpec.AddIn\CLSID"))
+                            {
+                                if (progIdKey != null) progIdKey.SetValue("", "{" + AddInGuid + "}");
                             }
                         }
                     }

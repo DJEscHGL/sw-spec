@@ -810,9 +810,9 @@ namespace SWSpec.Installer
                             {
                                 if (key != null)
                                 {
+                                    key.SetValue("", 1, RegistryValueKind.DWord);
                                     key.SetValue("Title", AppTitle, RegistryValueKind.String);
-                                    key.SetValue("Description", "Редактор и генератор спецификаций", RegistryValueKind.String);
-                                    key.SetValue("Default", 1, RegistryValueKind.DWord);
+                                    key.SetValue("Description", "Редактор и генератор спецификаций ГОСТ", RegistryValueKind.String);
                                 }
                             }
 
@@ -831,6 +831,8 @@ namespace SWSpec.Installer
                                 if (key != null)
                                 {
                                     key.SetValue("", "SWSpec.AddIn.SwAddin");
+                                    using (RegistryKey cat = key.CreateSubKey(@"Implemented Categories\{62C8FE65-4EBB-45e7-B440-6E39B2CDBF29}")) { }
+
                                     using (RegistryKey inproc = key.CreateSubKey("InprocServer32"))
                                     {
                                         if (inproc != null)
@@ -846,9 +848,14 @@ namespace SWSpec.Installer
 
                                     using (RegistryKey progId = key.CreateSubKey("ProgId"))
                                     {
-                                        if (progId != null) progId.SetValue("", "SWSpec.AddIn.SwAddin");
+                                        if (progId != null) progId.SetValue("", "SWSpec.AddIn");
                                     }
                                 }
+                            }
+
+                            using (RegistryKey progIdKey = baseKey.CreateSubKey(@"Software\Classes\SWSpec.AddIn\CLSID"))
+                            {
+                                if (progIdKey != null) progIdKey.SetValue("", "{" + AddInGuid + "}");
                             }
                         }
                     }

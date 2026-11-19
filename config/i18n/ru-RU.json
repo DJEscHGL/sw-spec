@@ -202,14 +202,14 @@
   },
   "Sheet": {
     "Stamp": {
-      "DeveloperName": "Иванов",
-      "CheckerName": "Петров",
-      "TechControlName": "Сидоров",
-      "NormControlName": "Васильев",
-      "ApproverName": "Михайлов",
-      "Designation": "АБВГ.301182.001",
-      "Name": "Шарнир",
-      "Organization": "АО «ОКБ Конструктор»"
+      "DeveloperName": "",
+      "CheckerName": "",
+      "TechControlName": "",
+      "NormControlName": "",
+      "ApproverName": "",
+      "Designation": "",
+      "Name": "",
+      "Organization": ""
     },
     "Page1Fmt": "Лист {0} из {1} (Форма 2)",
     "Page2Fmt": "Лист {0} из {1} (Форма 2а)"
