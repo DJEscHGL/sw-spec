@@ -4,6 +4,7 @@ using System.Windows.Input;
 using SWSpec.Core.Models;
 using SWSpec.UI.Services;
 using SWSpec.UI.ViewModels;
+using SWSpec.UI.Views;
 
 namespace SWSpec.App.Views;
 
@@ -25,6 +26,7 @@ public partial class MainWindow : Window
         {
             vm.EditStampRequested += OnEditStampRequested;
             vm.ScrollToRowRequested += OnScrollToRowRequested;
+            vm.SelectConfigurationsRequested += OnSelectConfigurationsRequested;
         }
     }
 
@@ -54,6 +56,26 @@ public partial class MainWindow : Window
     private void OnScrollToRowRequested(object? sender, SpecificationRowViewModel row)
     {
         SpecDataGridControl.ScrollToRow(row);
+    }
+
+    private void OnSelectConfigurationsRequested(object? sender, EventArgs e)
+    {
+        if (DataContext is not MainViewModel vm) return;
+
+        var configs = vm.DocumentTree.Configurations;
+        var active = vm.DocumentTree.SelectedConfiguration;
+
+        var selectorVm = new ConfigurationSelectorViewModel(configs, active);
+        var dialog = new ConfigurationSelectorWindow(selectorVm)
+        {
+            Owner = this
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            var selected = selectorVm.GetSelectedConfigurationNames();
+            vm.ApplySelectedConfigurations(selected);
+        }
     }
 
     private void OnTreeSelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)

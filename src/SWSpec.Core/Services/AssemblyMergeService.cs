@@ -38,13 +38,14 @@ public sealed class AssemblyMergeService
     public AssemblyMergeResult MergeIntoDocument(
         SpecificationDocument document,
         SwAssemblySnapshot snapshot,
-        StampProfile? activeStampProfile = null)
+        StampProfile? activeStampProfile = null,
+        bool removeAllMissingCadComponents = true)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(snapshot);
 
         var flatRows = document.GetAllFlatRows();
-        var (mergedRows, result) = MergeFlatRows(flatRows, document.Stamp, snapshot, activeStampProfile);
+        var (mergedRows, result) = MergeFlatRows(flatRows, document.Stamp, snapshot, activeStampProfile, removeAllMissingCadComponents);
 
         document.SourceAssemblyPath  = snapshot.FilePath ?? string.Empty;
         document.ActiveConfiguration = snapshot.ActiveConfiguration ?? string.Empty;
@@ -73,7 +74,8 @@ public sealed class AssemblyMergeService
         IEnumerable<SpecificationRow> existingFlatRows,
         StampData stamp,
         SwAssemblySnapshot snapshot,
-        StampProfile? activeStampProfile = null)
+        StampProfile? activeStampProfile = null,
+        bool removeAllMissingCadComponents = true)
     {
         ArgumentNullException.ThrowIfNull(existingFlatRows);
         ArgumentNullException.ThrowIfNull(stamp);
@@ -85,7 +87,7 @@ public sealed class AssemblyMergeService
         // 2. Классификация и группировка компонентов 1-го уровня + формирование авто-строки «Сборочный чертеж»
         var (incomingItems, unclassified) = BuildIncomingItems(snapshot);
 
-        // 3. Smart Merge с защитой всех IsRowLocked == true строк
+        // 3. Smart Merge с защитой ручных строк и автоудалением удаленных из 3D деталей
         var working = existingFlatRows.Select(r => r.Clone()).ToList();
         var consumedIncoming = new HashSet<int>();
 
@@ -94,8 +96,7 @@ public sealed class AssemblyMergeService
         int removedCount = 0;
         int skippedLockedCount = 0;
 
-        // Проход A: Защищаем заблокированные строки (IsRowLocked == true).
-        // Если входящий компонент совпадает с заблокированной строкой — пропускаем обновление и не создаем дубликат.
+        // Проход A: Отмечаем сматченные заблокированные строки (IsRowLocked == true).
         foreach (var row in working)
         {
             if (!row.IsRowLocked || row.Kind != RowKind.Component)
@@ -111,14 +112,29 @@ public sealed class AssemblyMergeService
             }
         }
 
-        // Проход B: Обновляем разблокированные CAD-строки на месте или удаляем отсутствующие в сборке.
+        // Проход B: Обновляем строки на месте или удаляем отсутствующие в 3D-сборке детали.
         var afterUpdates = new List<SpecificationRow>(working.Count + incomingItems.Count);
         foreach (var row in working)
         {
-            if (row.Kind != RowKind.Component || row.IsRowLocked || !row.IsSolidWorksLinked)
+            if (row.Kind != RowKind.Component || !row.IsSolidWorksLinked)
             {
-                // Заголовки разделов, пустые, резервные, заблокированные и ручные (не-CAD) строки не удаляются и не перезаписываются.
+                // Заголовки разделов, пустые, резервные и чисто ручные (не-CAD) строки сохраняются
                 afterUpdates.Add(row);
+                continue;
+            }
+
+            if (row.IsRowLocked)
+            {
+                var matchLocked = FindMatchingIncomingIndex(row, incomingItems, consumedIncoming);
+                if (matchLocked >= 0 || !removeAllMissingCadComponents)
+                {
+                    afterUpdates.Add(row);
+                }
+                else
+                {
+                    // Деталь была удалена/погашена в 3D сборке SolidWorks — удаляем из таблицы
+                    removedCount++;
+                }
                 continue;
             }
 
@@ -132,6 +148,7 @@ public sealed class AssemblyMergeService
             }
             else
             {
+                // Деталь удалена из CAD
                 removedCount++;
             }
         }

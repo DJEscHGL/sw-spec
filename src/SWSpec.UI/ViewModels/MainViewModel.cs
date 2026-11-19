@@ -70,6 +70,7 @@ public class MainViewModel : ViewModelBase
         // Команды SolidWorks (чтение сборки и обновление выносок чертежа)
         ReadAssemblyCommand  = new RelayCommand(ExecuteReadAssembly);
         UpdateDrawingCommand = new RelayCommand(ExecuteUpdateDrawing);
+        SelectConfigurationsCommand = new RelayCommand(_ => SelectConfigurationsRequested?.Invoke(this, EventArgs.Empty));
 
         SyncInitialData();
         UpdateWindowTitle();
@@ -79,6 +80,7 @@ public class MainViewModel : ViewModelBase
 
     public event EventHandler<StampData>? EditStampRequested;
     public event EventHandler<SpecificationRowViewModel>? ScrollToRowRequested;
+    public event EventHandler? SelectConfigurationsRequested;
 
     #region Свойства главного окна
 
@@ -181,6 +183,7 @@ public class MainViewModel : ViewModelBase
 
     public ICommand ReadAssemblyCommand { get; }
     public ICommand UpdateDrawingCommand { get; }
+    public ICommand SelectConfigurationsCommand { get; }
 
     #endregion
 
@@ -502,7 +505,7 @@ public class MainViewModel : ViewModelBase
 
     private void ExecuteExportPdf()
     {
-        StatusMessage = "Экспорт бланков спецификации в PDF по ГОСТ 2.106...";
+        StatusMessage = "Экспорт бланков спецификации в PDF...";
     }
 
     private void ExecuteReadAssembly()
@@ -552,6 +555,40 @@ public class MainViewModel : ViewModelBase
 
         _selectedStampProfileName = preferred;
         _activeStampProfile = ConfigManager.LoadProfile(preferred);
+    }
+
+    /// <summary>
+    /// Применяет список выбранных пользователем конфигураций (исполнений) сборки:
+    /// переключает между единичной (1 исполнение) и групповой (>1 исполнения) спецификацией.
+    /// </summary>
+    public void ApplySelectedConfigurations(IReadOnlyList<string> selectedConfigs)
+    {
+        if (selectedConfigs == null || selectedConfigs.Count == 0) return;
+
+        if (selectedConfigs.Count > 1)
+        {
+            _document.FormType = SpecificationFormType.GroupA;
+            _document.Configurations.Clear();
+            foreach (var cfg in selectedConfigs)
+            {
+                _document.Configurations.Add(new ConfigurationData
+                {
+                    Name = cfg,
+                    DesignationSuffix = cfg,
+                    IsActive = string.Equals(cfg, _document.ActiveConfiguration, StringComparison.OrdinalIgnoreCase)
+                });
+            }
+            StatusMessage = $"Включен режим групповой спецификации ({selectedConfigs.Count} исполнений)";
+        }
+        else
+        {
+            _document.FormType = SpecificationFormType.Single;
+            _document.ActiveConfiguration = selectedConfigs[0];
+            StatusMessage = $"Активная конфигурация: {selectedConfigs[0]}";
+        }
+
+        DocumentTree.SetConfigurations(selectedConfigs, selectedConfigs[0]);
+        TableEditor.NotifyDocumentModified();
     }
 
     private static ConfigManager? TryCreateConfigManager()

@@ -13,6 +13,7 @@
     <ProjectReference Include="..\SWSpec.Core\SWSpec.Core.csproj" />
     <ProjectReference Include="..\SWSpec.SolidWorks\SWSpec.SolidWorks.csproj" />
     <ProjectReference Include="..\SWSpec.UI\SWSpec.UI.csproj" />
+    <ProjectReference Include="..\SWSpec.AddIn\SWSpec.AddIn.csproj" />
   </ItemGroup>
 
 </Project>

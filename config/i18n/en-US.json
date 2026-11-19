@@ -33,6 +33,7 @@
     "MoveUp": "Move row up (Alt+Up)",
     "MoveDown": "Move row down (Alt+Down)",
     "FormatAll": "Format: Clean extra blanks -> Sort -> Renumber -> Auto-wrap",
+    "SelectConfigs": "Select assembly configurations/executions",
     "Settings": "Settings",
     "PrevPage": "Previous sheet",
     "NextPage": "Next sheet",

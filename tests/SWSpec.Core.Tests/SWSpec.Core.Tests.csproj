@@ -20,6 +20,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\SWSpec.Core\SWSpec.Core.csproj" />
+    <ProjectReference Include="..\..\src\SWSpec.UI\SWSpec.UI.csproj" />
+    <ProjectReference Include="..\..\src\SWSpec.AddIn\SWSpec.AddIn.csproj" />
   </ItemGroup>
 
 </Project>

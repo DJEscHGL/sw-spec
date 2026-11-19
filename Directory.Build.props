@@ -16,7 +16,7 @@
     <Product>SW-Specification</Product>
     <Company>Open Source Community</Company>
     <Authors>SW-Specification Contributors</Authors>
-    <Description>Современный инструмент создания и управления спецификациями по ГОСТ 2.106 для SolidWorks 2020-2026+</Description>
+    <Description>Современный инструмент создания и управления спецификациями для SolidWorks 2020-2026+</Description>
     <Copyright>Copyright © 2026</Copyright>
     <RepositoryUrl>https://github.com/DJEscHGL/sw-spec.git</RepositoryUrl>
     <RepositoryType>git</RepositoryType>

@@ -10,6 +10,7 @@
         Icon="pack://application:,,,/SWSpec.UI;component/Assets/Icons/SWSpec.ico"
         Height="780" Width="1240"
         MinHeight="600" MinWidth="960"
+        WindowState="Maximized"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource Brush.Window.Background}"
         Foreground="{DynamicResource Brush.Text.Primary}">
@@ -267,9 +268,29 @@
                                        FontWeight="Bold"
                                        Foreground="{DynamicResource Brush.Text.Muted}"
                                        Margin="0,0,0,6" />
-                            <ComboBox ItemsSource="{Binding DocumentTree.Configurations}"
-                                      SelectedItem="{Binding DocumentTree.SelectedConfiguration, Mode=TwoWay}"
-                                      Style="{StaticResource Style.ThemedComboBox}" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox Grid.Column="0"
+                                          ItemsSource="{Binding DocumentTree.Configurations}"
+                                          SelectedItem="{Binding DocumentTree.SelectedConfiguration, Mode=TwoWay}"
+                                          Style="{StaticResource Style.ThemedComboBox}" />
+                                <Button Grid.Column="1"
+                                        Command="{Binding SelectConfigurationsCommand}"
+                                        Style="{StaticResource Style.IconToolbarButton}"
+                                        Width="26" Height="26"
+                                        Margin="6,0,0,0"
+                                        ToolTip="Выбрать конфигурации (исполнения)...">
+                                    <Viewbox Width="14" Height="14">
+                                        <Canvas Width="24" Height="24">
+                                            <Path Style="{StaticResource Style.ToolbarIconPath}"
+                                                  Data="M3,5 H21 M3,12 H21 M3,19 H21 M7,5 L7,5.01 M7,12 L7,12.01 M7,19 L7,19.01" />
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
+                            </Grid>
                         </StackPanel>
                     </Border>
 
