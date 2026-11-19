@@ -41,6 +41,7 @@ swxJArticle*
 ## Inno Setup & Packaging Outputs
 installer/Output/
 installer/InnoSetup/Output/
+installer/Native/*.exe
 Output/
 dist/
 publish/
