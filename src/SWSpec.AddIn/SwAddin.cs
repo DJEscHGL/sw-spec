@@ -57,7 +57,14 @@ public class SwAddin : ISwAddin
             _drawingUpdater = new SolidWorksDrawingUpdater(_connector);
 
             // 2. Регистрация меню в SolidWorks
-            _iSwApp.SetAddinCallbackInfo2(0L, this, _addinCookie);
+            try
+            {
+                _iSwApp.SetAddinCallbackInfo2(0L, this, _addinCookie);
+            }
+            catch
+            {
+                try { _iSwApp.SetAddinCallbackInfo(0, this, _addinCookie); } catch { }
+            }
             RegisterMenu(_iSwApp, _addinCookie);
 
             return true;
@@ -220,17 +227,11 @@ public class SwAddin : ISwAddin
         _iCmdMgr = swApp.GetCommandManager(cookie);
         if (_iCmdMgr == null) return;
 
-        string lang = "russian";
-        try { lang = swApp.GetCurrentLanguage(); } catch { }
-        string toolsMenu = (lang != null && lang.IndexOf("russ", StringComparison.OrdinalIgnoreCase) >= 0)
-            ? "Инструменты" : "Tools";
-        string groupTitle = toolsMenu + "\\SW-Спецификация";
-
         int errors = 0;
         var cmdGroup = _iCmdMgr.CreateCommandGroup2(
             CommandGroupId,
-            groupTitle,
             "SW-Спецификация",
+            "Редактор и генератор спецификаций",
             "Редактор и генератор спецификаций ГОСТ",
             -1,
             true,

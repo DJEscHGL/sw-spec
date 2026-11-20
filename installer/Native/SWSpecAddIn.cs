@@ -16,7 +16,7 @@ namespace SWSpec.AddIn
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface ISwAddin
     {
-        bool ConnectToSW(object ThisSW, int Cookie);
+        bool ConnectToSW([MarshalAs(UnmanagedType.IDispatch)] object ThisSW, int Cookie);
         bool DisconnectFromSW();
     }
 
@@ -30,6 +30,46 @@ namespace SWSpec.AddIn
         private object _swApp;
         private object _cmdMgr;
         private int _cookie;
+
+        public SwAddin()
+        {
+            Log("SwAddin COM instance created.");
+        }
+
+        private static void Log(string msg)
+        {
+            string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " [SWSpecAddIn] " + msg + Environment.NewLine;
+            // 1. Try assembly directory
+            try
+            {
+                string asmDir = Path.GetDirectoryName(typeof(SwAddin).Assembly.Location);
+                if (!string.IsNullOrEmpty(asmDir) && Directory.Exists(asmDir))
+                    File.AppendAllText(Path.Combine(asmDir, "addin.log"), line);
+            }
+            catch { }
+
+            // 2. Try ProgramData (всегда доступен всем процессам)
+            try
+            {
+                string pd = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SWSpec");
+                if (!Directory.Exists(pd)) Directory.CreateDirectory(pd);
+                File.AppendAllText(Path.Combine(pd, "addin.log"), line);
+            }
+            catch { }
+
+            // 3. Try User Profile LocalAppData
+            try
+            {
+                string user = Environment.GetEnvironmentVariable("USERPROFILE");
+                if (!string.IsNullOrEmpty(user))
+                {
+                    string dir = Path.Combine(user, "AppData", "Local", "SWSpec");
+                    if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                    File.AppendAllText(Path.Combine(dir, "addin.log"), line);
+                }
+            }
+            catch { }
+        }
 
         [ComRegisterFunction]
         public static void RegisterFunction(Type t)
@@ -102,85 +142,109 @@ namespace SWSpec.AddIn
             catch { }
         }
 
-        public bool ConnectToSW(object ThisSW, int Cookie)
+        public bool ConnectToSW([MarshalAs(UnmanagedType.IDispatch)] object ThisSW, int Cookie)
         {
+            Log("ConnectToSW called: Cookie=" + Cookie + ", ThisSW=" + (ThisSW != null ? "Not-Null" : "NULL"));
             _swApp = ThisSW;
             _cookie = Cookie;
-            if (_swApp == null) return false;
+            if (_swApp == null)
+            {
+                Log("ConnectToSW aborted: _swApp is null.");
+                return false;
+            }
 
             try
             {
                 dynamic sw = _swApp;
-                sw.SetAddinCallbackInfo2(0L, this, _cookie);
 
+                // 1. Регистрация интерфейса обратных вызовов
+                try
+                {
+                    bool cbRes = sw.SetAddinCallbackInfo2(0L, this, _cookie);
+                    Log("SetAddinCallbackInfo2 result: " + cbRes);
+                }
+                catch (Exception exCb2)
+                {
+                    Log("SetAddinCallbackInfo2 threw: " + exCb2.Message + ", trying SetAddinCallbackInfo...");
+                    try
+                    {
+                        bool cbRes1 = sw.SetAddinCallbackInfo(0, this, _cookie);
+                        Log("SetAddinCallbackInfo result: " + cbRes1);
+                    }
+                    catch (Exception exCb1)
+                    {
+                        Log("SetAddinCallbackInfo threw: " + exCb1.Message);
+                    }
+                }
+
+                // 2. Получение диспетчера команд
                 dynamic mgr = sw.GetCommandManager(_cookie);
                 _cmdMgr = mgr;
+                Log("GetCommandManager returned: " + (mgr != null ? "Valid" : "NULL"));
 
                 if (mgr != null)
                 {
-                    string lang = "russian";
-                    try
-                    {
-                        lang = (string)sw.GetCurrentLanguage();
-                    }
-                    catch { }
-
-                    string toolsMenuName = (lang != null && lang.IndexOf("russ", StringComparison.OrdinalIgnoreCase) >= 0)
-                        ? "Инструменты"
-                        : "Tools";
-                    string groupTitle = toolsMenuName + "\\SW-Спецификация";
-
+                    // В SolidWorks API Title задается как "SW-Спецификация" (без префикса меню).
+                    // Свойство HasMenu = true автоматически размещает подменю в системном меню "Инструменты".
                     int errors = 0;
                     dynamic cmdGroup = mgr.CreateCommandGroup2(
                         CommandGroupId,
-                        groupTitle,
                         "SW-Спецификация",
+                        "Редактор и генератор спецификаций",
                         "Редактор и генератор спецификаций ГОСТ",
                         -1,
                         true,
                         ref errors);
+
+                    Log("CreateCommandGroup2 returned: " + (cmdGroup != null ? "Valid" : "NULL") + ", errors=" + errors);
 
                     if (cmdGroup != null)
                     {
                         cmdGroup.HasMenu = true;
                         cmdGroup.HasToolbar = false;
 
-                        cmdGroup.AddCommandItem2(
+                        int c1 = cmdGroup.AddCommandItem2(
                             "Открыть спецификацию...",
                             -1,
                             "Открыть или создать спецификацию для активного документа",
                             "Открыть спецификацию",
                             -1,
                             "OpenSpecification",
-                            "", // Без EnableMethod для предотвращения сбоев CHECKS_ENABLE_WITH_LOG
+                            "", // Без EnableMethod для исключения CHECKS_ENABLE сбоев
                             1,
                             1); // swMenuItem = 1
+                        Log("AddCommandItem2(OpenSpecification) returned: " + c1);
 
-                        cmdGroup.AddCommandItem2(
+                        int c2 = cmdGroup.AddCommandItem2(
                             "Обновить позиции в чертеже",
                             -1,
                             "Расставить или обновить позиции в активном чертеже",
                             "Обновить позиции в чертеже",
                             -1,
                             "UpdateBOMPositions",
-                            "", // Без EnableMethod для предотвращения сбоев CHECKS_ENABLE_WITH_LOG
+                            "", // Без EnableMethod для исключения CHECKS_ENABLE сбоев
                             2,
                             1); // swMenuItem = 1
+                        Log("AddCommandItem2(UpdateBOMPositions) returned: " + c2);
 
-                        cmdGroup.Activate();
+                        bool act = cmdGroup.Activate();
+                        Log("cmdGroup.Activate returned: " + act);
                     }
                 }
 
+                Log("ConnectToSW SUCCESS.");
                 return true;
             }
-            catch
+            catch (Exception ex)
             {
+                Log("EXCEPTION in ConnectToSW: " + ex.ToString());
                 return false;
             }
         }
 
         public bool DisconnectFromSW()
         {
+            Log("DisconnectFromSW called.");
             try
             {
                 if (_cmdMgr != null)
@@ -192,10 +256,12 @@ namespace SWSpec.AddIn
 
                 _swApp = null;
                 GC.Collect();
+                Log("DisconnectFromSW completed.");
                 return true;
             }
-            catch
+            catch (Exception ex)
             {
+                Log("EXCEPTION in DisconnectFromSW: " + ex.Message);
                 return false;
             }
         }
