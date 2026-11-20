@@ -191,16 +191,16 @@ namespace SWSpec.Launcher
             }
 
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            string scriptPath = Path.Combine(baseDir, "run_preview.ps1");
-            if (!File.Exists(scriptPath))
-            {
-                scriptPath = Path.Combine(baseDir, "bin\\run_preview.ps1");
-            }
+            string scriptPath = Path.Combine(baseDir, "SWSpec.App.ps1");
+            if (!File.Exists(scriptPath)) scriptPath = Path.Combine(baseDir, "SWSpec.ps1");
+            if (!File.Exists(scriptPath)) scriptPath = Path.Combine(baseDir, "run_preview.ps1");
+            if (!File.Exists(scriptPath)) scriptPath = Path.Combine(baseDir, "bin\\SWSpec.App.ps1");
+            if (!File.Exists(scriptPath)) scriptPath = Path.Combine(baseDir, "bin\\run_preview.ps1");
 
             if (!File.Exists(scriptPath))
             {
-                LauncherLogger.Error("Launcher", "Script run_preview.ps1 not found in: " + baseDir);
-                MessageBox.Show("Не найден рабочий скрипт запуска:\n" + scriptPath, "SW-Specification", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                LauncherLogger.Error("Launcher", "Main application script not found in: " + baseDir);
+                MessageBox.Show("Не найден рабочий скрипт приложения SWSpec.App.ps1:\n" + scriptPath, "SW-Specification", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
 

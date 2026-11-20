@@ -109,7 +109,9 @@ Write-Host "Generating Add-In registry scripts..." -ForegroundColor Yellow
 # 6. Populate Payload
 Write-Host "Populating installation payload..." -ForegroundColor Yellow
 
-# Core runtime script
+# Core application runtime scripts
+Copy-Item -Path (Join-Path $rootDir "SWSpec.App.ps1") -Destination (Join-Path $stageDir "SWSpec.App.ps1") -Force
+Copy-Item -Path (Join-Path $rootDir "SWSpec.bat") -Destination (Join-Path $stageDir "SWSpec.bat") -Force
 Copy-Item -Path (Join-Path $rootDir "run_preview.ps1") -Destination (Join-Path $stageDir "run_preview.ps1") -Force
 Copy-Item -Path (Join-Path $rootDir "run_preview.bat") -Destination (Join-Path $stageDir "run_preview.bat") -Force
 
