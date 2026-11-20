@@ -204,7 +204,7 @@ namespace SWSpec.Launcher
                 return 1;
             }
 
-            string extraArgs = (args != null && args.Length > 0) ? " " + string.Join(" ", args) : "";
+            string extraArgs = FormatCommandLineArguments(args);
             ProcessStartInfo psi = new ProcessStartInfo();
             psi.FileName = "powershell.exe";
             psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + scriptPath + "\"" + extraArgs;
@@ -429,6 +429,31 @@ namespace SWSpec.Launcher
                 if (string.Equals(args[i], flag, StringComparison.OrdinalIgnoreCase)) return true;
             }
             return false;
+        }
+
+        private static string FormatCommandLineArguments(string[] args)
+        {
+            if (args == null || args.Length == 0) return string.Empty;
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            for (int i = 0; i < args.Length; i++)
+            {
+                string arg = args[i];
+                if (string.IsNullOrEmpty(arg))
+                {
+                    sb.Append(" \"\"");
+                    continue;
+                }
+                sb.Append(' ');
+                if (arg.IndexOfAny(new char[] { ' ', '\t', '\"' }) >= 0)
+                {
+                    sb.Append('\"').Append(arg.Replace("\"", "\\\"")).Append('\"');
+                }
+                else
+                {
+                    sb.Append(arg);
+                }
+            }
+            return sb.ToString();
         }
 
         public static void GenerateRegScripts(string outDir)

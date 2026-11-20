@@ -224,7 +224,7 @@ namespace SWSpec.AddIn
     [ProgId("SWSpec.AddIn")]
     public class SwAddin : ISwAddin, ISWSpecAddIn
     {
-        private const int CommandGroupId = 2026;
+        private const int CommandGroupId = 2027; // Инкремент для сброса устаревшего кэша команд в SolidWorks
         private ISldWorks _swApp;
         private ICommandManager _cmdMgr;
         private int _cookie;
@@ -408,6 +408,14 @@ namespace SWSpec.AddIn
 
                 if (mgr != null)
                 {
+                    // Предварительное удаление старых групп для предотвращения swCreateCommandGroup_AlreadyExists (errors=1)
+                    try
+                    {
+                        mgr.RemoveCommandGroup2(2026, true);
+                        mgr.RemoveCommandGroup2(CommandGroupId, true);
+                    }
+                    catch { }
+
                     // В SolidWorks API Title задается как "SW-Спецификация".
                     // Свойство HasMenu = true автоматически размещает подменю в системном меню "Инструменты".
                     int errors = 0;
@@ -551,7 +559,8 @@ namespace SWSpec.AddIn
                     try
                     {
                         _cmdMgr.RemoveCommandGroup2(CommandGroupId, true);
-                        AddInLogger.Info("AddIn", "RemoveCommandGroup2(2026) succeeded.");
+                        _cmdMgr.RemoveCommandGroup2(2026, true);
+                        AddInLogger.Info("AddIn", "RemoveCommandGroup2 succeeded.");
                     }
                     catch (Exception exRm)
                     {
@@ -587,6 +596,27 @@ namespace SWSpec.AddIn
                     {
                         ModelDoc2 doc = _swApp.IActiveDoc2;
                         if (doc == null) doc = _swApp.ActiveDoc as ModelDoc2;
+                        if (doc == null)
+                        {
+                            try
+                            {
+                                object[] docs = _swApp.GetDocuments() as object[];
+                                if (docs != null)
+                                {
+                                    foreach (object d in docs)
+                                    {
+                                        ModelDoc2 md = d as ModelDoc2;
+                                        if (md != null && md.GetType() == 2) // swDocASSEMBLY
+                                        {
+                                            doc = md;
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                            catch { }
+                        }
+
                         if (doc != null)
                         {
                             docType = doc.GetType();

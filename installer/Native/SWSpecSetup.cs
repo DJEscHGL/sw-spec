@@ -997,23 +997,7 @@ namespace SWSpec.Installer
                 }
             }
 
-            // Silent headless install
-            if (silent)
-            {
-                string targetDir = !string.IsNullOrEmpty(customDir) ? customDir : GetDefaultInstallDir();
-                try
-                {
-                    InstallCore(targetDir, true, true, true, true, null);
-                    return 0;
-                }
-                catch (Exception ex)
-                {
-                    try { File.WriteAllText("install_error.log", ex.ToString()); } catch { }
-                    return 1;
-                }
-            }
-
-            // Interactive GUI mode: if installing to Program Files and not elevated, prompt UAC elevation
+            // If installing to Program Files and not elevated, prompt UAC elevation
             if (!IsAdministrator() && !HasFlag(args, "--no-elevate"))
             {
                 try
@@ -1029,12 +1013,29 @@ namespace SWSpec.Installer
                     Process p = Process.Start(psi);
                     if (p != null)
                     {
-                        return 0; // successfully launched elevated installer
+                        p.WaitForExit();
+                        return p.ExitCode;
                     }
                 }
                 catch
                 {
                     // User declined UAC prompt; continue as current user
+                }
+            }
+
+            // Silent headless install
+            if (silent)
+            {
+                string targetDir = !string.IsNullOrEmpty(customDir) ? customDir : GetDefaultInstallDir();
+                try
+                {
+                    InstallCore(targetDir, true, true, true, true, null);
+                    return 0;
+                }
+                catch (Exception ex)
+                {
+                    try { File.WriteAllText("install_error.log", ex.ToString()); } catch { }
+                    return 1;
                 }
             }
 
