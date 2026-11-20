@@ -43,6 +43,7 @@ installer/Output/
 installer/InnoSetup/Output/
 installer/Native/*.exe
 installer/Native/*.dll
+installer/Native/lib/
 Output/
 dist/
 publish/

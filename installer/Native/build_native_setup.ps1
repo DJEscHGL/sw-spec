@@ -75,12 +75,27 @@ if ($LASTEXITCODE -ne 0) { throw "Compilation of uninstall.exe failed!" }
 Write-Host "Compiling SWSpec.AddIn.dll..." -ForegroundColor Yellow
 $addinCs = Join-Path $scriptDir "SWSpecAddIn.cs"
 $addinOut = Join-Path $stageDir "SWSpec.AddIn.dll"
+$libDir = Join-Path $scriptDir "lib"
+$swInterop = Join-Path $libDir "SolidWorks.Interop.sldworks.dll"
+$swPubInterop = Join-Path $libDir "SolidWorks.Interop.swpublished.dll"
+$swConstInterop = Join-Path $libDir "SolidWorks.Interop.swconst.dll"
+
+if (-not (Test-Path $swInterop)) {
+    $swDefaultDir = "C:\Program Files\SOLIDWORKS Corp\SOLIDWORKS"
+    $swInterop = Join-Path $swDefaultDir "SolidWorks.Interop.sldworks.dll"
+    $swPubInterop = Join-Path $swDefaultDir "SolidWorks.Interop.swpublished.dll"
+    $swConstInterop = Join-Path $swDefaultDir "SolidWorks.Interop.swconst.dll"
+}
+
 $cscArgs = @(
     "/target:library",
     "/optimize+",
     "/platform:x64",
     "/out:$addinOut",
-    "/r:System.Windows.Forms.dll,System.Drawing.dll,Microsoft.CSharp.dll",
+    "/r:System.Windows.Forms.dll,System.Drawing.dll",
+    "/link:$swInterop",
+    "/link:$swPubInterop",
+    "/link:$swConstInterop",
     "$addinCs"
 )
 & $csc $cscArgs

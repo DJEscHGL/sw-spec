@@ -4,22 +4,12 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using SolidWorks.Interop.sldworks;
+using SolidWorks.Interop.swpublished;
+using SolidWorks.Interop.swconst;
 
 namespace SWSpec.AddIn
 {
-    /// <summary>
-    /// Официальный COM-интерфейс надстроек SolidWorks (версии 2020-2026+).
-    /// Строго IUnknown vtable (соответствие SolidWorks.Interop.swpublished.dll).
-    /// </summary>
-    [ComImport]
-    [Guid("DA306A0D-EAC5-4406-8610-B1DA805D9270")]
-    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    public interface ISwAddin
-    {
-        bool ConnectToSW([MarshalAs(UnmanagedType.IDispatch)] object ThisSW, int Cookie);
-        bool DisconnectFromSW();
-    }
-
     [Guid("4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10")]
     [ComVisible(true)]
     [ClassInterface(ClassInterfaceType.AutoDispatch)]
@@ -27,8 +17,8 @@ namespace SWSpec.AddIn
     public class SwAddin : ISwAddin
     {
         private const int CommandGroupId = 2026;
-        private object _swApp;
-        private object _cmdMgr;
+        private ISldWorks _swApp;
+        private ICommandManager _cmdMgr;
         private int _cookie;
 
         public SwAddin()
@@ -38,7 +28,7 @@ namespace SWSpec.AddIn
 
         private static void Log(string msg)
         {
-            string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " [SWSpecAddIn] " + msg + Environment.NewLine;
+            string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " [SWSpecAddIn] " + msg + System.Environment.NewLine;
             // 1. Try assembly directory
             try
             {
@@ -51,7 +41,7 @@ namespace SWSpec.AddIn
             // 2. Try ProgramData (всегда доступен всем процессам)
             try
             {
-                string pd = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SWSpec");
+                string pd = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.CommonApplicationData), "SWSpec");
                 if (!Directory.Exists(pd)) Directory.CreateDirectory(pd);
                 File.AppendAllText(Path.Combine(pd, "addin.log"), line);
             }
@@ -60,7 +50,7 @@ namespace SWSpec.AddIn
             // 3. Try User Profile LocalAppData
             try
             {
-                string user = Environment.GetEnvironmentVariable("USERPROFILE");
+                string user = System.Environment.GetEnvironmentVariable("USERPROFILE");
                 if (!string.IsNullOrEmpty(user))
                 {
                     string dir = Path.Combine(user, "AppData", "Local", "SWSpec");
@@ -145,22 +135,20 @@ namespace SWSpec.AddIn
         public bool ConnectToSW([MarshalAs(UnmanagedType.IDispatch)] object ThisSW, int Cookie)
         {
             Log("ConnectToSW called: Cookie=" + Cookie + ", ThisSW=" + (ThisSW != null ? "Not-Null" : "NULL"));
-            _swApp = ThisSW;
+            _swApp = ThisSW as ISldWorks;
             _cookie = Cookie;
             if (_swApp == null)
             {
-                Log("ConnectToSW aborted: _swApp is null.");
+                Log("ConnectToSW aborted: _swApp is null or not ISldWorks.");
                 return false;
             }
 
             try
             {
-                dynamic sw = _swApp;
-
-                // 1. Регистрация интерфейса обратных вызовов
+                // 1. Регистрация интерфейса обратных вызовов (строго типизированный COM RCW)
                 try
                 {
-                    bool cbRes = sw.SetAddinCallbackInfo2(0L, this, _cookie);
+                    bool cbRes = _swApp.SetAddinCallbackInfo2(0L, this, _cookie);
                     Log("SetAddinCallbackInfo2 result: " + cbRes);
                 }
                 catch (Exception exCb2)
@@ -168,7 +156,7 @@ namespace SWSpec.AddIn
                     Log("SetAddinCallbackInfo2 threw: " + exCb2.Message + ", trying SetAddinCallbackInfo...");
                     try
                     {
-                        bool cbRes1 = sw.SetAddinCallbackInfo(0, this, _cookie);
+                        bool cbRes1 = _swApp.SetAddinCallbackInfo(0, this, _cookie);
                         Log("SetAddinCallbackInfo result: " + cbRes1);
                     }
                     catch (Exception exCb1)
@@ -178,7 +166,7 @@ namespace SWSpec.AddIn
                 }
 
                 // 2. Получение диспетчера команд
-                dynamic mgr = sw.GetCommandManager(_cookie);
+                ICommandManager mgr = (ICommandManager)_swApp.GetCommandManager(_cookie);
                 _cmdMgr = mgr;
                 Log("GetCommandManager returned: " + (mgr != null ? "Valid" : "NULL"));
 
@@ -187,7 +175,7 @@ namespace SWSpec.AddIn
                     // В SolidWorks API Title задается как "SW-Спецификация" (без префикса меню).
                     // Свойство HasMenu = true автоматически размещает подменю в системном меню "Инструменты".
                     int errors = 0;
-                    dynamic cmdGroup = mgr.CreateCommandGroup2(
+                    ICommandGroup cmdGroup = mgr.CreateCommandGroup2(
                         CommandGroupId,
                         "SW-Спецификация",
                         "Редактор и генератор спецификаций",
@@ -212,7 +200,7 @@ namespace SWSpec.AddIn
                             "OpenSpecification",
                             "", // Без EnableMethod для исключения CHECKS_ENABLE сбоев
                             1,
-                            1); // swMenuItem = 1
+                            (int)swCommandItemType_e.swMenuItem);
                         Log("AddCommandItem2(OpenSpecification) returned: " + c1);
 
                         int c2 = cmdGroup.AddCommandItem2(
@@ -224,7 +212,7 @@ namespace SWSpec.AddIn
                             "UpdateBOMPositions",
                             "", // Без EnableMethod для исключения CHECKS_ENABLE сбоев
                             2,
-                            1); // swMenuItem = 1
+                            (int)swCommandItemType_e.swMenuItem);
                         Log("AddCommandItem2(UpdateBOMPositions) returned: " + c2);
 
                         bool act = cmdGroup.Activate();
@@ -249,8 +237,7 @@ namespace SWSpec.AddIn
             {
                 if (_cmdMgr != null)
                 {
-                    dynamic mgr = _cmdMgr;
-                    mgr.RemoveCommandGroup2(CommandGroupId, true);
+                    _cmdMgr.RemoveCommandGroup2(CommandGroupId, true);
                     _cmdMgr = null;
                 }
 
@@ -361,7 +348,7 @@ namespace SWSpec.AddIn
 
             try
             {
-                string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                string pf = System.Environment.GetFolderPath(System.Environment.SpecialFolder.ProgramFiles);
                 string path = Path.Combine(pf, "SWSpec", "SWSpec.exe");
                 if (File.Exists(path)) return path;
             }
@@ -369,7 +356,7 @@ namespace SWSpec.AddIn
 
             try
             {
-                string local = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SWSpec", "SWSpec.exe");
+                string local = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData), "SWSpec", "SWSpec.exe");
                 if (File.Exists(local)) return local;
             }
             catch { }
