@@ -9,16 +9,14 @@ namespace SWSpec.AddIn
 {
     /// <summary>
     /// Официальный COM-интерфейс надстроек SolidWorks (версии 2020-2026+).
+    /// Строго IUnknown vtable (соответствие SolidWorks.Interop.swpublished.dll).
     /// </summary>
     [ComImport]
     [Guid("DA306A0D-EAC5-4406-8610-B1DA805D9270")]
-    [InterfaceType(ComInterfaceType.InterfaceIsDual)]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     public interface ISwAddin
     {
-        [DispId(1)]
-        bool ConnectToSW([MarshalAs(UnmanagedType.IDispatch)] object ThisSW, int Cookie);
-
-        [DispId(2)]
+        bool ConnectToSW(object ThisSW, int Cookie);
         bool DisconnectFromSW();
     }
 
@@ -28,7 +26,7 @@ namespace SWSpec.AddIn
     [ProgId("SWSpec.AddIn")]
     public class SwAddin : ISwAddin
     {
-        private const int CommandGroupId = 1050;
+        private const int CommandGroupId = 2026;
         private object _swApp;
         private object _cmdMgr;
         private int _cookie;
@@ -113,19 +111,31 @@ namespace SWSpec.AddIn
             try
             {
                 dynamic sw = _swApp;
-                sw.SetAddinCallbackInfo2(0, this, _cookie);
+                sw.SetAddinCallbackInfo2(0L, this, _cookie);
 
                 dynamic mgr = sw.GetCommandManager(_cookie);
                 _cmdMgr = mgr;
 
                 if (mgr != null)
                 {
+                    string lang = "russian";
+                    try
+                    {
+                        lang = (string)sw.GetCurrentLanguage();
+                    }
+                    catch { }
+
+                    string toolsMenuName = (lang != null && lang.IndexOf("russ", StringComparison.OrdinalIgnoreCase) >= 0)
+                        ? "Инструменты"
+                        : "Tools";
+                    string groupTitle = toolsMenuName + "\\SW-Спецификация";
+
                     int errors = 0;
                     dynamic cmdGroup = mgr.CreateCommandGroup2(
                         CommandGroupId,
+                        groupTitle,
                         "SW-Спецификация",
-                        "Команды управления спецификацией",
-                        "Редактор и генератор спецификаций",
+                        "Редактор и генератор спецификаций ГОСТ",
                         -1,
                         true,
                         ref errors);
@@ -135,24 +145,6 @@ namespace SWSpec.AddIn
                         cmdGroup.HasMenu = true;
                         cmdGroup.HasToolbar = false;
 
-                        string lang = "russian";
-                        try
-                        {
-                            lang = (string)sw.GetCurrentLanguage();
-                        }
-                        catch { }
-
-                        string toolsMenuName = (lang != null && lang.IndexOf("russ", StringComparison.OrdinalIgnoreCase) >= 0)
-                            ? "Инструменты"
-                            : "Tools";
-
-                        try
-                        {
-                            cmdGroup.MenuParentLabel = toolsMenuName;
-                            cmdGroup.MenuPosition = -1;
-                        }
-                        catch { }
-
                         cmdGroup.AddCommandItem2(
                             "Открыть спецификацию...",
                             -1,
@@ -160,7 +152,7 @@ namespace SWSpec.AddIn
                             "Открыть спецификацию",
                             -1,
                             "OpenSpecification",
-                            "EnableForAssemblyOrDrawing",
+                            "", // Без EnableMethod для предотвращения сбоев CHECKS_ENABLE_WITH_LOG
                             1,
                             1); // swMenuItem = 1
 
@@ -171,7 +163,7 @@ namespace SWSpec.AddIn
                             "Обновить позиции в чертеже",
                             -1,
                             "UpdateBOMPositions",
-                            "EnableForDrawing",
+                            "", // Без EnableMethod для предотвращения сбоев CHECKS_ENABLE_WITH_LOG
                             2,
                             1); // swMenuItem = 1
 

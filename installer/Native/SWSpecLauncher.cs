@@ -240,13 +240,12 @@ namespace SWSpec.Launcher
 
         public static void GenerateRegScripts(string outDir)
         {
-            string dll = Path.Combine(outDir, "SWSpec.AddIn.dll").Replace(@"\", @"\\");
-            string codebase = "file:///" + Path.Combine(outDir, "SWSpec.AddIn.dll").Replace('\\', '/');
+            string codebase = "file:///C:/Program Files/SWSpec/SWSpec.AddIn.dll";
             string install = "Windows Registry Editor Version 5.00\r\n\r\n" +
                 "[HKEY_CURRENT_USER\\Software\\SolidWorks\\AddIns\\{" + AddInGuid + "}]\r\n" +
+                "@=dword:00000001\r\n" +
                 "\"Title\"=\"" + DefaultTitle + "\"\r\n" +
-                "\"Description\"=\"" + DefaultDescription + "\"\r\n" +
-                "\"Default\"=dword:00000001\r\n\r\n" +
+                "\"Description\"=\"" + DefaultDescription + "\"\r\n\r\n" +
                 "[HKEY_CURRENT_USER\\Software\\SolidWorks\\AddInsStartup\\{" + AddInGuid + "}]\r\n" +
                 "@=dword:00000001\r\n\r\n" +
                 "[HKEY_CURRENT_USER\\Software\\Classes\\CLSID\\{" + AddInGuid + "}]\r\n" +
@@ -259,13 +258,15 @@ namespace SWSpec.Launcher
                 "\"RuntimeVersion\"=\"v4.0.30319\"\r\n" +
                 "\"CodeBase\"=\"" + codebase + "\"\r\n\r\n" +
                 "[HKEY_CURRENT_USER\\Software\\Classes\\CLSID\\{" + AddInGuid + "}\\ProgId]\r\n" +
-                "@=\"SWSpec.AddIn.SwAddin\"\r\n";
+                "@=\"SWSpec.AddIn.SwAddin\"\r\n\r\n" +
+                "[HKEY_CURRENT_USER\\Software\\Classes\\SWSpec.AddIn\\CLSID]\r\n" +
+                "@=\"{" + AddInGuid + "}\"\r\n";
 
             string uninstall = "Windows Registry Editor Version 5.00\r\n\r\n" +
                 "[-HKEY_CURRENT_USER\\Software\\SolidWorks\\AddIns\\{" + AddInGuid + "}]\r\n" +
-                "[-HKEY_CURRENT_USER\\Software\\Classes\\CLSID\\{" + AddInGuid + "}]\r\n\r\n" +
-                "[HKEY_CURRENT_USER\\Software\\SolidWorks\\AddInsStartup]\r\n" +
-                "\"{" + AddInGuid + "}\"=-\r\n";
+                "[-HKEY_CURRENT_USER\\Software\\SolidWorks\\AddInsStartup\\{" + AddInGuid + "}]\r\n" +
+                "[-HKEY_CURRENT_USER\\Software\\Classes\\CLSID\\{" + AddInGuid + "}]\r\n" +
+                "[-HKEY_CURRENT_USER\\Software\\Classes\\SWSpec.AddIn]\r\n";
 
             File.WriteAllText(Path.Combine(outDir, "install_addin.reg"), install);
             File.WriteAllText(Path.Combine(outDir, "uninstall_addin.reg"), uninstall);

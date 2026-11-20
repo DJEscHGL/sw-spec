@@ -37,7 +37,7 @@ public sealed class AddInUiHost
     }
 
     /// <summary>
-    /// Получает дескриптор главного окна SolidWorks (HWND).
+    /// Получает дескриптор главного окна SolidWorks (HWND x64).
     /// </summary>
     public IntPtr GetSolidWorksHwnd()
     {
@@ -46,7 +46,7 @@ public sealed class AddInUiHost
             var frame = (IFrame)_swApp.IFrameObject();
             if (frame != null)
             {
-                return (IntPtr)frame.GetHWnd();
+                return new IntPtr(frame.GetHWndx64());
             }
         }
         catch

@@ -24,7 +24,7 @@ namespace SWSpec.AddIn;
 [Description(AddInRegistry.DefaultDescription)]
 public class SwAddin : ISwAddin
 {
-    private const int CommandGroupId = 1050;
+    private const int CommandGroupId = 2026;
 
     private ISldWorks? _iSwApp;
     private ICommandManager? _iCmdMgr;
@@ -57,7 +57,7 @@ public class SwAddin : ISwAddin
             _drawingUpdater = new SolidWorksDrawingUpdater(_connector);
 
             // 2. Регистрация меню в SolidWorks
-            _iSwApp.SetAddinCallbackInfo2(0, this, _addinCookie);
+            _iSwApp.SetAddinCallbackInfo2(0L, this, _addinCookie);
             RegisterMenu(_iSwApp, _addinCookie);
 
             return true;
@@ -220,22 +220,30 @@ public class SwAddin : ISwAddin
         _iCmdMgr = swApp.GetCommandManager(cookie);
         if (_iCmdMgr == null) return;
 
+        string lang = "russian";
+        try { lang = swApp.GetCurrentLanguage(); } catch { }
+        string toolsMenu = (lang != null && lang.IndexOf("russ", StringComparison.OrdinalIgnoreCase) >= 0)
+            ? "Инструменты" : "Tools";
+        string groupTitle = toolsMenu + "\\SW-Спецификация";
+
         int errors = 0;
         var cmdGroup = _iCmdMgr.CreateCommandGroup2(
             CommandGroupId,
+            groupTitle,
             "SW-Спецификация",
-            "Команды управления спецификацией",
-            "Редактор и генератор спецификаций",
+            "Редактор и генератор спецификаций ГОСТ",
             -1,
             true,
             ref errors);
 
         if (cmdGroup == null) return;
 
-        // По требованию пользователя: меню без лишних вкладок в ленте
+        // Меню без лишних вкладок в ленте
         cmdGroup.HasMenu = true;
         cmdGroup.HasToolbar = false;
 
+        // Команды регистрируются с пустой строкой в качестве EnableMethod,
+        // чтобы SolidWorks не выполнял CHECKS_ENABLE_WITH_LOG при переключении документов
         cmdGroup.AddCommandItem2(
             "Редактировать спецификацию...",
             -1,
@@ -243,7 +251,7 @@ public class SwAddin : ISwAddin
             "Редактировать спецификацию",
             -1,
             nameof(EditSpecification),
-            nameof(EnableForAssemblyOrDrawing),
+            "",
             1,
             (int)swCommandItemType_e.swMenuItem);
 
@@ -254,7 +262,7 @@ public class SwAddin : ISwAddin
             "Синхронизировать свойства",
             -1,
             nameof(SyncProperties),
-            nameof(EnableForAssemblyOrDrawing),
+            "",
             2,
             (int)swCommandItemType_e.swMenuItem);
 
@@ -265,7 +273,7 @@ public class SwAddin : ISwAddin
             "Расставить позиции в чертеже",
             -1,
             nameof(UpdateBOMTable),
-            nameof(EnableForDrawing),
+            "",
             3,
             (int)swCommandItemType_e.swMenuItem);
 
@@ -276,7 +284,7 @@ public class SwAddin : ISwAddin
             "Настройки",
             -1,
             nameof(OpenSettings),
-            nameof(EnableAlways),
+            "",
             4,
             (int)swCommandItemType_e.swMenuItem);
 
