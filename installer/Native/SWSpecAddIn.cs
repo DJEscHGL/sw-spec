@@ -1,7 +1,9 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Forms;
 using Microsoft.Win32;
 using SolidWorks.Interop.sldworks;
@@ -586,89 +588,252 @@ namespace SWSpec.AddIn
             try
             {
                 AddInLogger.Info("AddIn", "TransferDataToSpecification command invoked by user.");
-                string activeDocPath = "";
-                string activeDocTitle = "";
-                int docType = 0;
-
-                try
+                if (_swApp == null)
                 {
-                    if (_swApp != null)
+                    MessageBox.Show("SolidWorks API недоступен.", "SW-Спецификация", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
+                ModelDoc2 doc = _swApp.IActiveDoc2;
+                if (doc == null) doc = _swApp.ActiveDoc as ModelDoc2;
+                if (doc == null)
+                {
+                    try
                     {
-                        ModelDoc2 doc = _swApp.IActiveDoc2;
-                        if (doc == null) doc = _swApp.ActiveDoc as ModelDoc2;
-                        if (doc == null)
+                        object[] docs = _swApp.GetDocuments() as object[];
+                        if (docs != null)
                         {
-                            try
+                            foreach (object d in docs)
                             {
-                                object[] docs = _swApp.GetDocuments() as object[];
-                                if (docs != null)
+                                ModelDoc2 md = d as ModelDoc2;
+                                if (md != null && md.GetType() == 2) // swDocASSEMBLY
                                 {
-                                    foreach (object d in docs)
-                                    {
-                                        ModelDoc2 md = d as ModelDoc2;
-                                        if (md != null && md.GetType() == 2) // swDocASSEMBLY
-                                        {
-                                            doc = md;
-                                            break;
-                                        }
-                                    }
+                                    doc = md;
+                                    break;
                                 }
                             }
-                            catch { }
-                        }
-
-                        if (doc != null)
-                        {
-                            docType = doc.GetType();
-                            activeDocTitle = doc.GetTitle();
-                            activeDocPath = doc.GetPathName();
-                            AddInLogger.Info("AddIn", string.Format("ActiveDoc: Type={0}, Title='{1}', Path='{2}'",
-                                docType, activeDocTitle, activeDocPath));
                         }
                     }
+                    catch { }
                 }
-                catch (Exception exDoc)
+
+                if (doc == null)
                 {
-                    AddInLogger.Warn("AddIn", "Error querying ActiveDoc: " + exDoc.Message);
+                    MessageBox.Show("В SolidWorks не открыт документ сборки (.sldasm).\nПожалуйста, откройте сборку и повторите попытку.",
+                        "SW-Спецификация", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
                 }
+
+                if (doc.GetType() != 2) // swDocASSEMBLY = 2
+                {
+                    MessageBox.Show("Активный документ не является сборкой SolidWorks (.sldasm).\nСпецификация составляется только для сборочных единиц.",
+                        "SW-Спецификация", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                string localApp = System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
+                string swspecDir = Path.Combine(localApp, "SWSpec");
+                if (!Directory.Exists(swspecDir)) Directory.CreateDirectory(swspecDir);
+                string transferPath = Path.Combine(swspecDir, "cad_transfer.json");
+
+                string transferJson = ExtractAssemblySnapshotJson(doc);
+                File.WriteAllText(transferPath, transferJson, System.Text.Encoding.UTF8);
+                AddInLogger.Info("AddIn", "Successfully extracted and saved assembly snapshot to: " + transferPath);
 
                 string exe = FindSWSpecExe();
-                AddInLogger.Info("AddIn", "SWSpec.exe path: " + (exe ?? "NOT FOUND"));
-
                 if (!string.IsNullOrEmpty(exe))
                 {
-                    string args = "--read-assembly";
-                    if (!string.IsNullOrEmpty(activeDocPath))
-                    {
-                        args += " \"" + activeDocPath + "\"";
-                    }
-
+                    string args = "--load-transfer \"" + transferPath + "\"";
                     ProcessStartInfo psi = new ProcessStartInfo(exe, args)
                     {
                         WorkingDirectory = Path.GetDirectoryName(exe)
                     };
                     Process p = Process.Start(psi);
-                    AddInLogger.Info("AddIn", "Process started with arguments: '" + args + "'. PID=" + (p != null ? p.Id : -1));
+                    AddInLogger.Info("AddIn", "Started SWSpec with " + args + ". PID=" + (p != null ? p.Id : -1));
                 }
                 else
                 {
-                    AddInLogger.Error("AddIn", "SWSpec.exe not found on system.");
-                    MessageBox.Show(
-                        "Исполняемый файл SWSpec.exe не найден.\nПроверьте установку программы в C:\\Program Files\\SWSpec",
-                        "SW-Спецификация",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Error);
+                    MessageBox.Show("Исполняемый файл SWSpec.exe не найден.\nПроверьте установку программы в C:\\Program Files\\SWSpec",
+                        "SW-Спецификация", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             }
             catch (Exception ex)
             {
                 AddInLogger.Error("AddIn", "EXCEPTION in TransferDataToSpecification", ex);
-                MessageBox.Show(
-                    "Ошибка передачи данных в спецификацию: " + ex.Message,
-                    "SW-Спецификация",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Error);
+                MessageBox.Show("Ошибка передачи данных в спецификацию: " + ex.Message,
+                    "SW-Спецификация", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+
+        private static string EscapeJson(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "\\r").Replace("\n", "\\n");
+        }
+
+        private static string GetPropVal(ModelDoc2 doc, string configName, string propName)
+        {
+            if (doc == null || string.IsNullOrEmpty(propName)) return "";
+            try
+            {
+                CustomPropertyManager cpm = null;
+                if (!string.IsNullOrEmpty(configName))
+                {
+                    try { cpm = doc.Extension.get_CustomPropertyManager(configName); } catch { }
+                    if (cpm != null)
+                    {
+                        string val = "", res = "";
+                        try { cpm.Get4(propName, false, out val, out res); } catch { }
+                        if (!string.IsNullOrEmpty(res)) return res.Trim();
+                        if (!string.IsNullOrEmpty(val)) return val.Trim();
+                    }
+                }
+                try { cpm = doc.Extension.get_CustomPropertyManager(""); } catch { }
+                if (cpm != null)
+                {
+                    string val = "", res = "";
+                    try { cpm.Get4(propName, false, out val, out res); } catch { }
+                    if (!string.IsNullOrEmpty(res)) return res.Trim();
+                    if (!string.IsNullOrEmpty(val)) return val.Trim();
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        private string ExtractAssemblySnapshotJson(ModelDoc2 doc)
+        {
+            StringBuilder sb = new StringBuilder();
+            string asmPath = doc.GetPathName() ?? "";
+            string docTitle = doc.GetTitle() ?? "";
+            string activeCfg = "";
+            try { activeCfg = doc.ConfigurationManager.ActiveConfiguration.Name; } catch { }
+
+            List<string> cfgs = new List<string>();
+            try
+            {
+                string[] raw = doc.GetConfigurationNames() as string[];
+                if (raw != null) cfgs.AddRange(raw);
+            } catch { }
+            if (cfgs.Count == 0 && !string.IsNullOrEmpty(activeCfg)) cfgs.Add(activeCfg);
+
+            string rootDesig = GetPropVal(doc, activeCfg, "Обозначение");
+            if (string.IsNullOrEmpty(rootDesig)) rootDesig = GetPropVal(doc, activeCfg, "Designation");
+            if (string.IsNullOrEmpty(rootDesig)) rootDesig = !string.IsNullOrEmpty(asmPath) ? Path.GetFileNameWithoutExtension(asmPath) : docTitle;
+
+            string rootName = GetPropVal(doc, activeCfg, "Наименование");
+            if (string.IsNullOrEmpty(rootName)) rootName = GetPropVal(doc, activeCfg, "Name");
+            if (string.IsNullOrEmpty(rootName)) rootName = "Сборочный узел";
+
+            string rootFormat = GetPropVal(doc, activeCfg, "Формат");
+            if (string.IsNullOrEmpty(rootFormat)) rootFormat = GetPropVal(doc, activeCfg, "Format");
+            if (string.IsNullOrEmpty(rootFormat)) rootFormat = "A3";
+
+            string swVer = "";
+            try { swVer = _swApp.RevisionNumber(); } catch { }
+
+            sb.Append("{\r\n");
+            sb.AppendFormat("  \"FilePath\": \"{0}\",\r\n", EscapeJson(asmPath));
+            sb.AppendFormat("  \"Designation\": \"{0}\",\r\n", EscapeJson(rootDesig));
+            sb.AppendFormat("  \"Name\": \"{0}\",\r\n", EscapeJson(rootName));
+            sb.AppendFormat("  \"Format\": \"{0}\",\r\n", EscapeJson(rootFormat));
+            sb.AppendFormat("  \"ActiveConfiguration\": \"{0}\",\r\n", EscapeJson(activeCfg));
+            sb.AppendFormat("  \"SolidWorksVersion\": \"{0}\",\r\n", EscapeJson(swVer));
+            sb.Append("  \"Configurations\": [");
+            for (int i = 0; i < cfgs.Count; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                sb.AppendFormat("\"{0}\"", EscapeJson(cfgs[i]));
+            }
+            sb.Append("],\r\n");
+            sb.Append("  \"Components\": [\r\n");
+
+            AssemblyDoc asm = doc as AssemblyDoc;
+            if (asm != null)
+            {
+                object[] comps = null;
+                try { comps = asm.GetComponents(true) as object[]; } catch { }
+                if (comps != null)
+                {
+                    bool firstComp = true;
+                    foreach (object c in comps)
+                    {
+                        Component2 comp = c as Component2;
+                        if (comp == null) continue;
+
+                        bool isEnv = false;
+                        try { isEnv = comp.IsEnvelope(); } catch { }
+                        bool isSupp = false;
+                        try { isSupp = (comp.GetSuppression2() == 0); } catch { }
+                        bool isExcl = false;
+                        try { isExcl = comp.ExcludeFromBOM; } catch { }
+
+                        string cPath = "";
+                        try { cPath = comp.GetPathName(); } catch { }
+                        string cCfg = "";
+                        try { cCfg = comp.ReferencedConfiguration; } catch { }
+                        string cName2 = "";
+                        try { cName2 = comp.Name2; } catch { }
+                        string cFileNoExt = !string.IsNullOrEmpty(cPath) ? Path.GetFileNameWithoutExtension(cPath) : cName2;
+
+                        string cFmt = "", cDesig = "", cName = "", cNote = "", cSec = "";
+                        bool fnAsName = false, isTb = false;
+
+                        ModelDoc2 cModel = null;
+                        try { cModel = comp.GetModelDoc2() as ModelDoc2; } catch { }
+
+                        if (cModel != null && !isEnv && !isSupp && !isExcl)
+                        {
+                            cFmt = GetPropVal(cModel, cCfg, "Формат");
+                            if (string.IsNullOrEmpty(cFmt)) cFmt = GetPropVal(cModel, cCfg, "Format");
+
+                            cDesig = GetPropVal(cModel, cCfg, "Обозначение");
+                            if (string.IsNullOrEmpty(cDesig)) cDesig = GetPropVal(cModel, cCfg, "Designation");
+
+                            cName = GetPropVal(cModel, cCfg, "Наименование");
+                            if (string.IsNullOrEmpty(cName)) cName = GetPropVal(cModel, cCfg, "Name");
+
+                            cNote = GetPropVal(cModel, cCfg, "Примечание");
+                            if (string.IsNullOrEmpty(cNote)) cNote = GetPropVal(cModel, cCfg, "Note");
+
+                            cSec = GetPropVal(cModel, cCfg, "Раздел");
+                            if (string.IsNullOrEmpty(cSec)) cSec = GetPropVal(cModel, cCfg, "Section");
+
+                            string fnFlag = GetPropVal(cModel, cCfg, "file_name_as_product_name").ToLowerInvariant();
+                            fnAsName = (fnFlag == "да" || fnFlag == "yes" || fnFlag == "true" || fnFlag == "1");
+
+                            string fastFlag = GetPropVal(cModel, cCfg, "IsFastener").ToLowerInvariant();
+                            string tbType = GetPropVal(cModel, cCfg, "SwToolboxPartType");
+                            string lowPath = (cPath ?? "").ToLowerInvariant();
+                            isTb = (fastFlag == "1" || fastFlag == "yes" || fastFlag == "true" || fastFlag == "да" ||
+                                    !string.IsNullOrEmpty(tbType) || lowPath.Contains("toolbox") || lowPath.Contains("browser data"));
+                        }
+
+                        if (!firstComp) sb.Append(",\r\n");
+                        firstComp = false;
+
+                        sb.Append("    {\r\n");
+                        sb.AppendFormat("      \"FilePath\": \"{0}\",\r\n", EscapeJson(cPath));
+                        sb.AppendFormat("      \"FileNameWithoutExt\": \"{0}\",\r\n", EscapeJson(cFileNoExt));
+                        sb.AppendFormat("      \"Configuration\": \"{0}\",\r\n", EscapeJson(cCfg));
+                        sb.AppendFormat("      \"Format\": \"{0}\",\r\n", EscapeJson(cFmt));
+                        sb.AppendFormat("      \"Designation\": \"{0}\",\r\n", EscapeJson(cDesig));
+                        sb.AppendFormat("      \"Name\": \"{0}\",\r\n", EscapeJson(cName));
+                        sb.AppendFormat("      \"Note\": \"{0}\",\r\n", EscapeJson(cNote));
+                        sb.AppendFormat("      \"SectionRaw\": \"{0}\",\r\n", EscapeJson(cSec));
+                        sb.Append("      \"Quantity\": 1,\r\n");
+                        sb.AppendFormat("      \"IsEnvelope\": {0},\r\n", isEnv ? "true" : "false");
+                        sb.AppendFormat("      \"IsSuppressed\": {0},\r\n", isSupp ? "true" : "false");
+                        sb.AppendFormat("      \"IsExcludedFromBom\": {0},\r\n", isExcl ? "true" : "false");
+                        sb.AppendFormat("      \"IsToolbox\": {0},\r\n", isTb ? "true" : "false");
+                        sb.AppendFormat("      \"FileNameAsProductName\": {0}\r\n", fnAsName ? "true" : "false");
+                        sb.Append("    }");
+                    }
+                }
+            }
+
+            sb.Append("\r\n  ]\r\n}");
+            return sb.ToString();
         }
 
         public void OpenSpecification()

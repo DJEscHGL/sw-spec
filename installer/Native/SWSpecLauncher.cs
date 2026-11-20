@@ -234,10 +234,19 @@ namespace SWSpec.Launcher
                     for (int i = 0; i < args.Length; i++)
                     {
                         string a = args[i];
-                        if (string.Equals(a, "--read-assembly", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(a, "/read-assembly", StringComparison.OrdinalIgnoreCase) ||
-                            string.Equals(a, "--from-cad", StringComparison.OrdinalIgnoreCase) ||
+                        if (string.Equals(a, "--load-transfer", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(a, "/load-transfer", StringComparison.OrdinalIgnoreCase) ||
                             string.Equals(a, "--transfer", StringComparison.OrdinalIgnoreCase))
+                        {
+                            action = "load-transfer";
+                            if (i + 1 < args.Length && !args[i + 1].StartsWith("-") && !args[i + 1].StartsWith("/"))
+                            {
+                                targetPath = args[i + 1];
+                            }
+                        }
+                        else if (string.Equals(a, "--read-assembly", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(a, "/read-assembly", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(a, "--from-cad", StringComparison.OrdinalIgnoreCase))
                         {
                             action = "read-assembly";
                             if (i + 1 < args.Length && !args[i + 1].StartsWith("-") && !args[i + 1].StartsWith("/"))

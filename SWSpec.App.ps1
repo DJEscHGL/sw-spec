@@ -70,9 +70,16 @@ using System;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
 
 public static class SWSpecCadHelper
 {
+    [DllImport("ole32.dll")]
+    private static extern int CreateBindCtx(uint reserved, out IBindCtx ppbc);
+
+    [DllImport("ole32.dll")]
+    private static extern int GetRunningObjectTable(int reserved, out IRunningObjectTable prot);
+
     private static readonly string[] CandidateProgIds = new string[]
     {
         "SldWorks.Application",
@@ -98,6 +105,66 @@ public static class SWSpecCadHelper
                 }
                 catch { }
             }
+
+            // Fallback: Running Object Table (ROT) Moniker Enumeration
+            try
+            {
+                IRunningObjectTable rot;
+                if (GetRunningObjectTable(0, out rot) == 0 && rot != null)
+                {
+                    IEnumMoniker enumMoniker;
+                    rot.EnumRunning(out enumMoniker);
+                    if (enumMoniker != null)
+                    {
+                        IMoniker[] monikers = new IMoniker[1];
+                        IntPtr fetched = IntPtr.Zero;
+                        IBindCtx bindCtx;
+                        if (CreateBindCtx(0, out bindCtx) == 0 && bindCtx != null)
+                        {
+                            object appFromDoc = null;
+                            while (enumMoniker.Next(1, monikers, fetched) == 0)
+                            {
+                                try
+                                {
+                                    string name;
+                                    monikers[0].GetDisplayName(bindCtx, null, out name);
+                                    if (!string.IsNullOrEmpty(name))
+                                    {
+                                        if (name.IndexOf("sldworks", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                            name.IndexOf("solidworks", StringComparison.OrdinalIgnoreCase) >= 0)
+                                        {
+                                            object obj;
+                                            if (rot.GetObject(monikers[0], out obj) == 0 && obj != null)
+                                            {
+                                                return obj;
+                                            }
+                                        }
+
+                                        if (name.EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase))
+                                        {
+                                            object docObj;
+                                            if (rot.GetObject(monikers[0], out docObj) == 0 && docObj != null)
+                                            {
+                                                try
+                                                {
+                                                    object app = docObj.GetType().InvokeMember("GetApplication",
+                                                        BindingFlags.InvokeMethod, null, docObj, null);
+                                                    if (app != null) appFromDoc = app;
+                                                }
+                                                catch { }
+                                            }
+                                        }
+                                    }
+                                }
+                                catch { }
+                            }
+                            if (appFromDoc != null) return appFromDoc;
+                        }
+                    }
+                }
+            }
+            catch { }
+
             if (retry < 2)
             {
                 System.Threading.Thread.Sleep(150);
@@ -2318,7 +2385,9 @@ $window = [System.Windows.Markup.XamlReader]::Load($reader)
 
 if (Test-Path $icoPath) {
     try {
-        $window.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([System.Uri]::new($icoPath))
+        $fullIco = [System.IO.Path]::GetFullPath($icoPath)
+        $uri = New-Object System.Uri($fullIco, [System.UriKind]::Absolute)
+        $window.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create($uri)
     } catch {}
 }
 
@@ -2326,9 +2395,11 @@ $window.Add_SourceInitialized({
     try {
         $hwnd = (New-Object System.Windows.Interop.WindowInteropHelper($window)).Handle
         if ($hwnd -ne [IntPtr]::Zero -and (Test-Path $icoPath)) {
-            $icon = New-Object System.Drawing.Icon($icoPath)
-            [SWSpecDwmHelper]::SendMessage($hwnd, 0x0080, [IntPtr]1, $icon.Handle)
-            [SWSpecDwmHelper]::SendMessage($hwnd, 0x0080, [IntPtr]0, $icon.Handle)
+            $fullIco = [System.IO.Path]::GetFullPath($icoPath)
+            $iconBig = New-Object System.Drawing.Icon($fullIco, 32, 32)
+            $iconSmall = New-Object System.Drawing.Icon($fullIco, 16, 16)
+            [SWSpecDwmHelper]::SendMessage($hwnd, 0x0080, [IntPtr]1, $iconBig.Handle)
+            [SWSpecDwmHelper]::SendMessage($hwnd, 0x0080, [IntPtr]0, $iconSmall.Handle)
         }
     } catch {}
 })
@@ -2458,8 +2529,14 @@ $txtCardName      = $window.FindName("TxtCardName")
 $txtCardSheets    = $window.FindName("TxtCardSheets")
 $tabEditor        = $window.FindName("TabEditor")
 $txtTabEditor     = $window.FindName("TxtTabEditor")
+if ($null -eq $txtTabEditor -and $tabEditor -and ($tabEditor.Header -is [System.Windows.Controls.StackPanel])) {
+    $txtTabEditor = $tabEditor.Header.Children | Where-Object { $_ -is [System.Windows.Controls.TextBlock] } | Select-Object -First 1
+}
 $tabSheet         = $window.FindName("TabSheet")
 $txtTabSheet      = $window.FindName("TxtTabSheet")
+if ($null -eq $txtTabSheet -and $tabSheet -and ($tabSheet.Header -is [System.Windows.Controls.StackPanel])) {
+    $txtTabSheet = $tabSheet.Header.Children | Where-Object { $_ -is [System.Windows.Controls.TextBlock] } | Select-Object -First 1
+}
 $colRowNum        = $window.FindName("ColRowNum")
 $colFormat        = $window.FindName("ColFormat")
 $colZone          = $window.FindName("ColZone")
@@ -3511,8 +3588,18 @@ function Apply-Language($l, [bool]$deferRender = $false) {
     $txtCardTitle.Text  = Get-LocStr $l.Sidebar "CardTitle"  (Get-LocStr $l.Sidebar "DocCardTitle"  "Document")
 
     # Tabs & Table Headers
-    if ($null -ne $txtTabEditor) { $txtTabEditor.Text = Get-LocStr $l.Tabs "Editor" "Table Editor" } else { $tabEditor.Header = Get-LocStr $l.Tabs "Editor" "Table Editor" }
-    if ($null -ne $txtTabSheet)  { $txtTabSheet.Text  = Get-LocStr $l.Tabs "Sheet"  "Sheet Preview" } else { $tabSheet.Header  = Get-LocStr $l.Tabs "Sheet"  "Sheet Preview" }
+    if ($null -ne $txtTabEditor) { 
+        $txtTabEditor.Text = Get-LocStr $l.Tabs "Editor" "Table Editor" 
+    } elseif ($tabEditor.Header -is [System.Windows.Controls.StackPanel]) {
+        $tb = $tabEditor.Header.Children | Where-Object { $_ -is [System.Windows.Controls.TextBlock] } | Select-Object -First 1
+        if ($tb) { $tb.Text = Get-LocStr $l.Tabs "Editor" "Table Editor" }
+    }
+    if ($null -ne $txtTabSheet) { 
+        $txtTabSheet.Text  = Get-LocStr $l.Tabs "Sheet"  "Sheet Preview" 
+    } elseif ($tabSheet.Header -is [System.Windows.Controls.StackPanel]) {
+        $tb = $tabSheet.Header.Children | Where-Object { $_ -is [System.Windows.Controls.TextBlock] } | Select-Object -First 1
+        if ($tb) { $tb.Text = Get-LocStr $l.Tabs "Sheet" "Sheet Preview" }
+    }
 
     $colRowNum.Header = Get-LocStr $l.Table "ColRowNum" "#"
     $colFormat.Header = Get-LocStr $l.Table "ColFormat" "Format"
@@ -5474,9 +5561,45 @@ function Read-LiveSolidWorksAssembly([string]$preferredPath = "") {
 }
 
 
+function Invoke-LoadCadTransfer([string]$transferPath = "") {
+    if (-not $transferPath) {
+        $transferPath = Join-Path $env:LOCALAPPDATA "SWSpec\cad_transfer.json"
+    }
+    if (-not (Test-Path $transferPath)) {
+        Write-AppLog "WARN " "CAD" "Transfer file not found: $transferPath"
+        return
+    }
+
+    try {
+        $raw = [System.IO.File]::ReadAllText($transferPath, [System.Text.Encoding]::UTF8)
+        if (-not $raw) { return }
+        $snap = $raw | ConvertFrom-Json
+        if ($null -eq $snap) { return }
+
+        Write-AppLog "INFO " "CAD" "Successfully loaded CAD transfer snapshot: $($snap.FilePath)"
+        Apply-AssemblySnapshot $snap
+    } catch {
+        Write-AppLog "ERROR" "CAD" "Failed to load CAD transfer JSON: $_"
+    }
+}
+
 function Invoke-ReadFromSolidWorks([string]$preferredPath = "") {
     Update-CadStatus
     Commit-GridEdits
+
+    # 1. First check if a fresh cad_transfer.json exists (< 60 seconds old)
+    $transferFile = Join-Path $env:LOCALAPPDATA "SWSpec\cad_transfer.json"
+    if (Test-Path $transferFile) {
+        try {
+            $fi = Get-Item $transferFile
+            if (([DateTime]::Now - $fi.LastWriteTime).TotalSeconds -lt 60) {
+                Write-AppLog "INFO " "CAD" "Found fresh cad_transfer.json (modified $($fi.LastWriteTime)), applying..."
+                Invoke-LoadCadTransfer $transferFile
+                return
+            }
+        } catch {}
+    }
+
     $snap = Read-LiveSolidWorksAssembly $preferredPath
     if ($null -eq $snap) {
         $msg = if ($script:currentLangCode -eq "ru-RU") {
@@ -5487,6 +5610,12 @@ function Invoke-ReadFromSolidWorks([string]$preferredPath = "") {
         [System.Windows.MessageBox]::Show($msg, "SW-Specification", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
         return
     }
+
+    Apply-AssemblySnapshot $snap
+}
+
+function Apply-AssemblySnapshot($snap) {
+    if ($null -eq $snap) { return }
 
     Push-UndoSnapshot
 
@@ -5761,19 +5890,6 @@ $window.Add_PreviewKeyDown({
     $alt = ($mods -band [System.Windows.Input.ModifierKeys]::Alt) -ne 0
     $k = if ($e.Key -eq [System.Windows.Input.Key]::System) { $e.SystemKey } else { $e.Key }
 
-    if ($k -eq [System.Windows.Input.Key]::Snapshot) {
-        try {
-            $w = [int]$window.ActualWidth
-            $h = [int]$window.ActualHeight
-            if ($w -gt 0 -and $h -gt 0) {
-                $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($w, $h, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
-                $rtb.Render($window)
-                [System.Windows.Clipboard]::SetImage($rtb)
-            }
-        } catch {}
-        return
-    }
-
     if ($ctrl -and $shift -and $k -eq [System.Windows.Input.Key]::S) {
         $e.Handled = $true; Invoke-SaveDocument $true | Out-Null
     } elseif ($ctrl -and -not $shift -and $k -eq [System.Windows.Input.Key]::S) {
@@ -6032,7 +6148,9 @@ $window.Add_Loaded({
                     $window.Focus()
                     Update-CadStatus
 
-                    if ($ipcCmd.action -eq "read-assembly") {
+                    if ($ipcCmd.action -eq "load-transfer") {
+                        Invoke-LoadCadTransfer $ipcCmd.targetPath
+                    } elseif ($ipcCmd.action -eq "read-assembly") {
                         Invoke-ReadFromSolidWorks $ipcCmd.targetPath
                     } elseif ($ipcCmd.action -eq "open-spec" -and $ipcCmd.targetPath -and (Test-Path $ipcCmd.targetPath)) {
                         Open-SpecificationFile $ipcCmd.targetPath
@@ -6047,7 +6165,14 @@ $window.Add_Loaded({
 
     # Автоматическое считывание сборки при передаче команды из SolidWorks или CLI
     $clArgs = @($script:CommandLineArgs)
-    if ($clArgs -contains "--read-assembly" -or $clArgs -contains "--from-cad" -or $clArgs -contains "--transfer" -or $script:TargetAssemblyPath) {
+    $transferIdx = [array]::IndexOf($clArgs, "--load-transfer")
+    if ($transferIdx -ge 0 -and $transferIdx + 1 -lt $clArgs.Count) {
+        $tPath = $clArgs[$transferIdx + 1]
+        Write-AppLog "INFO " "App" "Auto-loading transfer data as requested by CLI: $tPath"
+        $window.Dispatcher.BeginInvoke([Action]{
+            Invoke-LoadCadTransfer $tPath
+        }, [System.Windows.Threading.DispatcherPriority]::Background)
+    } elseif ($clArgs -contains "--read-assembly" -or $clArgs -contains "--from-cad" -or $clArgs -contains "--transfer" -or $script:TargetAssemblyPath) {
         Write-AppLog "INFO " "App" "Auto-reading assembly as requested by command line arguments ($($clArgs -join ' ')), target='$script:TargetAssemblyPath'."
         $window.Dispatcher.BeginInvoke([Action]{
             Invoke-ReadFromSolidWorks $script:TargetAssemblyPath
