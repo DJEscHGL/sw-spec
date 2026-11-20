@@ -209,16 +209,29 @@ namespace SWSpec.AddIn
         }
     }
 
+    [Guid("A5B6C7D8-E9F0-4123-8ABC-DEF012345678")]
+    [ComVisible(true)]
+    public interface ISWSpecAddIn
+    {
+        bool IsLoaded();
+        string GetVersion();
+        void TransferToSpecification();
+    }
+
     [Guid("4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10")]
     [ComVisible(true)]
     [ClassInterface(ClassInterfaceType.AutoDispatch)]
     [ProgId("SWSpec.AddIn")]
-    public class SwAddin : ISwAddin
+    public class SwAddin : ISwAddin, ISWSpecAddIn
     {
         private const int CommandGroupId = 2026;
         private ISldWorks _swApp;
         private ICommandManager _cmdMgr;
         private int _cookie;
+
+        public bool IsLoaded() { return true; }
+        public string GetVersion() { return "1.0.0"; }
+        public void TransferToSpecification() { TransferDataToSpecification(); }
 
         public SwAddin()
         {
@@ -422,11 +435,24 @@ namespace SWSpec.AddIn
                         cmdGroup.HasMenu = true;
                         cmdGroup.HasToolbar = false;
 
+                        // 0. Передать данные в спецификацию (Главная кнопка интеграции)
+                        int c0 = cmdGroup.AddCommandItem2(
+                            "Передать данные в спецификацию",
+                            -1,
+                            "Считать состав и свойства активной модели и передать в спецификацию",
+                            "Передать в спецификацию",
+                            -1,
+                            "TransferDataToSpecification",
+                            "", // Без EnableMethod для исключения CHECKS_ENABLE сбоев
+                            0,
+                            (int)swCommandItemType_e.swMenuItem);
+                        AddInLogger.Info("AddIn", "AddCommandItem2(TransferDataToSpecification) returned: " + c0);
+
                         // 1. Открыть спецификацию
                         int c1 = cmdGroup.AddCommandItem2(
                             "Открыть спецификацию...",
                             -1,
-                            "Открыть или создать спецификацию для активного документа",
+                            "Открыть существующую спецификацию (.swspec) или окно редактора",
                             "Открыть спецификацию",
                             -1,
                             "OpenSpecification",
@@ -466,6 +492,26 @@ namespace SWSpec.AddIn
                     }
                 }
 
+                // Фиксация активного состояния надстройки в реестре и heartbeat-файле
+                try
+                {
+                    using (RegistryKey rk = Registry.CurrentUser.CreateSubKey(@"Software\SolidWorks\AddIns\{4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10}"))
+                    {
+                        if (rk != null)
+                        {
+                            rk.SetValue("RuntimeActive", 1, RegistryValueKind.DWord);
+                            rk.SetValue("RuntimePid", Process.GetCurrentProcess().Id, RegistryValueKind.DWord);
+                            rk.SetValue("RuntimeVersion", "1.0.0", RegistryValueKind.String);
+                        }
+                    }
+                    string dir = AddInLogger.PrimaryLogDirectory;
+                    if (!string.IsNullOrEmpty(dir))
+                    {
+                        File.WriteAllText(Path.Combine(dir, "addin.active"), "PID:" + Process.GetCurrentProcess().Id + " TIME:" + DateTime.Now.ToString("o"));
+                    }
+                }
+                catch { }
+
                 AddInLogger.Info("AddIn", "<<< ConnectToSW completed successfully.");
                 return true;
             }
@@ -481,6 +527,25 @@ namespace SWSpec.AddIn
             AddInLogger.Info("AddIn", ">>> DisconnectFromSW called.");
             try
             {
+                // Сброс активного состояния
+                try
+                {
+                    using (RegistryKey rk = Registry.CurrentUser.CreateSubKey(@"Software\SolidWorks\AddIns\{4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10}"))
+                    {
+                        if (rk != null)
+                        {
+                            rk.SetValue("RuntimeActive", 0, RegistryValueKind.DWord);
+                        }
+                    }
+                    string dir = AddInLogger.PrimaryLogDirectory;
+                    if (!string.IsNullOrEmpty(dir))
+                    {
+                        string activeFile = Path.Combine(dir, "addin.active");
+                        if (File.Exists(activeFile)) File.Delete(activeFile);
+                    }
+                }
+                catch { }
+
                 if (_cmdMgr != null)
                 {
                     try
@@ -504,6 +569,75 @@ namespace SWSpec.AddIn
             {
                 AddInLogger.Error("AddIn", "EXCEPTION in DisconnectFromSW", ex);
                 return false;
+            }
+        }
+
+        public void TransferDataToSpecification()
+        {
+            try
+            {
+                AddInLogger.Info("AddIn", "TransferDataToSpecification command invoked by user.");
+                string activeDocPath = "";
+                string activeDocTitle = "";
+                int docType = 0;
+
+                try
+                {
+                    if (_swApp != null)
+                    {
+                        ModelDoc2 doc = _swApp.IActiveDoc2;
+                        if (doc == null) doc = _swApp.ActiveDoc as ModelDoc2;
+                        if (doc != null)
+                        {
+                            docType = doc.GetType();
+                            activeDocTitle = doc.GetTitle();
+                            activeDocPath = doc.GetPathName();
+                            AddInLogger.Info("AddIn", string.Format("ActiveDoc: Type={0}, Title='{1}', Path='{2}'",
+                                docType, activeDocTitle, activeDocPath));
+                        }
+                    }
+                }
+                catch (Exception exDoc)
+                {
+                    AddInLogger.Warn("AddIn", "Error querying ActiveDoc: " + exDoc.Message);
+                }
+
+                string exe = FindSWSpecExe();
+                AddInLogger.Info("AddIn", "SWSpec.exe path: " + (exe ?? "NOT FOUND"));
+
+                if (!string.IsNullOrEmpty(exe))
+                {
+                    string args = "--read-assembly";
+                    if (!string.IsNullOrEmpty(activeDocPath))
+                    {
+                        args += " \"" + activeDocPath + "\"";
+                    }
+
+                    ProcessStartInfo psi = new ProcessStartInfo(exe, args)
+                    {
+                        WorkingDirectory = Path.GetDirectoryName(exe)
+                    };
+                    Process p = Process.Start(psi);
+                    AddInLogger.Info("AddIn", "Process started with arguments: '" + args + "'. PID=" + (p != null ? p.Id : -1));
+                }
+                else
+                {
+                    AddInLogger.Error("AddIn", "SWSpec.exe not found on system.");
+                    MessageBox.Show(
+                        "Исполняемый файл SWSpec.exe не найден.\nПроверьте установку программы в C:\\Program Files\\SWSpec",
+                        "SW-Спецификация",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error);
+                }
+            }
+            catch (Exception ex)
+            {
+                AddInLogger.Error("AddIn", "EXCEPTION in TransferDataToSpecification", ex);
+                MessageBox.Show(
+                    "Ошибка передачи данных в спецификацию: " + ex.Message,
+                    "SW-Спецификация",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
             }
         }
 
