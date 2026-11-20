@@ -14,7 +14,7 @@ namespace SWSpec.Uninstaller
         [STAThread]
         static int Main(string[] args)
         {
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            string baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
             bool silent = HasFlag(args, "--silent") || HasFlag(args, "/s") || HasFlag(args, "-s");
 
             // 1. Проверка прав администратора при расположении в Program Files
@@ -169,7 +169,7 @@ namespace SWSpec.Uninstaller
             }
             catch { }
 
-            // 8. Удаление всех файлов из каталога установки (кроме uninstall.exe)
+            // 8. Удаление всех файлов из каталога установки (кроме работающего uninstall.exe)
             try
             {
                 if (Directory.Exists(baseDir))
@@ -190,18 +190,7 @@ namespace SWSpec.Uninstaller
             }
             catch { }
 
-            // 9. Планирование отложенного удаления каталога и самого uninstall.exe
-            try
-            {
-                ProcessStartInfo psi = new ProcessStartInfo();
-                psi.FileName = "cmd.exe";
-                psi.Arguments = "/c timeout /t 1 /nobreak > NUL & rd /s /q \"" + baseDir.TrimEnd('\\') + "\"";
-                psi.WindowStyle = ProcessWindowStyle.Hidden;
-                psi.CreateNoWindow = true;
-                Process.Start(psi);
-            }
-            catch { }
-
+            // 9. Сообщение пользователю об успешном завершении (ДО запуска отложенного удаления)
             if (!silent)
             {
                 MessageBox.Show(
@@ -210,6 +199,41 @@ namespace SWSpec.Uninstaller
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Information);
             }
+
+            // 10. Отложенное самоудаление через bat-скрипт в %TEMP%
+            // Скрипт выполняется вне каталога установки (рабочая папка %TEMP%),
+            // циклически ожидает завершения процесса uninstall.exe и удаляет каталог полностью.
+            try
+            {
+                string tempDir = Path.GetTempPath();
+                string cleanupBat = Path.Combine(tempDir, "swspec_cleanup_" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".bat");
+                string batContent = 
+                    "@echo off\r\n" +
+                    "set \"TARGET=" + baseDir + "\"\r\n" +
+                    "for /l %%i in (1,1,25) do (\r\n" +
+                    "    if exist \"%TARGET%\" (\r\n" +
+                    "        del /f /q \"%TARGET%\\*.*\" >nul 2>&1\r\n" +
+                    "        rd /s /q \"%TARGET%\" >nul 2>&1\r\n" +
+                    "        ping 127.0.0.1 -n 2 >nul\r\n" +
+                    "    ) else (\r\n" +
+                    "        goto done\r\n" +
+                    "    )\r\n" +
+                    ")\r\n" +
+                    ":done\r\n" +
+                    "del \"%~f0\" >nul 2>&1\r\n";
+
+                File.WriteAllText(cleanupBat, batContent, System.Text.Encoding.Default);
+
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = "cmd.exe";
+                psi.Arguments = "/c \"" + cleanupBat + "\"";
+                psi.WorkingDirectory = tempDir;
+                psi.WindowStyle = ProcessWindowStyle.Hidden;
+                psi.CreateNoWindow = true;
+                psi.UseShellExecute = false;
+                Process.Start(psi);
+            }
+            catch { }
 
             return 0;
         }

@@ -1,0 +1,6063 @@
+﻿# ==============================================================================
+# SW-Specification: Core Application & GOST 2.106 / 2.104 Editor (WPF)
+# Pure ASCII script with JSON localization (ru-RU / en-US)
+# Unified 1:1 WYSIWYG Editor & PDF Export (Canonical GOST 2.106 / 2.104 Engine)
+# ==============================================================================
+
+# Сохранение аргументов командной строки на уровне скрипта до локального переопределения в обработчиках событий
+$script:CommandLineArgs = @($args)
+$script:TargetAssemblyPath = ""
+
+for ($i = 0; $i -lt $script:CommandLineArgs.Count; $i++) {
+    $a = [string]$script:CommandLineArgs[$i]
+    if ($a -eq "--read-assembly" -or $a -eq "-read-assembly" -or $a -eq "/read-assembly" -or $a -eq "--assembly" -or $a -eq "--transfer") {
+        if ($i + 1 -lt $script:CommandLineArgs.Count) {
+            $rem = @()
+            for ($j = $i + 1; $j -lt $script:CommandLineArgs.Count; $j++) {
+                $rj = [string]$script:CommandLineArgs[$j]
+                if ($rj.StartsWith("-")) { break }
+                $rem += $rj
+            }
+            if ($rem.Count -gt 0) {
+                $script:TargetAssemblyPath = ($rem -join ' ').Trim('"', "'")
+            }
+        }
+    }
+}
+
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+
+# Native Windows Dark/Light Title Bar Helper (Windows 10 20H1+ & Windows 11 DWM)
+if (-not ([System.Management.Automation.PSTypeName]"SWSpecDwmHelper").Type) {
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+
+public static class SWSpecDwmHelper
+{
+    [DllImport("shell32.dll", SetLastError = true)]
+    public static extern void SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string AppID);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    public static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("dwmapi.dll", PreserveSig = true)]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+    public static void ApplyTitleBar(IntPtr hwnd, bool isDark, int captionColorRef, int textColorRef)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        int darkVal = isDark ? 1 : 0;
+        // DWMWA_USE_IMMERSIVE_DARK_MODE: 20 (Win10 20H1+/Win11), fallback 19 (older Win10)
+        if (DwmSetWindowAttribute(hwnd, 20, ref darkVal, sizeof(int)) != 0)
+        {
+            DwmSetWindowAttribute(hwnd, 19, ref darkVal, sizeof(int));
+        }
+        // Windows 11 custom caption & text color (ignored cleanly on Win10)
+        DwmSetWindowAttribute(hwnd, 35, ref captionColorRef, sizeof(int));
+        DwmSetWindowAttribute(hwnd, 36, ref textColorRef, sizeof(int));
+    }
+}
+"@
+}
+
+try { [SWSpecDwmHelper]::SetCurrentProcessExplicitAppUserModelID("SWSpec.Application") } catch {}
+
+# Native SolidWorks COM Helper for Safe Invocation & Document Inspection
+if (-not ([System.Management.Automation.PSTypeName]"SWSpecCadHelper").Type) {
+    Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.InteropServices;
+
+public static class SWSpecCadHelper
+{
+    private static readonly string[] CandidateProgIds = new string[]
+    {
+        "SldWorks.Application",
+        "SldWorks.Application.34",
+        "SldWorks.Application.33",
+        "SldWorks.Application.32",
+        "SldWorks.Application.31",
+        "SldWorks.Application.30",
+        "SldWorks.Application.29",
+        "SldWorks.Application.28"
+    };
+
+    public static object GetSolidWorks()
+    {
+        for (int retry = 0; retry < 3; retry++)
+        {
+            for (int i = 0; i < CandidateProgIds.Length; i++)
+            {
+                try
+                {
+                    object sw = Marshal.GetActiveObject(CandidateProgIds[i]);
+                    if (sw != null) return sw;
+                }
+                catch { }
+            }
+            if (retry < 2)
+            {
+                System.Threading.Thread.Sleep(150);
+            }
+        }
+        return null;
+    }
+
+    public static int GetDocType(object doc)
+    {
+        if (doc == null) return 0;
+        try
+        {
+            object res = doc.GetType().InvokeMember("GetType", 
+                BindingFlags.InvokeMethod | BindingFlags.GetProperty, null, doc, null);
+            if (res != null) return Convert.ToInt32(res);
+        }
+        catch { }
+        return 0;
+    }
+
+    public static string GetDocTitle(object doc)
+    {
+        if (doc == null) return string.Empty;
+        try
+        {
+            object res = doc.GetType().InvokeMember("GetTitle", 
+                BindingFlags.InvokeMethod, null, doc, null);
+            return (res != null) ? res.ToString() : string.Empty;
+        }
+        catch { return string.Empty; }
+    }
+
+    public static string GetDocPathName(object doc)
+    {
+        if (doc == null) return string.Empty;
+        try
+        {
+            object res = doc.GetType().InvokeMember("GetPathName", 
+                BindingFlags.InvokeMethod, null, doc, null);
+            return (res != null) ? res.ToString() : string.Empty;
+        }
+        catch { return string.Empty; }
+    }
+
+    public static bool IsAssemblyDoc(object doc)
+    {
+        if (doc == null) return false;
+        try
+        {
+            int t = GetDocType(doc);
+            if (t == 2) return true; // swDocASSEMBLY == 2
+            string p = GetDocPathName(doc);
+            if (!string.IsNullOrEmpty(p) && p.EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase)) return true;
+            string tit = GetDocTitle(doc);
+            if (!string.IsNullOrEmpty(tit) && tit.EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase)) return true;
+
+            try
+            {
+                object testComps = doc.GetType().InvokeMember("GetComponents", 
+                    BindingFlags.InvokeMethod, null, doc, new object[] { true });
+                if (testComps != null) return true;
+            }
+            catch { }
+        }
+        catch { }
+        return false;
+    }
+
+    public static object GetActiveOrOpenAssembly(object swApp, string preferredPath)
+    {
+        if (swApp == null) return null;
+        Type t = swApp.GetType();
+
+        // 1. If preferredPath is specified, search for open doc with that name/path
+        if (!string.IsNullOrEmpty(preferredPath))
+        {
+            try
+            {
+                object doc = t.InvokeMember("GetOpenDocumentByName",
+                    BindingFlags.InvokeMethod, null, swApp, new object[] { preferredPath });
+                if (doc != null && IsAssemblyDoc(doc)) return doc;
+            }
+            catch { }
+        }
+
+        // 2. ActiveDoc
+        try
+        {
+            object doc = t.InvokeMember("ActiveDoc", BindingFlags.GetProperty, null, swApp, null);
+            if (doc != null && IsAssemblyDoc(doc)) return doc;
+        }
+        catch { }
+
+        // 3. IActiveDoc2
+        try
+        {
+            object doc = t.InvokeMember("IActiveDoc2", BindingFlags.GetProperty, null, swApp, null);
+            if (doc != null && IsAssemblyDoc(doc)) return doc;
+        }
+        catch { }
+
+        // 4. GetDocuments() collection
+        try
+        {
+            object docsObj = t.InvokeMember("GetDocuments", BindingFlags.InvokeMethod, null, swApp, null);
+            object[] arr = docsObj as object[];
+            if (arr != null)
+            {
+                if (!string.IsNullOrEmpty(preferredPath))
+                {
+                    string prefNorm = System.IO.Path.GetFileName(preferredPath);
+                    for (int i = 0; i < arr.Length; i++)
+                    {
+                        object d = arr[i];
+                        if (d == null) continue;
+                        string dp = GetDocPathName(d);
+                        string dt = GetDocTitle(d);
+                        if ((!string.IsNullOrEmpty(dp) && string.Equals(dp, preferredPath, StringComparison.OrdinalIgnoreCase)) ||
+                            (!string.IsNullOrEmpty(dt) && string.Equals(dt, prefNorm, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            if (IsAssemblyDoc(d)) return d;
+                        }
+                    }
+                }
+
+                for (int i = 0; i < arr.Length; i++)
+                {
+                    object d = arr[i];
+                    if (d != null && IsAssemblyDoc(d)) return d;
+                }
+            }
+        }
+        catch { }
+
+        // 5. GetFirstDocument() linked list iteration
+        try
+        {
+            object doc = t.InvokeMember("GetFirstDocument", BindingFlags.InvokeMethod, null, swApp, null);
+            while (doc != null)
+            {
+                if (IsAssemblyDoc(doc)) return doc;
+                doc = doc.GetType().InvokeMember("GetNext", BindingFlags.InvokeMethod, null, doc, null);
+            }
+        }
+        catch { }
+
+        return null;
+    }
+}
+"@
+}
+
+# ==============================================================================
+# Centralized Diagnostic Logger (Writes to %LOCALAPPDATA%\SWSpec\logs\app.log and %PROGRAMDATA%\SWSpec\logs\app.log)
+# ==============================================================================
+$script:LogDir = Join-Path $env:LOCALAPPDATA "SWSpec\logs"
+if (-not (Test-Path $script:LogDir)) { try { New-Item -ItemType Directory -Path $script:LogDir -Force | Out-Null } catch {} }
+$script:AppLogPath = Join-Path $script:LogDir "app.log"
+
+$script:SharedLogDir = Join-Path $env:ProgramData "SWSpec\logs"
+if (-not (Test-Path $script:SharedLogDir)) { try { New-Item -ItemType Directory -Path $script:SharedLogDir -Force | Out-Null } catch {} }
+$script:SharedAppLogPath = Join-Path $script:SharedLogDir "app.log"
+
+function Write-AppLog([string]$level, [string]$cat, [string]$msg) {
+    try {
+        $ts = [DateTime]::Now.ToString("yyyy-MM-dd HH:mm:ss.fff")
+        $line = "[$ts] [$($level.PadRight(5))] [P:$PID] [$cat] $msg"
+        if ($script:AppLogPath) {
+            [System.IO.File]::AppendAllText($script:AppLogPath, $line + [System.Environment]::NewLine, [System.Text.Encoding]::UTF8)
+        }
+        if ($script:SharedAppLogPath) {
+            [System.IO.File]::AppendAllText($script:SharedAppLogPath, $line + [System.Environment]::NewLine, [System.Text.Encoding]::UTF8)
+        }
+    } catch {}
+}
+
+function Show-DiagnosticLogs() {
+    try {
+        Write-AppLog "INFO " "UI" "Opening diagnostic logs..."
+        if (Test-Path $script:LogDir) {
+            Start-Process explorer.exe "`"$script:LogDir`""
+        } elseif (Test-Path $script:SharedLogDir) {
+            Start-Process explorer.exe "`"$script:SharedLogDir`""
+        }
+        
+        $candidateLogs = @(
+            (Join-Path $script:LogDir "addin.log"),
+            (Join-Path $script:SharedLogDir "addin.log"),
+            $script:AppLogPath,
+            $script:SharedAppLogPath,
+            (Join-Path $script:LogDir "launcher.log"),
+            (Join-Path $script:SharedLogDir "launcher.log")
+        )
+        foreach ($cl in $candidateLogs) {
+            if (Test-Path $cl) {
+                Start-Process notepad.exe "`"$cl`""
+                break
+            }
+        }
+    } catch {
+        Write-AppLog "ERROR" "UI" "Failed to show diagnostic logs: $_"
+    }
+}
+
+Write-AppLog "INFO " "App" "SWSpec application session initialized. PID: $PID, Args: $($args -join ' ')"
+
+
+function Set-NativeTitleBarTheme($win, [bool]$dark) {
+    if ($null -eq $win) { return }
+    try {
+        $hwnd = (New-Object System.Windows.Interop.WindowInteropHelper($win)).Handle
+        if ($hwnd -ne [IntPtr]::Zero) {
+            # COLORREF is 0x00BBGGRR: Dark caption #21242B -> 0x002B2421, Dark text #F1F5F9 -> 0x00F9F5F1
+            # Light caption #FFFFFF -> 0x00FFFFFF, Light text #0F172A -> 0x002A170F
+            $capColor = if ($dark) { 0x002B2421 } else { 0x00FFFFFF }
+            $txtColor = if ($dark) { 0x00F9F5F1 } else { 0x002A170F }
+            [SWSpecDwmHelper]::ApplyTitleBar($hwnd, $dark, $capColor, $txtColor)
+        }
+    } catch {}
+}
+
+# Native WPF Pure-Vector GOST 2.106-96 / 2.104-2006 Sheet Renderer (Zero Rasterization at 25%..400%!)
+if (-not ([System.Management.Automation.PSTypeName]"SWSpecVectorSheetCanvas").Type) {
+    Add-Type -ReferencedAssemblies PresentationFramework, PresentationCore, WindowsBase, System.Xaml -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Media;
+
+public sealed class SWSpecVecLine
+{
+    public double X1;
+    public double Y1;
+    public double X2;
+    public double Y2;
+}
+
+public sealed class SWSpecVecLabel
+{
+    public string Text;
+    public double X;
+    public double Y;
+    public double Size;
+    public bool Rotated;
+}
+
+public sealed class SWSpecVecRow
+{
+    public string Type;
+    public string Format;
+    public string Zone;
+    public string Pos;
+    public string Designation;
+    public string Name;
+    public string Qty;
+    public string Note;
+}
+
+public sealed class SWSpecVecStamp
+{
+    public string Designation = "";
+    public string Name = "";
+    public string Organization = "";
+    public string Developer = "";
+    public string Checker = "";
+    public string TechChecker = "";
+    public string NormControl = "";
+    public string Approver = "";
+    public string Letter1 = "";
+    public string Letter2 = "";
+    public string Letter3 = "";
+}
+
+public sealed class SWSpecVecPageTemplate
+{
+    public List<SWSpecVecLine> ThinLines = new List<SWSpecVecLine>();
+    public List<SWSpecVecLine> ThickLines = new List<SWSpecVecLine>();
+    public List<SWSpecVecLabel> Labels = new List<SWSpecVecLabel>();
+}
+
+public class SWSpecVectorSheetCanvas : FrameworkElement
+{
+    private const double PtToDipBase = 96.0 / 72.0;
+    private const double ItalicAngleDeg = -15.0;
+    private static readonly double OverhangRatio = 0.64 * Math.Tan(15.0 * Math.PI / 180.0);
+
+    public double PageWidthPt = 595.22;
+    public double PageHeightPt = 842.0;
+    public double RowY0 = 56.3;
+    public double RowH = 22.52;
+    public double BaselineOffset = 16.04;
+    public double UnderlineOffset = 2.19;
+    public double SzTable = 13.52;
+    public double SzStampDesig = 30.15;
+    public double SzStampName = 24.96;
+    public double SzStampComp = 15.60;
+    public double SzStampSmall = 11.44;
+
+    public SWSpecVecPageTemplate Page1Template = new SWSpecVecPageTemplate();
+    public SWSpecVecPageTemplate Page2Template = new SWSpecVecPageTemplate();
+    public List<SWSpecVecRow> PageRows = new List<SWSpecVecRow>();
+    public SWSpecVecStamp Stamp = new SWSpecVecStamp();
+
+    private double _zoom = 1.0;
+    private int _sheetNumber = 1;
+    private int _totalSheets = 1;
+    private Typeface _gostTypeface;
+
+    public SWSpecVectorSheetCanvas()
+    {
+        this.SnapsToDevicePixels = true;
+        this.UseLayoutRounding = true;
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+        TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
+        _gostTypeface = new Typeface(new FontFamily("Consolas"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+    }
+
+    public void LoadFontDirectory(string fontDirPath)
+    {
+        try
+        {
+            if (!string.IsNullOrEmpty(fontDirPath))
+            {
+                string norm = fontDirPath.Replace('\\', '/');
+                if (!norm.EndsWith("/")) norm += "/";
+                Uri uri = new Uri("file:///" + norm);
+                foreach (FontFamily ff in Fonts.GetFontFamilies(uri))
+                {
+                    _gostTypeface = new Typeface(ff, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+                    break;
+                }
+            }
+        }
+        catch { }
+    }
+
+    public double Zoom
+    {
+        get { return _zoom; }
+        set
+        {
+            double clamped = Math.Max(0.25, Math.Min(4.0, value));
+            if (Math.Abs(_zoom - clamped) > 0.0001)
+            {
+                _zoom = clamped;
+                InvalidateMeasure();
+                InvalidateVisual();
+            }
+        }
+    }
+
+    public void SetSheetData(int sheetNumber, int totalSheets, List<SWSpecVecRow> rows, SWSpecVecStamp stamp)
+    {
+        _sheetNumber = Math.Max(1, sheetNumber);
+        _totalSheets = Math.Max(1, totalSheets);
+        PageRows = rows ?? new List<SWSpecVecRow>();
+        Stamp = stamp ?? new SWSpecVecStamp();
+        InvalidateVisual();
+    }
+
+    public bool IsPointInStamp(Point pt)
+    {
+        double scale = PtToDipBase * _zoom;
+        if (scale <= 0.001) return false;
+        double yPt = pt.Y / scale;
+        return (_sheetNumber == 1) ? (yPt >= 709.0) : (yPt >= 779.0);
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        double scale = PtToDipBase * _zoom;
+        return new Size(Math.Round(PageWidthPt * scale), Math.Round(PageHeightPt * scale));
+    }
+
+    private static double SnapCoord(double dip, double dpi, double pxWidth)
+    {
+        bool odd = (((int)Math.Round(pxWidth)) % 2) != 0;
+        return odd ? (Math.Floor(dip * dpi) + 0.5) / dpi : Math.Round(dip * dpi) / dpi;
+    }
+
+    private static void DrawLines(DrawingContext dc, List<SWSpecVecLine> lines, Pen pen, double pxWidth, double scale, double dpiX, double dpiY)
+    {
+        if (lines == null) return;
+        for (int i = 0; i < lines.Count; i++)
+        {
+            SWSpecVecLine ln = lines[i];
+            bool isHoriz = Math.Abs(ln.Y1 - ln.Y2) <= 0.15;
+            bool isVert = Math.Abs(ln.X1 - ln.X2) <= 0.15;
+            double x1 = ln.X1 * scale;
+            double y1 = ln.Y1 * scale;
+            double x2 = ln.X2 * scale;
+            double y2 = ln.Y2 * scale;
+
+            if (isHoriz)
+            {
+                double sy = SnapCoord((y1 + y2) * 0.5, dpiY, pxWidth);
+                double sx1 = Math.Round(x1 * dpiX) / dpiX;
+                double sx2 = Math.Round(x2 * dpiX) / dpiX;
+                dc.DrawLine(pen, new Point(sx1, sy), new Point(sx2, sy));
+            }
+            else if (isVert)
+            {
+                double sx = SnapCoord((x1 + x2) * 0.5, dpiX, pxWidth);
+                double sy1 = Math.Round(y1 * dpiY) / dpiY;
+                double sy2 = Math.Round(y2 * dpiY) / dpiY;
+                dc.DrawLine(pen, new Point(sx, sy1), new Point(sx, sy2));
+            }
+            else
+            {
+                dc.DrawLine(pen, new Point(x1, y1), new Point(x2, y2));
+            }
+        }
+    }
+
+    private FormattedText CreateText(string text, double sizePt, double scale, double dpiX)
+    {
+        double emSize = Math.Max(1.0, sizePt * scale);
+        return new FormattedText(
+            text,
+            CultureInfo.CurrentUICulture,
+            FlowDirection.LeftToRight,
+            _gostTypeface,
+            emSize,
+            Brushes.Black,
+            null,
+            TextFormattingMode.Ideal,
+            dpiX);
+    }
+
+    private void DrawItalicText(DrawingContext dc, string text, double xPt, double yBasePt, double sizePt, bool rotated, double scale, double dpiX)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        FormattedText ft = CreateText(text, sizePt, scale, dpiX);
+        double ox = xPt * scale;
+        double oy = yBasePt * scale;
+
+        if (rotated)
+        {
+            dc.PushTransform(new RotateTransform(-90.0, ox, oy));
+        }
+        dc.PushTransform(new SkewTransform(ItalicAngleDeg, 0.0, ox, oy));
+        dc.DrawText(ft, new Point(ox, oy - ft.Baseline));
+        dc.Pop();
+        if (rotated)
+        {
+            dc.Pop();
+        }
+    }
+
+    private void DrawCentered(DrawingContext dc, string text, double colLeft, double colRight, double yBasePt, double sizePt, double pad, double scale, double dpiX, out double outXPt, out double outWidthPt)
+    {
+        outXPt = colLeft;
+        outWidthPt = 0.0;
+        if (string.IsNullOrEmpty(text)) return;
+
+        double colW = colRight - colLeft;
+        double avail = colW - 2.0 * pad;
+        double sz = sizePt;
+
+        FormattedText ft = CreateText(text, sz, scale, dpiX);
+        double tLenPt = ft.WidthIncludingTrailingWhitespace / scale;
+        double totalVisualW = tLenPt + sz * OverhangRatio;
+
+        if (totalVisualW > avail && totalVisualW > 0.001)
+        {
+            sz = Math.Max(7.5, sz * (avail / totalVisualW));
+            ft = CreateText(text, sz, scale, dpiX);
+            tLenPt = ft.WidthIncludingTrailingWhitespace / scale;
+        }
+
+        double cx = (colLeft + colRight - tLenPt) * 0.5;
+        if (colW < 25.0)
+        {
+            cx = Math.Max(colLeft + 1.0, cx - (sz * OverhangRatio) * 0.4);
+        }
+
+        double ox = cx * scale;
+        double oy = yBasePt * scale;
+        dc.PushTransform(new SkewTransform(ItalicAngleDeg, 0.0, ox, oy));
+        dc.DrawText(ft, new Point(ox, oy - ft.Baseline));
+        dc.Pop();
+
+        outXPt = cx;
+        outWidthPt = tLenPt;
+    }
+
+    private void DrawLeft(DrawingContext dc, string text, double colLeft, double colRight, double yBasePt, double sizePt, double padLeft, double padRight, double scale, double dpiX)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        double avail = (colRight - colLeft) - padLeft - padRight;
+        double sz = sizePt;
+
+        FormattedText ft = CreateText(text, sz, scale, dpiX);
+        double tLenPt = ft.WidthIncludingTrailingWhitespace / scale;
+        if ((tLenPt + sz * OverhangRatio) > avail && tLenPt > 0.001)
+        {
+            sz = Math.Max(7.5, sz * (avail / (tLenPt + sz * OverhangRatio)));
+            ft = CreateText(text, sz, scale, dpiX);
+        }
+
+        double ox = (colLeft + padLeft) * scale;
+        double oy = yBasePt * scale;
+        dc.PushTransform(new SkewTransform(ItalicAngleDeg, 0.0, ox, oy));
+        dc.DrawText(ft, new Point(ox, oy - ft.Baseline));
+        dc.Pop();
+    }
+
+    private void DrawRight(DrawingContext dc, string text, double colLeft, double colRight, double yBasePt, double sizePt, double padLeft, double padRight, double scale, double dpiX)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        double avail = (colRight - colLeft) - padLeft - padRight;
+        double sz = sizePt;
+
+        FormattedText ft = CreateText(text, sz, scale, dpiX);
+        double tLenPt = ft.WidthIncludingTrailingWhitespace / scale;
+        double overhang = sz * OverhangRatio;
+        if ((tLenPt + overhang) > avail && tLenPt > 0.001)
+        {
+            sz = Math.Max(7.5, sz * (avail / (tLenPt + overhang)));
+            ft = CreateText(text, sz, scale, dpiX);
+            tLenPt = ft.WidthIncludingTrailingWhitespace / scale;
+            overhang = sz * OverhangRatio;
+        }
+
+        double xPt = colRight - padRight - tLenPt - (overhang * 0.75);
+        double ox = xPt * scale;
+        double oy = yBasePt * scale;
+        dc.PushTransform(new SkewTransform(ItalicAngleDeg, 0.0, ox, oy));
+        dc.DrawText(ft, new Point(ox, oy - ft.Baseline));
+        dc.Pop();
+    }
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        base.OnRender(dc);
+
+        DpiScale dpi = VisualTreeHelper.GetDpi(this);
+        double dpiX = dpi.DpiScaleX > 0.1 ? dpi.DpiScaleX : 1.0;
+        double dpiY = dpi.DpiScaleY > 0.1 ? dpi.DpiScaleY : 1.0;
+
+        double scale = PtToDipBase * _zoom;
+        double sheetW = Math.Round(PageWidthPt * scale);
+        double sheetH = Math.Round(PageHeightPt * scale);
+
+        // Crisp pure white paper fill
+        dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, sheetW, sheetH));
+
+        // Exact integer physical pixel stroke widths (GOST 2.303 S vs S/3 contrast at EVERY zoom 25%..400%!)
+        double thinPx = Math.Max(1.0, Math.Round(0.55 * scale * dpiX));
+        double thickPx = Math.Max(2.0, Math.Round(1.45 * scale * dpiX));
+        double ulPx = Math.Max(1.0, Math.Round(0.85 * scale * dpiX));
+
+        Pen thinPen = new Pen(Brushes.Black, thinPx / dpiX) { StartLineCap = PenLineCap.Square, EndLineCap = PenLineCap.Square };
+        thinPen.Freeze();
+        Pen thickPen = new Pen(Brushes.Black, thickPx / dpiX) { StartLineCap = PenLineCap.Square, EndLineCap = PenLineCap.Square };
+        thickPen.Freeze();
+        Pen ulPen = new Pen(Brushes.Black, ulPx / dpiX);
+        ulPen.Freeze();
+
+        SWSpecVecPageTemplate tmpl = (_sheetNumber == 1) ? Page1Template : Page2Template;
+
+        // 1. Draw template vector lines (thin first, thick on top)
+        DrawLines(dc, tmpl.ThinLines, thinPen, thinPx, scale, dpiX, dpiY);
+        DrawLines(dc, tmpl.ThickLines, thickPen, thickPx, scale, dpiX, dpiY);
+
+        // 2. Draw static GOST template labels
+        if (tmpl.Labels != null)
+        {
+            for (int i = 0; i < tmpl.Labels.Count; i++)
+            {
+                SWSpecVecLabel lb = tmpl.Labels[i];
+                DrawItalicText(dc, lb.Text, lb.X, lb.Y, lb.Size, lb.Rotated, scale, dpiX);
+            }
+        }
+
+        // 3. Draw specification rows
+        int maxRows = (_sheetNumber == 1) ? 26 : 30;
+        if (PageRows != null)
+        {
+            int count = Math.Min(maxRows, PageRows.Count);
+            double dummyX, dummyW;
+            for (int idx = 0; idx < count; idx++)
+            {
+                SWSpecVecRow r = PageRows[idx];
+                if (r == null || r.Type == "empty") continue;
+
+                double yBase = RowY0 + idx * RowH + BaselineOffset;
+                if (r.Type == "section")
+                {
+                    if (!string.IsNullOrEmpty(r.Name))
+                    {
+                        double cx, tw;
+                        DrawCentered(dc, r.Name, 308.7, 485.5, yBase, SzTable, 2.0, scale, dpiX, out cx, out tw);
+                        double yUl = SnapCoord((yBase + UnderlineOffset) * scale, dpiY, ulPx);
+                        dc.DrawLine(ulPen, new Point(cx * scale, yUl), new Point((cx + tw) * scale, yUl));
+                    }
+                }
+                else
+                {
+                    if (!string.IsNullOrEmpty(r.Format))
+                        DrawCentered(dc, r.Format, 56.1, 73.0, yBase, SzTable, 1.0, scale, dpiX, out dummyX, out dummyW);
+                    if (!string.IsNullOrEmpty(r.Zone))
+                        DrawCentered(dc, r.Zone, 73.0, 89.8, yBase, SzTable, 1.0, scale, dpiX, out dummyX, out dummyW);
+                    if (!string.IsNullOrEmpty(r.Pos))
+                        DrawCentered(dc, r.Pos, 89.8, 112.2, yBase, SzTable, 1.0, scale, dpiX, out dummyX, out dummyW);
+                    if (!string.IsNullOrEmpty(r.Designation))
+                        DrawLeft(dc, r.Designation, 112.2, 308.7, yBase, SzTable, 3.1, 2.5, scale, dpiX);
+                    if (!string.IsNullOrEmpty(r.Name))
+                        DrawLeft(dc, r.Name, 308.7, 485.5, yBase, SzTable, 3.1, 2.5, scale, dpiX);
+                    if (!string.IsNullOrEmpty(r.Qty))
+                        DrawCentered(dc, r.Qty, 485.5, 513.5, yBase, SzTable, 1.0, scale, dpiX, out dummyX, out dummyW);
+                    if (!string.IsNullOrEmpty(r.Note))
+                        DrawLeft(dc, r.Note, 513.5, 575.3, yBase, SzTable, 2.5, 2.5, scale, dpiX);
+                }
+            }
+        }
+
+        // 4. Draw title block (GOST 2.104 Form 2 / Form 2a)
+        double dx, dw;
+        if (Stamp != null)
+        {
+            if (_sheetNumber == 1)
+            {
+                if (!string.IsNullOrEmpty(Stamp.Designation))
+                    DrawRight(dc, Stamp.Designation, 238.5, 575.3, 741.36, SzStampDesig, 3.0, 3.1, scale, dpiX);
+                if (!string.IsNullOrEmpty(Stamp.Name))
+                    DrawCentered(dc, Stamp.Name, 238.5, 434.9, 795.78, SzStampName, 4.0, scale, dpiX, out dx, out dw);
+                if (!string.IsNullOrEmpty(Stamp.Organization))
+                    DrawCentered(dc, Stamp.Organization, 434.9, 575.3, 805.0, SzStampComp, 3.0, scale, dpiX, out dx, out dw);
+
+                if (!string.IsNullOrEmpty(Stamp.Developer))
+                    DrawLeft(dc, Stamp.Developer, 103.8, 168.4, 762.84, SzStampSmall, 3.0, 2.0, scale, dpiX);
+                if (!string.IsNullOrEmpty(Stamp.Checker))
+                    DrawLeft(dc, Stamp.Checker, 103.8, 168.4, 776.88, SzStampSmall, 3.0, 2.0, scale, dpiX);
+                if (!string.IsNullOrEmpty(Stamp.TechChecker))
+                    DrawLeft(dc, Stamp.TechChecker, 103.8, 168.4, 790.98, SzStampSmall, 3.0, 2.0, scale, dpiX);
+                if (!string.IsNullOrEmpty(Stamp.NormControl))
+                    DrawLeft(dc, Stamp.NormControl, 103.8, 168.4, 805.08, SzStampSmall, 3.0, 2.0, scale, dpiX);
+                if (!string.IsNullOrEmpty(Stamp.Approver))
+                    DrawLeft(dc, Stamp.Approver, 103.8, 168.4, 819.12, SzStampSmall, 3.0, 2.0, scale, dpiX);
+
+                if (!string.IsNullOrEmpty(Stamp.Letter1))
+                    DrawCentered(dc, Stamp.Letter1, 434.9, 449.0, 776.88, SzStampSmall, 0.5, scale, dpiX, out dx, out dw);
+                if (!string.IsNullOrEmpty(Stamp.Letter2))
+                    DrawCentered(dc, Stamp.Letter2, 449.0, 463.0, 776.88, SzStampSmall, 0.5, scale, dpiX, out dx, out dw);
+                if (!string.IsNullOrEmpty(Stamp.Letter3))
+                    DrawCentered(dc, Stamp.Letter3, 463.0, 477.0, 776.88, SzStampSmall, 0.5, scale, dpiX, out dx, out dw);
+
+                DrawCentered(dc, "1", 477.0, 519.2, 776.88, SzStampSmall, 1.0, scale, dpiX, out dx, out dw);
+                DrawCentered(dc, _totalSheets.ToString(CultureInfo.InvariantCulture), 519.2, 575.3, 776.88, SzStampSmall, 1.0, scale, dpiX, out dx, out dw);
+            }
+            else
+            {
+                if (!string.IsNullOrEmpty(Stamp.Designation))
+                    DrawRight(dc, Stamp.Designation, 238.5, 547.2, 811.74, SzStampDesig, 3.0, 3.0, scale, dpiX);
+                DrawCentered(dc, _sheetNumber.ToString(CultureInfo.InvariantCulture), 547.2, 575.3, 814.92, SzStampSmall, 1.0, scale, dpiX, out dx, out dw);
+            }
+        }
+    }
+}
+"@
+}
+
+# 1. Paths, User Settings & Localization Loader
+$scriptDir = $PSScriptRoot
+if (-not $scriptDir) { $scriptDir = (Get-Location).Path }
+$script:scriptDir = $scriptDir
+
+if (Test-Path (Join-Path $scriptDir "config\i18n")) {
+    $i18nDir            = Join-Path $scriptDir "config\i18n"
+    $profilesDir        = Join-Path $scriptDir "config\profiles"
+    $vectorTemplatePath = Join-Path $scriptDir "config\templates\gost_2_106_a4_vector.json"
+    $gostFontsDir       = if (Test-Path (Join-Path $scriptDir "Fonts")) { Join-Path $scriptDir "Fonts" } else { Join-Path $scriptDir "src\SWSpec.UI\Fonts" }
+    $userSettingsPath   = Join-Path $scriptDir "config\user_settings.json"
+    $icoPath            = if (Test-Path (Join-Path $scriptDir "SWSpec.ico")) { Join-Path $scriptDir "SWSpec.ico" } else { Join-Path $scriptDir "src\SWSpec.UI\Assets\Icons\SWSpec.ico" }
+    $pyScript           = if (Test-Path (Join-Path $scriptDir "tools\export_pdf.py")) { Join-Path $scriptDir "tools\export_pdf.py" } else { Join-Path $scriptDir "export_pdf.py" }
+} else {
+    $i18nDir            = Join-Path $scriptDir "sw-spec\config\i18n"
+    $profilesDir        = Join-Path $scriptDir "sw-spec\config\profiles"
+    $vectorTemplatePath = Join-Path $scriptDir "sw-spec\config\templates\gost_2_106_a4_vector.json"
+    $gostFontsDir       = Join-Path $scriptDir "sw-spec\src\SWSpec.UI\Fonts"
+    $userSettingsPath   = Join-Path $scriptDir "sw-spec\config\user_settings.json"
+    $icoPath            = Join-Path $scriptDir "sw-spec\src\SWSpec.UI\Assets\Icons\SWSpec.ico"
+    $pyScript           = Join-Path $scriptDir "sw-spec\tools\export_pdf.py"
+}
+
+$script:i18nDir            = $i18nDir
+$script:profilesDir        = $profilesDir
+$script:vectorTemplatePath = $vectorTemplatePath
+$script:gostFontsDir       = $gostFontsDir
+$script:userSettingsPath   = $userSettingsPath
+$script:icoPath            = $icoPath
+$script:pyScript           = $pyScript
+$previewTempDir            = Join-Path ([System.IO.Path]::GetTempPath()) "swspec_preview_render"
+
+$currentLangCode      = "ru-RU"
+$currentPage          = 1
+$totalPages           = 1
+$zoomLevel            = 1.0
+$isDark               = $true
+$autoCheckUpdates     = $true
+$defaultStampProfile  = "default"
+$updateAvailable        = $false
+$availableUpdateVersion = "0.2.0-alpha"
+$currentAppVersion      = "0.2.0-alpha"
+$daemonProc           = $null
+$daemonReady          = $false
+$activeSettingsWindow = $null
+$activeStampWindow    = $null
+$activeUpdateWindow   = $null
+$currentFilePath      = ""
+$isDirty              = $false
+$isLoadingDoc         = $false
+$docCreatedAt         = [DateTime]::Now.ToString("yyyy-MM-ddTHH:mm:ss")
+$docMeta              = $null
+$docLayout            = $null
+$docCadSource         = $null
+$docConfigs           = $null
+$undoStack            = New-Object System.Collections.Generic.List[object]
+$redoStack            = New-Object System.Collections.Generic.List[object]
+$allRows              = New-Object System.Collections.ObjectModel.ObservableCollection[object]
+$unclassifiedComponents = New-Object System.Collections.ArrayList
+
+function New-UnicodeString([int[]]$codes) {
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($c in $codes) { [void]$sb.Append([char]$c) }
+    return $sb.ToString()
+}
+
+# Built-in swTemplates property names & GOST literals (Pure ASCII via Unicode code points)
+$script:SwPropFormat      = New-UnicodeString @(0x0424,0x043E,0x0440,0x043C,0x0430,0x0442)
+$script:SwPropDesignation = New-UnicodeString @(0x041E,0x0431,0x043E,0x0437,0x043D,0x0430,0x0447,0x0435,0x043D,0x0438,0x0435)
+$script:SwPropName        = New-UnicodeString @(0x041D,0x0430,0x0438,0x043C,0x0435,0x043D,0x043E,0x0432,0x0430,0x043D,0x0438,0x0435)
+$script:SwPropNote        = New-UnicodeString @(0x041F,0x0440,0x0438,0x043C,0x0435,0x0447,0x0430,0x043D,0x0438,0x0435)
+$script:SwPropSection     = New-UnicodeString @(0x0420,0x0430,0x0437,0x0434,0x0435,0x043B)
+$script:SwRuYes           = New-UnicodeString @(0x0414,0x0430)
+$script:SwRuSbSuffix      = New-UnicodeString @(0x0421,0x0411)
+$script:SwRuAssemblyDrw   = New-UnicodeString @(0x0421,0x0431,0x043E,0x0440,0x043E,0x0447,0x043D,0x044B,0x0439,0x0020,0x0447,0x0435,0x0440,0x0442,0x0435,0x0436)
+
+function Load-UserSettings() {
+    if (Test-Path $script:userSettingsPath) {
+        try {
+            $raw = [System.IO.File]::ReadAllText($script:userSettingsPath, [System.Text.Encoding]::UTF8)
+            $cfg = ConvertFrom-Json $raw
+            if ($cfg) {
+                if ($cfg.theme -eq "light") { $script:isDark = $false }
+                elseif ($cfg.theme -eq "dark") { $script:isDark = $true }
+                if ($cfg.language -eq "ru-RU" -or $cfg.language -eq "en-US") {
+                    $script:currentLangCode = [string]$cfg.language
+                }
+                if ($null -ne $cfg.autoCheckUpdates) {
+                    $script:autoCheckUpdates = [bool]$cfg.autoCheckUpdates
+                }
+                if ($cfg.PSObject.Properties["defaultStampProfile"] -and -not [string]::IsNullOrWhiteSpace([string]$cfg.defaultStampProfile)) {
+                    $script:defaultStampProfile = [string]$cfg.defaultStampProfile
+                }
+            }
+        } catch {}
+    }
+}
+
+function Save-UserSettings() {
+    try {
+        $dir = [System.IO.Path]::GetDirectoryName($script:userSettingsPath)
+        if ($dir -and -not (Test-Path $dir)) {
+            New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        }
+        $payload = [ordered]@{
+            theme               = if ($script:isDark) { "dark" } else { "light" }
+            language            = $script:currentLangCode
+            autoCheckUpdates    = [bool]$script:autoCheckUpdates
+            defaultStampProfile = if ($script:defaultStampProfile) { [string]$script:defaultStampProfile } else { "default" }
+        }
+        $json = $payload | ConvertTo-Json -Depth 4
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText($script:userSettingsPath, $json, $utf8NoBom)
+    } catch {}
+}
+
+function Get-AvailableStampProfiles() {
+    $list = New-Object System.Collections.ArrayList
+    if (Test-Path $script:profilesDir) {
+        Get-ChildItem -Path $script:profilesDir -Filter "*.json" | Sort-Object Name | ForEach-Object {
+            [void]$list.Add([System.IO.Path]::GetFileNameWithoutExtension($_.Name))
+        }
+    }
+    if ($list.Count -eq 0) { [void]$list.Add("default") }
+    return @($list.ToArray())
+}
+
+function Apply-StampProfileToDocMeta([string]$profileName, [bool]$applyEmpty = $false) {
+    if (-not $profileName) { $profileName = "default" }
+    if ($null -eq $script:docMeta) { return $false }
+    $ppath = Join-Path $script:profilesDir "$profileName.json"
+    if (-not (Test-Path $ppath)) { return $false }
+    try {
+        $pobj = ConvertFrom-Json ([System.IO.File]::ReadAllText($ppath, [System.Text.Encoding]::UTF8))
+        if ($pobj -and $pobj.Stamp) {
+            $s = $pobj.Stamp
+            $map = @(
+                @("DevelopedBy",   "developer"),
+                @("CheckedBy",     "checker"),
+                @("TechControlBy", "tech_checker"),
+                @("NormControlBy", "norm_checker"),
+                @("ApprovedBy",    "approver"),
+                @("Organization",  "company"),
+                @("Department",    "department"),
+                @("Letter1",       "letter1"),
+                @("Letter2",       "letter2"),
+                @("Letter3",       "letter3")
+            )
+            foreach ($pair in $map) {
+                $srcKey = $pair[0]; $dstKey = $pair[1]
+                $val = if ($s.PSObject.Properties[$srcKey] -and $null -ne $s.$srcKey) { [string]$s.$srcKey } else { "" }
+                if ($applyEmpty -or $val -ne "") {
+                    $script:docMeta[$dstKey] = $val
+                }
+            }
+            if ($null -ne $script:docLayout) {
+                $script:docLayout.profile_name = $profileName
+            }
+            return $true
+        }
+    } catch {}
+    return $false
+}
+
+function Load-LanguageDictionary([string]$code) {
+    $path = Join-Path $i18nDir "$code.json"
+    if (Test-Path $path) {
+        $raw = [System.IO.File]::ReadAllText($path, [System.Text.Encoding]::UTF8)
+        return (ConvertFrom-Json $raw)
+    }
+    return $null
+}
+
+function Get-LocStr($obj, [string]$prop, [string]$fallback) {
+    if ($null -ne $obj -and $obj.PSObject.Properties[$prop]) {
+        $val = $obj.$prop
+        if ($null -ne $val -and ([string]$val) -ne "") {
+            return [string]$val
+        }
+    }
+    return $fallback
+}
+
+Load-UserSettings
+
+$lang = Load-LanguageDictionary $currentLangCode
+if (-not $lang) {
+    $currentLangCode = "ru-RU"
+    $lang = Load-LanguageDictionary $currentLangCode
+}
+if (-not $lang) {
+    Write-Error "Localization file not found in: $i18nDir"
+    exit 1
+}
+
+# 2. Font Configuration (Embedded Project Font)
+$fontCandidates = @(
+    (Join-Path $scriptDir "Fonts\GOST-TypeA.ttf"),
+    (Join-Path $scriptDir "GOST-TypeA.ttf"),
+    (Join-Path $scriptDir "sw-spec\src\SWSpec.UI\Fonts\GOST-TypeA.ttf"),
+    (Join-Path $scriptDir "sw-spec\templates\fonts\GOST-TypeA.ttf")
+)
+$fontFile = $fontCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+$gostFontFamily = if ($fontFile) {
+    $dirName = [System.IO.Path]::GetDirectoryName($fontFile)
+    $folderUri = "file:///" + ($dirName -replace '\\', '/') + "/"
+    New-Object System.Windows.Media.FontFamily($folderUri + "#" + $lang.FontGostName + ", Arial, Consolas")
+} else {
+    New-Object System.Windows.Media.FontFamily("Arial, Consolas")
+}
+
+# 3. Semantic Theme Palettes (Dark & Light)
+$darkPalette = [ordered]@{
+    BrushWindowBg        = "#181A1F"
+    BrushSurfaceBg       = "#21242B"
+    BrushToolbarBg       = "#21242B"
+    BrushBorder          = "#323642"
+    BrushTextPrimary     = "#F1F5F9"
+    BrushTextSecondary   = "#94A3B8"
+    BrushAccent          = "#2563EB"
+    BrushAccentHover     = "#3B82F6"
+    BrushButtonHover     = "#2E3340"
+    BrushTabActiveBg     = "#1C1F26"
+    BrushTabActiveFg     = "#FFFFFF"
+    BrushTabInactiveBg   = "#181A1F"
+    BrushTabInactiveFg   = "#94A3B8"
+    BrushComboBg         = "#2A2E39"
+    BrushComboFg         = "#F1F5F9"
+    BrushComboPopupBg    = "#252932"
+    BrushTableBg         = "#1C1F26"
+    BrushTableAltBg      = "#22262F"
+    BrushTableHeaderBg   = "#272B36"
+    BrushTableHeaderFg   = "#E2E8F0"
+    BrushTableGrid       = "#333846"
+    BrushTableRowHover   = "#2A2F3D"
+    BrushTableSelectedBg = "#1E3A5F"
+    BrushTableSelectedFg = "#FFFFFF"
+    BrushSectionRowBg    = "#263047"
+    BrushSectionRowFg    = "#93C5FD"
+    BrushRowNumBg        = "#232732"
+    BrushRowNumFg        = "#94A3B8"
+    BrushStatusBg        = "#1E293B"
+    BrushStatusFg        = "#E2E8F0"
+    BrushSuccess         = "#22C55E"
+    BrushDanger          = "#EF4444"
+}
+
+$lightPalette = [ordered]@{
+    BrushWindowBg        = "#EAEEF3"
+    BrushSurfaceBg       = "#F8FAFC"
+    BrushToolbarBg       = "#FFFFFF"
+    BrushBorder          = "#CBD5E1"
+    BrushTextPrimary     = "#0F172A"
+    BrushTextSecondary   = "#475569"
+    BrushAccent          = "#2563EB"
+    BrushAccentHover     = "#1D4ED8"
+    BrushButtonHover     = "#E2E8F0"
+    BrushTabActiveBg     = "#FFFFFF"
+    BrushTabActiveFg     = "#0F172A"
+    BrushTabInactiveBg   = "#E2E8F0"
+    BrushTabInactiveFg   = "#475569"
+    BrushComboBg         = "#FFFFFF"
+    BrushComboFg         = "#0F172A"
+    BrushComboPopupBg    = "#FFFFFF"
+    BrushTableBg         = "#FFFFFF"
+    BrushTableAltBg      = "#F8FAFC"
+    BrushTableHeaderBg   = "#E2E8F0"
+    BrushTableHeaderFg   = "#0F172A"
+    BrushTableGrid       = "#CBD5E1"
+    BrushTableRowHover   = "#F1F5F9"
+    BrushTableSelectedBg = "#DBEAFE"
+    BrushTableSelectedFg = "#0F172A"
+    BrushSectionRowBg    = "#E0ECFF"
+    BrushSectionRowFg    = "#1E3A8A"
+    BrushRowNumBg        = "#F1F5F9"
+    BrushRowNumFg        = "#475569"
+    BrushStatusBg        = "#1E3A5F"
+    BrushStatusFg        = "#FFFFFF"
+    BrushSuccess         = "#16A34A"
+    BrushDanger          = "#DC2626"
+}
+
+# 4. Main Window XAML (100% DynamicResource Theme System, Pure ASCII)
+[xml]$xaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SW-Specification"
+        Width="1320" Height="860"
+        MinWidth="1060" MinHeight="640"
+        WindowState="Maximized"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource BrushWindowBg}"
+        Foreground="{DynamicResource BrushTextPrimary}">
+
+    <Window.Resources>
+        <!-- Semantic Brushes (Default Dark, Swapped Dynamically at Runtime) -->
+        <SolidColorBrush x:Key="BrushWindowBg" Color="#181A1F" />
+        <SolidColorBrush x:Key="BrushSurfaceBg" Color="#21242B" />
+        <SolidColorBrush x:Key="BrushToolbarBg" Color="#21242B" />
+        <SolidColorBrush x:Key="BrushBorder" Color="#323642" />
+        <SolidColorBrush x:Key="BrushTextPrimary" Color="#F1F5F9" />
+        <SolidColorBrush x:Key="BrushTextSecondary" Color="#94A3B8" />
+        <SolidColorBrush x:Key="BrushAccent" Color="#2563EB" />
+        <SolidColorBrush x:Key="BrushAccentHover" Color="#3B82F6" />
+        <SolidColorBrush x:Key="BrushButtonHover" Color="#2E3340" />
+        <SolidColorBrush x:Key="BrushTabActiveBg" Color="#1C1F26" />
+        <SolidColorBrush x:Key="BrushTabActiveFg" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="BrushTabInactiveBg" Color="#181A1F" />
+        <SolidColorBrush x:Key="BrushTabInactiveFg" Color="#94A3B8" />
+        <SolidColorBrush x:Key="BrushComboBg" Color="#2A2E39" />
+        <SolidColorBrush x:Key="BrushComboFg" Color="#F1F5F9" />
+        <SolidColorBrush x:Key="BrushComboPopupBg" Color="#252932" />
+        <SolidColorBrush x:Key="BrushTableBg" Color="#1C1F26" />
+        <SolidColorBrush x:Key="BrushTableAltBg" Color="#22262F" />
+        <SolidColorBrush x:Key="BrushTableHeaderBg" Color="#272B36" />
+        <SolidColorBrush x:Key="BrushTableHeaderFg" Color="#E2E8F0" />
+        <SolidColorBrush x:Key="BrushTableGrid" Color="#333846" />
+        <SolidColorBrush x:Key="BrushTableRowHover" Color="#2A2F3D" />
+        <SolidColorBrush x:Key="BrushTableSelectedBg" Color="#1E3A5F" />
+        <SolidColorBrush x:Key="BrushTableSelectedFg" Color="#FFFFFF" />
+        <SolidColorBrush x:Key="BrushSectionRowBg" Color="#263047" />
+        <SolidColorBrush x:Key="BrushSectionRowFg" Color="#93C5FD" />
+        <SolidColorBrush x:Key="BrushRowNumBg" Color="#232732" />
+        <SolidColorBrush x:Key="BrushRowNumFg" Color="#94A3B8" />
+        <SolidColorBrush x:Key="BrushStatusBg" Color="#1E293B" />
+        <SolidColorBrush x:Key="BrushStatusFg" Color="#E2E8F0" />
+        <SolidColorBrush x:Key="BrushSuccess" Color="#22C55E" />
+        <SolidColorBrush x:Key="BrushDanger" Color="#EF4444" />
+
+        <!-- Shared Modern CAD Stroked Toolbar Icon Style (24x24 Canvas, uniform 1.8px rounded stroke) -->
+        <Style x:Key="ToolbarIconPath" TargetType="Path">
+            <Setter Property="Stroke" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="StrokeThickness" Value="1.8" />
+            <Setter Property="StrokeStartLineCap" Value="Round" />
+            <Setter Property="StrokeEndLineCap" Value="Round" />
+            <Setter Property="StrokeLineJoin" Value="Round" />
+            <Setter Property="Fill" Value="Transparent" />
+        </Style>
+
+        <!-- Icon-Only Toolbar Button (Uniform 34x34, CornerRadius=6, Padding=0) -->
+        <Style x:Key="IconToolbarButton" TargetType="Button">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Margin" Value="2,0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrushButtonHover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrushTableSelectedBg}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Accent Icon-Only Toolbar Button (Primary CAD Action, Uniform 34x34) -->
+        <Style x:Key="AccentIconToolbarButton" TargetType="Button">
+            <Setter Property="Width" Value="34" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Margin" Value="2,0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="{DynamicResource BrushAccent}" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrushAccentHover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.85" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Compact Theme-Aware Secondary Button (Sheet Nav / Zoom) -->
+        <Style x:Key="SmallActionButton" TargetType="Button">
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Margin" Value="2,0" />
+            <Setter Property="Background" Value="{DynamicResource BrushComboBg}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="5"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrushButtonHover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrushTableSelectedBg}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Accent Action Button (e.g. Update Banner) -->
+        <Style x:Key="AccentActionButton" TargetType="Button">
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Background" Value="{DynamicResource BrushAccent}" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="5"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrushAccentHover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.85" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Custom TabControl Template -->
+        <Style TargetType="TabControl">
+            <Setter Property="Background" Value="{DynamicResource BrushWindowBg}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabControl">
+                        <Grid KeyboardNavigation.TabNavigation="Local">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <Border Grid.Row="0"
+                                    Background="{DynamicResource BrushSurfaceBg}"
+                                    BorderBrush="{DynamicResource BrushBorder}"
+                                    BorderThickness="0,0,0,1">
+                                <TabPanel x:Name="HeaderPanel"
+                                          IsItemsHost="True"
+                                          Margin="8,4,8,0"
+                                          Panel.ZIndex="1" />
+                            </Border>
+                            <Border Grid.Row="1"
+                                    Background="{DynamicResource BrushWindowBg}"
+                                    BorderThickness="0">
+                                <ContentPresenter x:Name="PART_SelectedContentHost"
+                                                  ContentSource="SelectedContent"
+                                                  Margin="0" />
+                            </Border>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Custom TabItem ControlTemplate -->
+        <Style TargetType="TabItem">
+            <Setter Property="Foreground" Value="{DynamicResource BrushTabInactiveFg}" />
+            <Setter Property="Background" Value="{DynamicResource BrushTabInactiveBg}" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="Normal" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="TabBorder"
+                                Background="{DynamicResource BrushTabInactiveBg}"
+                                BorderBrush="Transparent"
+                                BorderThickness="0,0,0,2"
+                                CornerRadius="6,6,0,0"
+                                Padding="14,8"
+                                Margin="0,0,4,0"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter x:Name="ContentSite"
+                                              ContentSource="Header"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="TabBorder" Property="Background" Value="{DynamicResource BrushButtonHover}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="TabBorder" Property="Background" Value="{DynamicResource BrushTabActiveBg}" />
+                                <Setter TargetName="TabBorder" Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+                </Trigger>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource BrushTabActiveFg}" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Custom ComboBoxItem Style (Unified Modern CAD Dropdown) -->
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushComboFg}" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="Margin" Value="0,1" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="ItemBorder"
+                                Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}"
+                                CornerRadius="5"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource BrushButtonHover}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource BrushTableSelectedBg}" />
+                                <Setter Property="Foreground" Value="{DynamicResource BrushTableSelectedFg}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Custom ComboBox ControlTemplate (Dark & Light Unified CAD Popup) -->
+        <Style TargetType="ComboBox">
+            <Setter Property="Background" Value="{DynamicResource BrushComboBg}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushComboFg}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,6" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton x:Name="ToggleButton"
+                                          Focusable="False"
+                                          ClickMode="Press"
+                                          Cursor="Hand"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="ComboBorder"
+                                                Background="{DynamicResource BrushComboBg}"
+                                                BorderBrush="{DynamicResource BrushBorder}"
+                                                BorderThickness="1"
+                                                CornerRadius="6"
+                                                SnapsToDevicePixels="True">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="26" />
+                                                </Grid.ColumnDefinitions>
+                                                <Viewbox Grid.Column="1" Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <Canvas Width="24" Height="24">
+                                                        <Path x:Name="ComboChevron"
+                                                              Data="M 6,9 L 12,15 L 18,9"
+                                                              Stroke="{DynamicResource BrushTextSecondary}"
+                                                              StrokeThickness="2"
+                                                              StrokeStartLineCap="Round"
+                                                              StrokeEndLineCap="Round"
+                                                              StrokeLineJoin="Round"
+                                                              Fill="Transparent" />
+                                                    </Canvas>
+                                                </Viewbox>
+                                            </Grid>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="ComboBorder" Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
+                                                <Setter TargetName="ComboChevron" Property="Stroke" Value="{DynamicResource BrushTextPrimary}" />
+                                            </Trigger>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="ComboBorder" Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
+                                                <Setter TargetName="ComboChevron" Property="Stroke" Value="{DynamicResource BrushTextPrimary}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+
+                            <ContentPresenter x:Name="ContentSite"
+                                              IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"
+                                              Margin="10,5,28,5"
+                                              VerticalAlignment="Center"
+                                              HorizontalAlignment="Left" />
+
+                            <Popup x:Name="Popup"
+                                   Placement="Bottom"
+                                   HorizontalOffset="-8"
+                                   VerticalOffset="-4"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   AllowsTransparency="True"
+                                   Focusable="False"
+                                   PopupAnimation="Fade">
+                                <Grid x:Name="DropDown"
+                                      SnapsToDevicePixels="True"
+                                      MinWidth="{TemplateBinding ActualWidth}"
+                                      MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                      Margin="8,8,8,10">
+                                    <Border Background="{DynamicResource BrushComboPopupBg}"
+                                            BorderBrush="{DynamicResource BrushBorder}"
+                                            BorderThickness="1"
+                                            CornerRadius="8"
+                                            Padding="4">
+                                        <Border.Effect>
+                                            <DropShadowEffect BlurRadius="14" ShadowDepth="4" Opacity="0.34" Color="#000000" />
+                                        </Border.Effect>
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" SnapsToDevicePixels="True">
+                                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
+                                        </ScrollViewer>
+                                    </Border>
+                                </Grid>
+                            </Popup>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Custom ContextMenu Style (Dark & Light Unified CAD Dropdown Menu) -->
+        <Style TargetType="ContextMenu">
+            <Setter Property="Background" Value="{DynamicResource BrushComboPopupBg}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="HasDropShadow" Value="False" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="4"
+                                Margin="8,8,10,10"
+                                MinWidth="185"
+                                SnapsToDevicePixels="True">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="14" ShadowDepth="4" Opacity="0.36" Color="#000000" />
+                            </Border.Effect>
+                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Custom MenuItem Style (Leaf Items + Themed Submenu Popup) -->
+        <Style TargetType="MenuItem">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="Padding" Value="10,7" />
+            <Setter Property="Margin" Value="0,1" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Grid SnapsToDevicePixels="True">
+                            <Border x:Name="ItemBorder"
+                                    Background="{TemplateBinding Background}"
+                                    CornerRadius="5"
+                                    Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ContentPresenter Grid.Column="0"
+                                                      ContentSource="Header"
+                                                      RecognizesAccessKey="True"
+                                                      VerticalAlignment="Center"
+                                                      HorizontalAlignment="Left" />
+                                    <Viewbox x:Name="SubmenuArrow"
+                                             Grid.Column="1"
+                                             Width="12" Height="12"
+                                             Margin="14,0,0,0"
+                                             VerticalAlignment="Center"
+                                             Visibility="Collapsed">
+                                        <Canvas Width="24" Height="24">
+                                            <Path x:Name="SubmenuChevron"
+                                                  Data="M 9,6 L 15,12 L 9,18"
+                                                  Stroke="{DynamicResource BrushTextSecondary}"
+                                                  StrokeThickness="2"
+                                                  StrokeStartLineCap="Round"
+                                                  StrokeEndLineCap="Round"
+                                                  StrokeLineJoin="Round"
+                                                  Fill="Transparent" />
+                                        </Canvas>
+                                    </Viewbox>
+                                </Grid>
+                            </Border>
+
+                            <Popup x:Name="PART_Popup"
+                                   Placement="Right"
+                                   HorizontalOffset="-2"
+                                   VerticalOffset="-12"
+                                   IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
+                                   AllowsTransparency="True"
+                                   Focusable="False"
+                                   PopupAnimation="Fade">
+                                <Border Background="{DynamicResource BrushComboPopupBg}"
+                                        BorderBrush="{DynamicResource BrushBorder}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="4"
+                                        Margin="8,8,10,10"
+                                        MinWidth="175"
+                                        SnapsToDevicePixels="True">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="14" ShadowDepth="4" Opacity="0.36" Color="#000000" />
+                                    </Border.Effect>
+                                    <ItemsPresenter x:Name="ItemsPresenter" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Role" Value="SubmenuHeader">
+                                <Setter TargetName="SubmenuArrow" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource BrushButtonHover}" />
+                                <Setter TargetName="SubmenuChevron" Property="Stroke" Value="{DynamicResource BrushTextPrimary}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Custom Menu Separator Style (Overrides WPF MenuItem.SeparatorStyleKey to remove 30px Aero gutter!) -->
+        <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+            <Setter Property="Height" Value="1" />
+            <Setter Property="Margin" Value="8,4" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Height="1"
+                                Background="{DynamicResource BrushBorder}"
+                                SnapsToDevicePixels="True" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Custom DataGridCell ControlTemplate (No Default Ugly Blue Focus Box) -->
+        <Style TargetType="DataGridCell">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridCell">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter VerticalAlignment="Center" SnapsToDevicePixels="True" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource BrushTableSelectedBg}" />
+                    <Setter Property="Foreground" Value="{DynamicResource BrushTableSelectedFg}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- DataGrid Editing TextBox Style (Theme-Aware Dark & Light) -->
+        <Style x:Key="GridEditTextBoxStyle" TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource BrushComboBg}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="4,0" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+
+        <!-- Centered Cell Text Style -->
+        <Style x:Key="GridCellCenteredStyle" TargetType="TextBlock">
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+
+        <!-- Left-Aligned Cell Text Style -->
+        <Style x:Key="GridCellLeftStyle" TargetType="TextBlock">
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Padding" Value="6,0" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+
+        <!-- Name Column Style (Centers and Underlines Section Headers) -->
+        <Style x:Key="GridCellNameStyle" TargetType="TextBlock">
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Padding" Value="6,0" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsSection}" Value="True">
+                    <Setter Property="HorizontalAlignment" Value="Center" />
+                    <Setter Property="TextDecorations" Value="Underline" />
+                    <Setter Property="FontWeight" Value="SemiBold" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- Row Number Column Cell & Text Styles -->
+        <Style x:Key="RowNumTextStyle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe UI" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontStyle" Value="Normal" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushRowNumFg}" />
+        </Style>
+
+        <Style x:Key="RowNumCellStyle" TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+            <Setter Property="Background" Value="{DynamicResource BrushRowNumBg}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushRowNumFg}" />
+            <Setter Property="IsTabStop" Value="False" />
+        </Style>
+    </Window.Resources>
+
+    <Grid x:Name="RootGrid" Background="{DynamicResource BrushWindowBg}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="26" />
+        </Grid.RowDefinitions>
+
+        <!-- ICON-ONLY TOP TOOLBAR (Unified 34x34 buttons, 18x18 stroked 24x24 CAD icons, semantic green=Add / red=Delete) -->
+        <Border Grid.Row="0"
+                x:Name="TopRibbonBorder"
+                Background="{DynamicResource BrushToolbarBg}"
+                BorderBrush="{DynamicResource BrushBorder}"
+                BorderThickness="0,0,0,1"
+                Padding="8,5">
+            <DockPanel LastChildFill="False">
+                <!-- Left Group: File & Stamp -->
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                    <Button x:Name="BtnNew" Style="{StaticResource IconToolbarButton}" ToolTip="New">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Style="{StaticResource ToolbarIconPath}"
+                                      Data="M14,2 H6 A2,2 0 0,0 4,4 V20 A2,2 0 0,0 6,22 H18 A2,2 0 0,0 20,20 V8 Z M14,2 V8 H20 M12,11 V17 M9,14 H15" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+                    <Button x:Name="BtnOpen" Style="{StaticResource IconToolbarButton}" ToolTip="Open">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Style="{StaticResource ToolbarIconPath}"
+                                      Data="M3,7 A2,2 0 0,1 5,5 H9.5 L11.5,7.5 H19 A2,2 0 0,1 21,9.5 V18 A2,2 0 0,1 19,20 H5 A2,2 0 0,1 3,18 Z" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+                    <Button x:Name="BtnSave" Style="{StaticResource IconToolbarButton}" Width="44" ToolTip="Save">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Viewbox Width="18" Height="18">
+                                <Canvas Width="24" Height="24">
+                                    <Path Style="{StaticResource ToolbarIconPath}"
+                                          Data="M19,21 H5 A2,2 0 0,1 3,19 V5 A2,2 0 0,1 5,3 H16 L21,8 V19 A2,2 0 0,1 19,21 Z M7,3 V8 H15 V3 M7,21 V14 H17 V21" />
+                                </Canvas>
+                            </Viewbox>
+                            <Viewbox Width="10" Height="10" Margin="2,1,0,0">
+                                <Canvas Width="24" Height="24">
+                                    <Path Style="{StaticResource ToolbarIconPath}" Stroke="{DynamicResource BrushTextSecondary}" StrokeThickness="2.2"
+                                          Data="M6,9 L12,15 L18,9" />
+                                </Canvas>
+                            </Viewbox>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="BtnPdf" Style="{StaticResource IconToolbarButton}" ToolTip="Export PDF">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Style="{StaticResource ToolbarIconPath}"
+                                      Data="M14,2 H6 A2,2 0 0,0 4,4 V20 A2,2 0 0,0 6,22 H18 A2,2 0 0,0 20,20 V8 Z M14,2 V8 H20 M12,11 V18 M9,15 L12,18 L15,15" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+                    <Button x:Name="BtnStamp" Style="{StaticResource IconToolbarButton}" ToolTip="Title Block (Stamp)">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Style="{StaticResource ToolbarIconPath}"
+                                      Data="M3,5 A2,2 0 0,1 5,3 H19 A2,2 0 0,1 21,5 V19 A2,2 0 0,1 19,21 H5 A2,2 0 0,1 3,19 Z M9,14 H21 M9,14 V21 M15,14 V21 M9,17.5 H21" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+                </StackPanel>
+
+                <Rectangle DockPanel.Dock="Left" Width="1" Height="20" Fill="{DynamicResource BrushBorder}" Margin="7,0" />
+
+                <!-- CAD Group (Read from Assembly + Refresh Drawing Balloons) -->
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                    <Button x:Name="BtnReadSw" Style="{StaticResource AccentIconToolbarButton}" ToolTip="Read from Assembly">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Style="{StaticResource ToolbarIconPath}" Stroke="#FFFFFF"
+                                      Data="M12,3 L20,7.5 V16.5 L12,21 L4,16.5 V7.5 Z M12,12 L20,7.5 M12,12 L4,7.5 M12,12 V21" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+                    <Button x:Name="BtnRefreshDrw" Style="{StaticResource IconToolbarButton}" ToolTip="Update Balloons">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Style="{StaticResource ToolbarIconPath}"
+                                      Data="M20,12 A8,8 0 0,1 6.3,17.7 M4,12 A8,8 0 0,1 17.7,6.3 M18,3 V7 H14 M6,21 V17 H10" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+                </StackPanel>
+
+                <Rectangle DockPanel.Dock="Left" Width="1" Height="20" Fill="{DynamicResource BrushBorder}" Margin="7,0" />
+
+                <!-- Single-Row Editing Group (Insert Dropdown + Delete + Move + Unified Format + Undo/Redo) -->
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                    <Button x:Name="BtnAddRow" Style="{StaticResource IconToolbarButton}" Width="44" ToolTip="Insert...">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Viewbox Width="18" Height="18">
+                                <Canvas Width="24" Height="24">
+                                    <Path Style="{StaticResource ToolbarIconPath}" Stroke="{DynamicResource BrushSuccess}" StrokeThickness="2.1"
+                                          Data="M12,5 V19 M5,12 H19" />
+                                </Canvas>
+                            </Viewbox>
+                            <Viewbox Width="10" Height="10" Margin="2,1,0,0">
+                                <Canvas Width="24" Height="24">
+                                    <Path Style="{StaticResource ToolbarIconPath}" Stroke="{DynamicResource BrushTextSecondary}" StrokeThickness="2.2"
+                                          Data="M6,9 L12,15 L18,9" />
+                                </Canvas>
+                            </Viewbox>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="BtnDeleteRow" Style="{StaticResource IconToolbarButton}" ToolTip="Delete Row">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Style="{StaticResource ToolbarIconPath}" Stroke="{DynamicResource BrushDanger}"
+                                      Data="M3,6 H21 M8,6 V4 A1,1 0 0,1 9,3 H15 A1,1 0 0,1 16,4 V6 M6,6 L7,20 A1,1 0 0,0 8,21 H16 A1,1 0 0,0 17,20 L18,6 M10,10 V17 M14,10 V17" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+                    <Button x:Name="BtnMoveUp" Style="{StaticResource IconToolbarButton}" ToolTip="Move Up (Alt+Up)">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Style="{StaticResource ToolbarIconPath}"
+                                      Data="M12,19 V5 M6,11 L12,5 L18,11" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+                    <Button x:Name="BtnMoveDown" Style="{StaticResource IconToolbarButton}" ToolTip="Move Down (Alt+Down)">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Style="{StaticResource ToolbarIconPath}"
+                                      Data="M12,5 V19 M6,13 L12,19 L18,13" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+                    <Button x:Name="BtnFormatAll" Style="{StaticResource IconToolbarButton}" ToolTip="Clean blanks -> Sort -> Renumber -> Auto-wrap">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Style="{StaticResource ToolbarIconPath}"
+                                      Data="M11,6 H20 M11,12 H18 M11,18 H15 M6,5 V19 M3.5,16.5 L6,19 L8.5,16.5" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+                    <Rectangle Width="1" Height="20" Fill="{DynamicResource BrushBorder}" Margin="7,0" />
+                    <Button x:Name="BtnUndo" Style="{StaticResource IconToolbarButton}" ToolTip="Undo (Ctrl+Z)" IsEnabled="False">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Style="{StaticResource ToolbarIconPath}"
+                                      Data="M9,14 L4,9 L9,4 M4,9 H14.5 A5.5,5.5 0 0,1 14.5,20 H11" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+                    <Button x:Name="BtnRedo" Style="{StaticResource IconToolbarButton}" ToolTip="Redo (Ctrl+Y)" IsEnabled="False">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Style="{StaticResource ToolbarIconPath}"
+                                      Data="M15,14 L20,9 L15,4 M20,9 H9.5 A5.5,5.5 0 0,0 9.5,20 H13" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+                </StackPanel>
+
+                <!-- Right Group: Help / Updates + Settings -->
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button x:Name="BtnCheckUpdates" Style="{StaticResource IconToolbarButton}" ToolTip="Check for Updates" Margin="0,0,4,0">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Fill="{DynamicResource BrushTextPrimary}"
+                                      Data="M12 2A10 10 0 0 0 2 12A10 10 0 0 0 12 22A10 10 0 0 0 22 12A10 10 0 0 0 12 2M11 16.5L6.5 12L7.91 10.59L11 13.67L16.59 8.09L18 9.5L11 16.5Z" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+                    <Button x:Name="BtnSettings" Style="{StaticResource IconToolbarButton}" ToolTip="Settings">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Style="{StaticResource ToolbarIconPath}"
+                                      Data="M15,12 A3,3 0 1,1 9,12 A3,3 0 1,1 15,12 M19.4,15 A1.65,1.65 0 0,0 19.73,16.82 L19.79,16.88 A2,2 0 0,1 16.96,19.71 L16.9,19.65 A1.65,1.65 0 0,0 15.08,19.32 A1.65,1.65 0 0,0 14.08,20.83 V21 A2,2 0 0,1 10.08,21 V20.91 A1.65,1.65 0 0,0 9,19.4 A1.65,1.65 0 0,0 7.18,19.73 L7.12,19.79 A2,2 0 0,1 4.29,16.96 L4.35,16.9 A1.65,1.65 0 0,0 4.68,15.08 A1.65,1.65 0 0,0 3.17,14.08 H3 A2,2 0 0,1 3,10.08 H3.09 A1.65,1.65 0 0,0 4.6,9 A1.65,1.65 0 0,0 4.27,7.18 L4.21,7.12 A2,2 0 0,1 7.04,4.29 L7.1,4.35 A1.65,1.65 0 0,0 8.92,4.68 H9 A1.65,1.65 0 0,0 10,3.17 V3 A2,2 0 0,1 14,3 V3.09 A1.65,1.65 0 0,0 15,4.6 A1.65,1.65 0 0,0 16.82,4.27 L16.88,4.21 A2,2 0 0,1 19.71,7.04 L19.65,7.1 A1.65,1.65 0 0,0 19.32,8.92 V9 A1.65,1.65 0 0,0 20.83,10 H21 A2,2 0 0,1 21,14 H20.91 A1.65,1.65 0 0,0 19.4,15 Z" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- UPDATE NOTIFICATION BANNER BAR -->
+        <Border Grid.Row="1"
+                x:Name="UpdateBannerBorder"
+                Visibility="Collapsed"
+                Background="{DynamicResource BrushSurfaceBg}"
+                BorderBrush="{DynamicResource BrushBorder}"
+                BorderThickness="0,0,0,1"
+                Padding="16,6">
+            <Border Background="{DynamicResource BrushComboBg}"
+                    BorderBrush="{DynamicResource BrushAccent}"
+                    BorderThickness="1"
+                    CornerRadius="6"
+                    Padding="12,6">
+                <DockPanel LastChildFill="True">
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <Button x:Name="BtnBannerUpdate"
+                                Style="{StaticResource AccentActionButton}"
+                                Height="26"
+                                Padding="12,0"
+                                Margin="0,0,8,0" />
+                        <Button x:Name="BtnBannerDismiss"
+                                Style="{StaticResource IconToolbarButton}"
+                                ToolTip="Dismiss"
+                                Width="26" Height="26"
+                                Padding="0">
+                            <Path Fill="{DynamicResource BrushTextSecondary}"
+                                  Width="10" Height="10"
+                                  Stretch="Uniform"
+                                  Data="M19 6.41L17.59 5L12 10.59L6.41 5L5 6.41L10.59 12L5 17.59L6.41 19L12 13.41L17.59 19L19 17.59L13.41 12L19 6.41Z" />
+                        </Button>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path Fill="#F59E0B"
+                              Width="14" Height="14"
+                              Margin="0,0,8,0"
+                              Stretch="Uniform"
+                              VerticalAlignment="Center"
+                              Data="M12,2 L14.5,9.5 L22,12 L14.5,14.5 L12,22 L9.5,14.5 L2,12 L9.5,9.5 Z" />
+                        <TextBlock x:Name="TxtBannerMessage"
+                                   VerticalAlignment="Center"
+                                   FontSize="12.5"
+                                   Foreground="{DynamicResource BrushTextPrimary}" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+        </Border>
+
+        <!-- MAIN WORKSPACE -->
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="264" MinWidth="200" MaxWidth="380" />
+                <ColumnDefinition Width="4" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- LEFT SIDEBAR -->
+            <Border Grid.Column="0"
+                    x:Name="SidebarBorder"
+                    Background="{DynamicResource BrushSurfaceBg}"
+                    BorderBrush="{DynamicResource BrushBorder}"
+                    BorderThickness="0,0,1,0">
+                <DockPanel LastChildFill="True">
+                    <Border DockPanel.Dock="Top"
+                            Background="{DynamicResource BrushToolbarBg}"
+                            Padding="12,8"
+                            BorderBrush="{DynamicResource BrushBorder}"
+                            BorderThickness="0,0,0,1">
+                        <TextBlock x:Name="TxtSidebarHeader"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource BrushTextSecondary}"
+                                   FontSize="11" />
+                    </Border>
+
+                    <StackPanel DockPanel.Dock="Top" Margin="10,10,10,6">
+                        <TextBlock x:Name="TxtConfLabel"
+                                   Foreground="{DynamicResource BrushTextSecondary}"
+                                   FontSize="11"
+                                   Margin="0,0,0,5" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox x:Name="CmbConfig" SelectedIndex="0" Grid.Column="0" />
+                            <Button x:Name="BtnSelectConfigs" Grid.Column="1" Margin="5,0,0,0" Width="26" Height="26"
+                                    Style="{StaticResource IconToolbarButton}" ToolTip="Select Configurations / Executions">
+                                <Viewbox Width="14" Height="14">
+                                    <Canvas Width="24" Height="24">
+                                        <Path Style="{StaticResource ToolbarIconPath}"
+                                              Data="M3,5 H21 M3,12 H21 M3,19 H21 M7,5 L7,5.01 M7,12 L7,12.01 M7,19 L7,19.01" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Document Information Card (Clickable to Open Stamp Editor) -->
+                    <Border DockPanel.Dock="Bottom"
+                            x:Name="CardBorder"
+                            Background="{DynamicResource BrushWindowBg}"
+                            Margin="10"
+                            Padding="10"
+                            CornerRadius="6"
+                            BorderBrush="{DynamicResource BrushBorder}"
+                            BorderThickness="1"
+                            Cursor="Hand">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,5">
+                                <TextBlock x:Name="TxtCardEditLink" DockPanel.Dock="Right" Foreground="{DynamicResource BrushAccent}" FontSize="10.5" Text="Edit stamp" />
+                                <TextBlock x:Name="TxtCardTitle" FontWeight="SemiBold" Foreground="{DynamicResource BrushAccent}" FontSize="11.5" />
+                            </DockPanel>
+                            <TextBlock x:Name="TxtCardDesig" Foreground="{DynamicResource BrushTextPrimary}" FontSize="11" Margin="0,1" />
+                            <TextBlock x:Name="TxtCardName" Foreground="{DynamicResource BrushTextPrimary}" FontSize="11" Margin="0,1" />
+                            <TextBlock x:Name="TxtCardSheets" Foreground="{DynamicResource BrushTextSecondary}" FontSize="10.5" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Sections Tree -->
+                    <TreeView x:Name="TreeSections"
+                              Background="Transparent"
+                              BorderThickness="0"
+                              Foreground="{DynamicResource BrushTextPrimary}"
+                              Margin="6,4">
+                        <TreeView.Resources>
+                            <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#2563EB" />
+                            <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#FFFFFF" />
+                            <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#323642" />
+                            <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#F1F5F9" />
+                        </TreeView.Resources>
+                    </TreeView>
+                </DockPanel>
+            </Border>
+
+            <!-- SPLITTER -->
+            <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="{DynamicResource BrushBorder}" />
+
+            <!-- CENTRAL TABS -->
+            <TabControl Grid.Column="2" x:Name="MainTabs">
+
+                <!-- TAB 1: LOCKED 1:1 FIXED-WIDTH TABLE EDITOR (No redundant 2nd button row!) -->
+                <TabItem x:Name="TabEditor">
+                    <TabItem.Header>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Width="13" Height="13" Stretch="Uniform" Fill="{DynamicResource BrushTabFg}" Data="M3,3H21A2,2 0 0,1 23,5V19A2,2 0 0,1 21,21H3A2,2 0 0,1 1,19V5A2,2 0 0,1 3,3M3,5V9H10V5H3M12,5V9H21V5H12M3,11V15H10V11H3M12,11V15H21V11H12M3,17V19H10V17H3M12,17V19H21V17H12Z" Margin="0,0,6,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="TxtTabEditor" Text="Табличный редактор" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </TabItem.Header>
+                    <Grid Background="{DynamicResource BrushWindowBg}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Fixed-Width 820px Table Workspace (26 Lock + 36 RowNum + 739 GOST + 19 Scroll) -->
+                        <Border Grid.Row="0"
+                                Background="{DynamicResource BrushWindowBg}"
+                                Padding="14,12">
+                            <DataGrid x:Name="GridSpec"
+                                      HorizontalAlignment="Left"
+                                      Width="820"
+                                      AutoGenerateColumns="False"
+                                      CanUserAddRows="False"
+                                      CanUserDeleteRows="False"
+                                      CanUserResizeColumns="False"
+                                      CanUserReorderColumns="False"
+                                      CanUserSortColumns="False"
+                                      RowHeight="30"
+                                      AlternationCount="2"
+                                      GridLinesVisibility="All"
+                                      HorizontalGridLinesBrush="{DynamicResource BrushTableGrid}"
+                                      VerticalGridLinesBrush="{DynamicResource BrushTableGrid}"
+                                      Background="{DynamicResource BrushTableBg}"
+                                      Foreground="{DynamicResource BrushTextPrimary}"
+                                      RowBackground="{DynamicResource BrushTableBg}"
+                                      AlternatingRowBackground="{DynamicResource BrushTableAltBg}"
+                                      BorderBrush="{DynamicResource BrushBorder}"
+                                      BorderThickness="1"
+                                      FontSize="18"
+                                      FontStyle="Italic"
+                                      HeadersVisibility="Column"
+                                      SelectionMode="Single"
+                                      SelectionUnit="FullRow"
+                                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                      ScrollViewer.VerticalScrollBarVisibility="Auto">
+
+                                <DataGrid.ColumnHeaderStyle>
+                                    <Style TargetType="DataGridColumnHeader">
+                                        <Setter Property="Background" Value="{DynamicResource BrushTableHeaderBg}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource BrushTableHeaderFg}" />
+                                        <Setter Property="BorderBrush" Value="{DynamicResource BrushTableGrid}" />
+                                        <Setter Property="BorderThickness" Value="0,0,1,1" />
+                                        <Setter Property="FontFamily" Value="Segoe UI" />
+                                        <Setter Property="FontSize" Value="11" />
+                                        <Setter Property="FontStyle" Value="Normal" />
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                        <Setter Property="MinHeight" Value="34" />
+                                        <Setter Property="Padding" Value="2,4" />
+                                        <Setter Property="HorizontalContentAlignment" Value="Center" />
+                                        <Setter Property="VerticalContentAlignment" Value="Center" />
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="DataGridColumnHeader">
+                                                    <Border Background="{TemplateBinding Background}"
+                                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                                            Padding="{TemplateBinding Padding}"
+                                                            SnapsToDevicePixels="True">
+                                                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}">
+                                                            <ContentPresenter.ContentTemplate>
+                                                                <DataTemplate>
+                                                                    <TextBlock Text="{Binding}"
+                                                                               TextAlignment="Center"
+                                                                               TextWrapping="Wrap"
+                                                                               LineHeight="13" />
+                                                                </DataTemplate>
+                                                            </ContentPresenter.ContentTemplate>
+                                                        </ContentPresenter>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </DataGrid.ColumnHeaderStyle>
+
+                                <DataGrid.RowStyle>
+                                    <Style TargetType="DataGridRow">
+                                        <Setter Property="Background" Value="{DynamicResource BrushTableBg}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+                                        <Setter Property="BorderThickness" Value="0" />
+                                        <Style.Triggers>
+                                            <Trigger Property="AlternationIndex" Value="1">
+                                                <Setter Property="Background" Value="{DynamicResource BrushTableAltBg}" />
+                                            </Trigger>
+                                            <DataTrigger Binding="{Binding IsSection}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource BrushSectionRowBg}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource BrushSectionRowFg}" />
+                                            </DataTrigger>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource BrushTableRowHover}" />
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource BrushTableSelectedBg}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource BrushTableSelectedFg}" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </DataGrid.RowStyle>
+
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn x:Name="ColLock" Width="26" IsReadOnly="True" Header="" CellStyle="{StaticResource RowNumCellStyle}">
+                                        <DataGridTemplateColumn.HeaderStyle>
+                                            <Style TargetType="DataGridColumnHeader">
+                                                <Setter Property="Background" Value="{DynamicResource BrushTableHeaderBg}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource BrushTableGrid}" />
+                                                <Setter Property="BorderThickness" Value="0,0,1,1" />
+                                                <Setter Property="MinHeight" Value="34" />
+                                                <Setter Property="Template">
+                                                    <Setter.Value>
+                                                        <ControlTemplate TargetType="DataGridColumnHeader">
+                                                            <Border Background="{TemplateBinding Background}"
+                                                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                                                    SnapsToDevicePixels="True">
+                                                                <Path Width="11" Height="11" Stretch="Uniform"
+                                                                      HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                      Fill="{DynamicResource BrushTableHeaderFg}"
+                                                                      Data="M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z" />
+                                                            </Border>
+                                                        </ControlTemplate>
+                                                    </Setter.Value>
+                                                </Setter>
+                                            </Style>
+                                        </DataGridTemplateColumn.HeaderStyle>
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <CheckBox IsChecked="{Binding IsRowLocked, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                          HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center"
+                                                          Cursor="Hand"
+                                                          FocusVisualStyle="{x:Null}">
+                                                    <CheckBox.Template>
+                                                        <ControlTemplate TargetType="CheckBox">
+                                                            <Border Background="Transparent" Padding="4">
+                                                                <Path x:Name="LockIcon" Width="12" Height="12" Stretch="Uniform"
+                                                                      Fill="{DynamicResource BrushRowNumFg}" Opacity="0.22"
+                                                                      Data="M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10A2,2 0 0,1 6,8H15V6A3,3 0 0,0 12,3A3,3 0 0,0 9,6H7A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,17A2,2 0 0,0 14,15A2,2 0 0,0 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17Z" />
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="LockIcon" Property="Opacity" Value="0.80" />
+                                                                </Trigger>
+                                                                <Trigger Property="IsChecked" Value="True">
+                                                                    <Setter TargetName="LockIcon" Property="Data" Value="M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z" />
+                                                                    <Setter TargetName="LockIcon" Property="Fill" Value="#F59E0B" />
+                                                                    <Setter TargetName="LockIcon" Property="Opacity" Value="1.0" />
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </CheckBox.Template>
+                                                </CheckBox>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn x:Name="ColRowNum" Header="#" Binding="{Binding RowNum}" Width="36" IsReadOnly="True"
+                                                        CellStyle="{StaticResource RowNumCellStyle}"
+                                                        ElementStyle="{StaticResource RowNumTextStyle}" />
+                                    <DataGridTextColumn x:Name="ColFormat" Header="Format" Binding="{Binding Format}" Width="46"
+                                                        ElementStyle="{StaticResource GridCellCenteredStyle}"
+                                                        EditingElementStyle="{StaticResource GridEditTextBoxStyle}" />
+                                    <DataGridTextColumn x:Name="ColZone" Header="Zone" Binding="{Binding Zone}" Width="36"
+                                                        ElementStyle="{StaticResource GridCellCenteredStyle}"
+                                                        EditingElementStyle="{StaticResource GridEditTextBoxStyle}" />
+                                    <DataGridTextColumn x:Name="ColPos" Header="Pos." Binding="{Binding Pos}" Width="38"
+                                                        ElementStyle="{StaticResource GridCellCenteredStyle}"
+                                                        EditingElementStyle="{StaticResource GridEditTextBoxStyle}" />
+                                    <DataGridTextColumn x:Name="ColDesig" Header="Designation" Binding="{Binding Designation}" Width="262"
+                                                        ElementStyle="{StaticResource GridCellLeftStyle}"
+                                                        EditingElementStyle="{StaticResource GridEditTextBoxStyle}" />
+                                    <DataGridTextColumn x:Name="ColName" Header="Name" Binding="{Binding Name}" Width="236"
+                                                        ElementStyle="{StaticResource GridCellNameStyle}"
+                                                        EditingElementStyle="{StaticResource GridEditTextBoxStyle}" />
+                                    <DataGridTextColumn x:Name="ColQty" Header="Qty" Binding="{Binding Qty}" Width="38"
+                                                        ElementStyle="{StaticResource GridCellCenteredStyle}"
+                                                        EditingElementStyle="{StaticResource GridEditTextBoxStyle}" />
+                                    <DataGridTextColumn x:Name="ColNote" Header="Note" Binding="{Binding Note}" Width="83"
+                                                        ElementStyle="{StaticResource GridCellLeftStyle}"
+                                                        EditingElementStyle="{StaticResource GridEditTextBoxStyle}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Border>
+                    </Grid>
+                </TabItem>
+
+                <!-- TAB 2: 1:1 SPECIFICATION SHEET PREVIEW -->
+                <TabItem x:Name="TabSheet">
+                    <TabItem.Header>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Width="13" Height="13" Stretch="Uniform" Fill="{DynamicResource BrushTabFg}" Data="M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20Z" Margin="0,0,6,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="TxtTabSheet" Text="Бланк спецификации 1:1" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </TabItem.Header>
+                    <Grid Background="{DynamicResource BrushWindowBg}">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Sheet Navigation & Zoom Toolbar -->
+                        <Border Grid.Row="0"
+                                Background="{DynamicResource BrushSurfaceBg}"
+                                Padding="10,6"
+                                BorderBrush="{DynamicResource BrushBorder}"
+                                BorderThickness="0,0,0,1">
+                            <DockPanel LastChildFill="False">
+                                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                                    <Button x:Name="BtnPrevPage" Style="{StaticResource SmallActionButton}" />
+                                    <TextBlock x:Name="TxtPageCounter"
+                                               Foreground="{DynamicResource BrushTextPrimary}"
+                                               VerticalAlignment="Center"
+                                               Margin="10,0"
+                                               FontSize="12"
+                                               FontWeight="SemiBold" />
+                                    <Button x:Name="BtnNextPage" Style="{StaticResource SmallActionButton}" />
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                    <Button x:Name="BtnZoomOut" Style="{StaticResource SmallActionButton}" MinWidth="30" Padding="8,4" FontWeight="Bold" />
+                                    <Button x:Name="BtnZoom100" Style="{StaticResource SmallActionButton}" MinWidth="56" Margin="4,0" FontWeight="SemiBold" Content="100%" />
+                                    <Button x:Name="BtnZoomIn" Style="{StaticResource SmallActionButton}" MinWidth="30" Padding="8,4" FontWeight="Bold" />
+                                    <Rectangle Width="1" Height="18" Fill="{DynamicResource BrushBorder}" Margin="8,0" />
+                                    <Button x:Name="BtnZoomFit" Style="{StaticResource SmallActionButton}" Padding="10,4" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Drawing Sheet Canvas (A4 1:1 native WPF vector, razor-sharp 25%..400%) -->
+                        <ScrollViewer Grid.Row="1"
+                                      x:Name="SheetScrollViewer"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      VerticalScrollBarVisibility="Auto"
+                                      Background="{DynamicResource BrushWindowBg}">
+                            <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24" UseLayoutRounding="True">
+                                <!-- Sibling shadow border behind PaperSheet so vector canvas is NEVER rasterized through a shader -->
+                                <Border Width="{Binding ActualWidth, ElementName=PaperSheet}"
+                                        Height="{Binding ActualHeight, ElementName=PaperSheet}"
+                                        Background="#FFFFFF"
+                                        IsHitTestVisible="False">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="14" ShadowDepth="4" Opacity="0.32" Color="#000000" />
+                                    </Border.Effect>
+                                </Border>
+                                <Border x:Name="PaperSheet"
+                                        Background="#FFFFFF"
+                                        BorderBrush="{DynamicResource BrushBorder}"
+                                        BorderThickness="1"
+                                        UseLayoutRounding="True"
+                                        SnapsToDevicePixels="True">
+                                    <Grid x:Name="VectorSheetHost" Background="#FFFFFF" UseLayoutRounding="True">
+                                        <TextBlock x:Name="TxtPreviewFallback"
+                                                   Foreground="#444444"
+                                                   FontSize="14"
+                                                   HorizontalAlignment="Center"
+                                                   VerticalAlignment="Center"
+                                                   Visibility="Collapsed"
+                                                   Text="Loading vector template..." />
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </ScrollViewer>
+                    </Grid>
+                </TabItem>
+            </TabControl>
+        </Grid>
+
+        <!-- BOTTOM STATUS BAR -->
+        <Border Grid.Row="3" Background="{DynamicResource BrushStatusBg}" Padding="10,4">
+            <DockPanel LastChildFill="False">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border x:Name="PnlSwStatus" Background="Transparent" Cursor="Hand" Padding="4,2" CornerRadius="3" ToolTip="Состояние SolidWorks (клик для проверки)">
+                        <TextBlock x:Name="TxtSwStatus" Foreground="{DynamicResource BrushStatusFg}" VerticalAlignment="Center" FontSize="11" Text="○ SolidWorks не запущен" />
+                    </Border>
+                    <TextBlock Text="•" Foreground="{DynamicResource BrushStatusFg}" VerticalAlignment="Center" Margin="4,0" Opacity="0.5" />
+                    <Border x:Name="PnlAddinStatus" Background="Transparent" Cursor="Hand" Padding="4,2" CornerRadius="3" ToolTip="Состояние надстройки SWSpec (клик для проверки)">
+                        <TextBlock x:Name="TxtAddinStatus" Foreground="{DynamicResource BrushStatusFg}" VerticalAlignment="Center" FontSize="11" Text="○ Аддон не активен" />
+                    </Border>
+                    <Border x:Name="BtnRefreshStatus" Margin="6,0,0,0" Padding="3,2" Background="Transparent" Cursor="Hand" CornerRadius="3" BorderThickness="0" ToolTip="Обновить статус подключения к SolidWorks (клик)">
+                        <Path Width="12" Height="12" Stretch="Uniform" Fill="{DynamicResource BrushStatusFg}" Data="M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z" VerticalAlignment="Center" />
+                    </Border>
+                    <TextBlock Text="|" Foreground="{DynamicResource BrushStatusFg}" VerticalAlignment="Center" Margin="8,0" Opacity="0.3" />
+                    <TextBlock x:Name="TxtCadStatus" Foreground="{DynamicResource BrushStatusFg}" VerticalAlignment="Center" FontSize="11" Margin="2,0" Text="" />
+                </StackPanel>
+                <TextBlock x:Name="TxtThemeStatus" Foreground="{DynamicResource BrushStatusFg}" VerticalAlignment="Center" FontSize="11" Margin="8,0" DockPanel.Dock="Right" />
+                <TextBlock x:Name="TxtStatusSummary" Foreground="{DynamicResource BrushStatusFg}" VerticalAlignment="Center" FontSize="11" Margin="8,0" DockPanel.Dock="Right" />
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>
+"@
+
+# 5. Parse XAML & Apply App Icon + Font
+$reader = New-Object System.Xml.XmlNodeReader $xaml
+$window = [System.Windows.Markup.XamlReader]::Load($reader)
+
+if (Test-Path $icoPath) {
+    try {
+        $window.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create([System.Uri]::new($icoPath))
+    } catch {}
+}
+
+$window.Add_SourceInitialized({
+    try {
+        $hwnd = (New-Object System.Windows.Interop.WindowInteropHelper($window)).Handle
+        if ($hwnd -ne [IntPtr]::Zero -and (Test-Path $icoPath)) {
+            $icon = New-Object System.Drawing.Icon($icoPath)
+            [SWSpecDwmHelper]::SendMessage($hwnd, 0x0080, [IntPtr]1, $icon.Handle)
+            [SWSpecDwmHelper]::SendMessage($hwnd, 0x0080, [IntPtr]0, $icon.Handle)
+        }
+    } catch {}
+})
+
+# 6. Find Controls
+$mainTabs           = $window.FindName("MainTabs")
+$gridSpec           = $window.FindName("GridSpec")
+$txtThemeStatus     = $window.FindName("TxtThemeStatus")
+$btnZoomIn          = $window.FindName("BtnZoomIn")
+$btnZoomOut         = $window.FindName("BtnZoomOut")
+$btnZoom100         = $window.FindName("BtnZoom100")
+$btnZoomFit         = $window.FindName("BtnZoomFit")
+$sheetScrollViewer  = $window.FindName("SheetScrollViewer")
+$paperSheet         = $window.FindName("PaperSheet")
+$vectorSheetHost    = $window.FindName("VectorSheetHost")
+$txtPreviewFallback = $window.FindName("TxtPreviewFallback")
+
+# Instantiate Native WPF Pure-Vector GOST 2.106-96 Sheet Canvas
+$script:vectorSheetCanvas = New-Object SWSpecVectorSheetCanvas
+$script:vectorSheetCanvas.LoadFontDirectory($gostFontsDir)
+$vectorSheetHost.Children.Insert(0, $script:vectorSheetCanvas) | Out-Null
+
+function Load-VectorSheetTemplate([string]$jsonPath) {
+    if (-not (Test-Path $jsonPath)) { return $false }
+    try {
+        $raw = [System.IO.File]::ReadAllText($jsonPath, [System.Text.Encoding]::UTF8)
+        $tpl = ConvertFrom-Json $raw
+        if (-not $tpl) { return $false }
+
+        $script:vectorSheetCanvas.PageWidthPt  = [double]$tpl.page_width_pt
+        $script:vectorSheetCanvas.PageHeightPt = [double]$tpl.page_height_pt
+        if ($tpl.metrics) {
+            $script:vectorSheetCanvas.RowY0           = [double]$tpl.metrics.row_y0
+            $script:vectorSheetCanvas.RowH            = [double]$tpl.metrics.row_h
+            $script:vectorSheetCanvas.BaselineOffset  = [double]$tpl.metrics.baseline_offset
+            $script:vectorSheetCanvas.UnderlineOffset = [double]$tpl.metrics.underline_offset
+            $script:vectorSheetCanvas.SzTable         = [double]$tpl.metrics.sz_table
+            $script:vectorSheetCanvas.SzStampDesig    = [double]$tpl.metrics.sz_stamp_desig
+            $script:vectorSheetCanvas.SzStampName     = [double]$tpl.metrics.sz_stamp_name
+            $script:vectorSheetCanvas.SzStampComp     = [double]$tpl.metrics.sz_stamp_comp
+            $script:vectorSheetCanvas.SzStampSmall    = [double]$tpl.metrics.sz_stamp_small
+        }
+
+        $fillPage = {
+            param($src, $dst)
+            $dst.ThinLines.Clear()
+            $dst.ThickLines.Clear()
+            $dst.Labels.Clear()
+            foreach ($seg in $src.thin_lines) {
+                $ln = New-Object SWSpecVecLine
+                $ln.X1 = [double]$seg[0]; $ln.Y1 = [double]$seg[1]; $ln.X2 = [double]$seg[2]; $ln.Y2 = [double]$seg[3]
+                $dst.ThinLines.Add($ln)
+            }
+            foreach ($seg in $src.thick_lines) {
+                $ln = New-Object SWSpecVecLine
+                $ln.X1 = [double]$seg[0]; $ln.Y1 = [double]$seg[1]; $ln.X2 = [double]$seg[2]; $ln.Y2 = [double]$seg[3]
+                $dst.ThickLines.Add($ln)
+            }
+            foreach ($lb in $src.labels) {
+                $vl = New-Object SWSpecVecLabel
+                $vl.Text    = [string]$lb.text
+                $vl.X       = [double]$lb.x
+                $vl.Y       = [double]$lb.y
+                $vl.Size    = [double]$lb.size
+                $vl.Rotated = [bool]$lb.rotated
+                $dst.Labels.Add($vl)
+            }
+        }
+        & $fillPage $tpl.page1 $script:vectorSheetCanvas.Page1Template
+        & $fillPage $tpl.page2 $script:vectorSheetCanvas.Page2Template
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+$script:vectorTemplateLoaded = Load-VectorSheetTemplate $vectorTemplatePath
+$script:vectorSheetCanvas.Add_MouseLeftButtonDown({
+    param($sender, $e)
+    if ($e.ClickCount -eq 2) {
+        $pt = $e.GetPosition($script:vectorSheetCanvas)
+        if ($script:vectorSheetCanvas.IsPointInStamp($pt)) {
+            $e.Handled = $true
+            Show-StampEditorDialog
+        }
+    }
+})
+$treeSections       = $window.FindName("TreeSections")
+$cmbConfig          = $window.FindName("CmbConfig")
+$btnSelectConfigs   = $window.FindName("BtnSelectConfigs")
+
+# Toolbar Buttons (Single-Row Unified Toolbar)
+$btnNew        = $window.FindName("BtnNew")
+$btnOpen       = $window.FindName("BtnOpen")
+$btnSave       = $window.FindName("BtnSave")
+$btnPdf        = $window.FindName("BtnPdf")
+$btnStamp      = $window.FindName("BtnStamp")
+$btnReadSw     = $window.FindName("BtnReadSw")
+$btnRefreshDrw = $window.FindName("BtnRefreshDrw")
+$btnAddRow     = $window.FindName("BtnAddRow")
+$btnDeleteRow  = $window.FindName("BtnDeleteRow")
+$btnMoveUp     = $window.FindName("BtnMoveUp")
+$btnMoveDown   = $window.FindName("BtnMoveDown")
+$btnFormatAll  = $window.FindName("BtnFormatAll")
+$btnUndo       = $window.FindName("BtnUndo")
+$btnRedo            = $window.FindName("BtnRedo")
+$btnSettings        = $window.FindName("BtnSettings")
+$btnCheckUpdates    = $window.FindName("BtnCheckUpdates")
+$updateBannerBorder = $window.FindName("UpdateBannerBorder")
+$btnBannerUpdate    = $window.FindName("BtnBannerUpdate")
+$btnBannerDismiss   = $window.FindName("BtnBannerDismiss")
+$txtBannerMessage   = $window.FindName("TxtBannerMessage")
+
+# Sheet Toolbar Controls
+$btnPrevPage    = $window.FindName("BtnPrevPage")
+$btnNextPage    = $window.FindName("BtnNextPage")
+$txtPageCounter = $window.FindName("TxtPageCounter")
+
+# Labels & Columns
+$cardBorder       = $window.FindName("CardBorder")
+$txtCardEditLink  = $window.FindName("TxtCardEditLink")
+$txtSidebarHeader = $window.FindName("TxtSidebarHeader")
+$txtConfLabel     = $window.FindName("TxtConfLabel")
+$txtCardTitle     = $window.FindName("TxtCardTitle")
+$txtCardDesig     = $window.FindName("TxtCardDesig")
+$txtCardName      = $window.FindName("TxtCardName")
+$txtCardSheets    = $window.FindName("TxtCardSheets")
+$tabEditor        = $window.FindName("TabEditor")
+$txtTabEditor     = $window.FindName("TxtTabEditor")
+$tabSheet         = $window.FindName("TabSheet")
+$txtTabSheet      = $window.FindName("TxtTabSheet")
+$colRowNum        = $window.FindName("ColRowNum")
+$colFormat        = $window.FindName("ColFormat")
+$colZone          = $window.FindName("ColZone")
+$colPos           = $window.FindName("ColPos")
+$colDesig         = $window.FindName("ColDesig")
+$colName          = $window.FindName("ColName")
+$colQty           = $window.FindName("ColQty")
+$colNote          = $window.FindName("ColNote")
+$pnlSwStatus      = $window.FindName("PnlSwStatus")
+$txtSwStatus      = $window.FindName("TxtSwStatus")
+$pnlAddinStatus   = $window.FindName("PnlAddinStatus")
+$txtAddinStatus   = $window.FindName("TxtAddinStatus")
+$btnRefreshStatus = $window.FindName("BtnRefreshStatus")
+$txtCadStatus     = $window.FindName("TxtCadStatus")
+$txtStatusSummary = $window.FindName("TxtStatusSummary")
+
+$gridSpec.FontFamily = $gostFontFamily
+
+# 7. Row Classification, Undo/Redo, Live Tree & .swspec v2.0 State Helpers
+function Test-IsEmptyRow($row) {
+    $fmt   = if ($null -ne $row.Format)      { ([string]$row.Format).Trim() }      else { "" }
+    $zone  = if ($null -ne $row.Zone)        { ([string]$row.Zone).Trim() }        else { "" }
+    $pos   = if ($null -ne $row.Pos)         { ([string]$row.Pos).Trim() }         else { "" }
+    $desig = if ($null -ne $row.Designation) { ([string]$row.Designation).Trim() } else { "" }
+    $name  = if ($null -ne $row.Name)        { ([string]$row.Name).Trim() }        else { "" }
+    $qty   = if ($null -ne $row.Qty)         { ([string]$row.Qty).Trim() }         else { "" }
+    $note  = if ($null -ne $row.Note)        { ([string]$row.Note).Trim() }        else { "" }
+    return ($fmt -eq "" -and $zone -eq "" -and $pos -eq "" -and $desig -eq "" -and $name -eq "" -and $qty -eq "" -and $note -eq "")
+}
+
+function Test-IsSectionRow($row) {
+    if ($row.PSObject.Properties["Kind"] -and $row.Kind -eq "WrappedContinuation") { return $false }
+    $fmt   = if ($null -ne $row.Format)      { ([string]$row.Format).Trim() }      else { "" }
+    $zone  = if ($null -ne $row.Zone)        { ([string]$row.Zone).Trim() }        else { "" }
+    $pos   = if ($null -ne $row.Pos)         { ([string]$row.Pos).Trim() }         else { "" }
+    $desig = if ($null -ne $row.Designation) { ([string]$row.Designation).Trim() } else { "" }
+    $name  = if ($null -ne $row.Name)        { ([string]$row.Name).Trim() }        else { "" }
+    $qty   = if ($null -ne $row.Qty)         { ([string]$row.Qty).Trim() }         else { "" }
+    $note  = if ($null -ne $row.Note)        { ([string]$row.Note).Trim() }        else { "" }
+    return ($name -ne "" -and $fmt -eq "" -and $zone -eq "" -and $pos -eq "" -and $desig -eq "" -and $qty -eq "" -and $note -eq "")
+}
+
+function Try-ResolveSectionEnumName([string]$title) {
+    if ([string]::IsNullOrWhiteSpace($title)) { return $null }
+    $low = $title.Trim().ToLowerInvariant()
+    if ($low.Contains("doc") -or $low.StartsWith(([string][char]0x0434 + [char]0x043E + [char]0x043A))) { return "Documentation" }
+    if ($low.Contains("complex") -or $low.Contains(([string][char]0x043A + [char]0x043E + [char]0x043C + [char]0x043F + [char]0x043B + [char]0x0435 + [char]0x043A + [char]0x0441))) { return "Complexes" }
+    if ($low.Contains("assembl") -or $low.Contains(([string][char]0x0441 + [char]0x0431 + [char]0x043E + [char]0x0440))) { return "AssemblyUnits" }
+    if ($low -eq "parts" -or $low.Contains(([string][char]0x0434 + [char]0x0435 + [char]0x0442 + [char]0x0430 + [char]0x043B))) { return "Parts" }
+    if ($low.Contains("standard") -or $low.Contains(([string][char]0x0441 + [char]0x0442 + [char]0x0430 + [char]0x043D + [char]0x0434 + [char]0x0430 + [char]0x0440 + [char]0x0442))) { return "StandardProducts" }
+    if ($low.Contains("other") -or $low.Contains(([string][char]0x043F + [char]0x0440 + [char]0x043E + [char]0x0447))) { return "OtherProducts" }
+    if ($low.Contains("material") -or $low.Contains(([string][char]0x043C + [char]0x0430 + [char]0x0442 + [char]0x0435 + [char]0x0440 + [char]0x0438 + [char]0x0430 + [char]0x043B))) { return "Materials" }
+    if ($low.Contains("kit") -or $low.Contains(([string][char]0x043A + [char]0x043E + [char]0x043C + [char]0x043F + [char]0x043B + [char]0x0435 + [char]0x043A + [char]0x0442))) { return "Kits" }
+    return $null
+}
+
+function Resolve-SectionEnumName([string]$title) {
+    $res = Try-ResolveSectionEnumName $title
+    if ($null -ne $res) { return $res }
+    return "Parts"
+}
+
+function Get-LocalizedSectionTitle([string]$secEnum) {
+    $order = @("Documentation","Complexes","AssemblyUnits","Parts","StandardProducts","OtherProducts","Materials","Kits")
+    $idx = [Array]::IndexOf($order, $secEnum)
+    if ($idx -lt 0) { $idx = 3 }
+    $ed = if ($script:lang -and $script:lang.PSObject.Properties["Editor"]) { $script:lang.Editor } else { $null }
+    if ($ed -and $ed.Sections -and $idx -lt $ed.Sections.Count) {
+        return [string]$ed.Sections[$idx]
+    }
+    $fallback = @("Documentation","Complexes","Assembly Units","Parts","Standard Parts","Other Parts","Materials","Kits")
+    return $fallback[$idx]
+}
+
+function New-SpecRow(
+    [string]$fmt, [string]$zone, [string]$pos, [string]$desig,
+    [string]$name, [string]$qty, [string]$note, [int]$rowNum = 0,
+    [string]$kind = "", [string]$section = "", [string]$id = "",
+    [string]$directive = "", [bool]$locked = $false, [string]$unit = "",
+    [bool]$rowLocked = $false, [string]$cadKey = ""
+) {
+    $obj = [PSCustomObject]@{
+        Id                = if ($id) { $id } else { [Guid]::NewGuid().ToString("N").Substring(0, 8) }
+        RowNum            = $rowNum
+        Format            = $fmt
+        Zone              = $zone
+        Pos               = $pos
+        Designation       = $desig
+        Name              = $name
+        Qty               = $qty
+        Note              = $note
+        Kind              = $kind
+        Section           = $section
+        PositionDirective = $directive
+        IsPositionLocked  = $locked
+        IsRowLocked       = $rowLocked
+        Unit              = $unit
+        CadKey            = $cadKey
+        IsSection         = $false
+    }
+    $obj.IsSection = (Test-IsSectionRow $obj)
+    if (-not $obj.Kind) {
+        if ($obj.IsSection) { $obj.Kind = "SectionHeader" }
+        elseif (Test-IsEmptyRow $obj) { $obj.Kind = "Blank" }
+        else { $obj.Kind = "Component" }
+    }
+    return $obj
+}
+
+function Clone-SpecRow($r) {
+    $rl = if ($r.PSObject.Properties["IsRowLocked"]) { [bool]$r.IsRowLocked } else { $false }
+    $ck = if ($r.PSObject.Properties["CadKey"]) { [string]$r.CadKey } else { "" }
+    return (New-SpecRow `
+        ([string]$r.Format) ([string]$r.Zone) ([string]$r.Pos) ([string]$r.Designation) `
+        ([string]$r.Name) ([string]$r.Qty) ([string]$r.Note) ([int]$r.RowNum) `
+        ([string]$r.Kind) ([string]$r.Section) ([string]$r.Id) `
+        ([string]$r.PositionDirective) ([bool]$r.IsPositionLocked) ([string]$r.Unit) $rl $ck)
+}
+
+function Get-BlankGostRows([int]$count = 29) {
+    $rows = New-Object System.Collections.ObjectModel.ObservableCollection[Object]
+    for ($i = 1; $i -le $count; $i++) {
+        $r = New-SpecRow "" "" "" "" "" "" "" $i "Blank" "" "" "" $false "" $false ""
+        $rows.Add($r)
+    }
+    return $rows
+}
+
+function Clone-DocMeta($m) {
+    $copy = [ordered]@{}
+    if ($null -ne $m) {
+        foreach ($k in $m.Keys) { $copy[$k] = $m[$k] }
+    }
+    return $copy
+}
+
+function Update-WindowTitle() {
+    $star = if ($script:isDirty) { "*" } else { "" }
+    if ($script:currentFilePath) {
+        $leaf = [System.IO.Path]::GetFileName($script:currentFilePath)
+        $window.Title = "SW-Specification - [$leaf$star]"
+    } elseif ($script:docMeta -and -not [string]::IsNullOrWhiteSpace($script:docMeta.designation)) {
+        $desig = [string]$script:docMeta.designation
+        $window.Title = "SW-Specification - [$desig$star]"
+    } else {
+        $window.Title = "SW-Specification$star"
+    }
+}
+
+function Update-DocumentCard() {
+    if ($null -eq $script:docMeta) { return }
+    $totalRows = $script:allRows.Count
+    $sheetsEst = if ($totalRows -le 26) { 1 } else { 1 + [int][math]::Ceiling(($totalRows - 26) / 30.0) }
+    $desig = [string]$script:docMeta.designation
+    $name  = [string]$script:docMeta.name
+    $txtCardDesig.Text  = if (-not [string]::IsNullOrWhiteSpace($desig)) { $desig } else { "[Новый документ]" }
+    $txtCardName.Text   = if (-not [string]::IsNullOrWhiteSpace($name))  { $name }  else { "" }
+    $fmtStr = if ($script:docMeta.sheet_format) { [string]$script:docMeta.sheet_format } else { "A4" }
+    $st = if ($script:lang -and $script:lang.PSObject.Properties["Status"]) { $script:lang.Status } else { $null }
+    $cardFmt = Get-LocStr $st "CardSheetsFmt" "Format: {0} | Sheets: {1}"
+    $sumFmt  = Get-LocStr $st "SummaryFmt"    " | Rows: {0} | Sheets: {1}"
+    $txtCardSheets.Text    = [string]::Format($cardFmt, $fmtStr, $sheetsEst)
+    $txtStatusSummary.Text = [string]::Format($sumFmt, $totalRows, $sheetsEst)
+}
+
+function Update-CadStatus() {
+    if ($null -eq $txtSwStatus -or $null -eq $txtAddinStatus) { return }
+    $swObj = $null
+    $swConnected = $false
+    $swVersion = ""
+    $addinActive = $false
+    $swProcFound = $false
+
+    # 1. Проверяем наличие процесса SLDWORKS в операционной системе
+    try {
+        $swProcs = @(Get-Process -Name "*sldworks*" -ErrorAction SilentlyContinue)
+        if ($swProcs.Count -gt 0) {
+            $swProcFound = $true
+        }
+    } catch {}
+
+    # 2. Получаем COM-объект SolidWorks через безопасный SWSpecCadHelper с перебором версионных ProgID
+    try {
+        $swObj = [SWSpecCadHelper]::GetSolidWorks()
+        if ($null -ne $swObj) {
+            $swConnected = $true
+            try {
+                $rev = [string]$swObj.RevisionNumber()
+                $major = [int]($rev.Split('.')[0])
+                $swYear = 1992 + $major
+                $swVersion = "$swYear"
+            } catch {
+                $swVersion = "2020+"
+            }
+
+            # 2a. Попытка получить через COM API GetAddInObject (по ProgID и GUID)
+            try {
+                $addin = $swObj.GetAddInObject("SWSpec.AddIn")
+                if ($null -eq $addin) { $addin = $swObj.GetAddInObject("{4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10}") }
+                if ($null -eq $addin) { $addin = $swObj.GetAddInObject("4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10") }
+                if ($null -ne $addin) {
+                    $addinActive = $true
+                }
+            } catch {}
+        }
+    } catch {}
+
+    # 3. Проверка активного сеанса надстройки в реестре HKCU
+    if (-not $addinActive) {
+        try {
+            $regKey = "HKCU:\Software\SolidWorks\AddIns\{4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10}"
+            $val = Get-ItemPropertyValue -Path $regKey -Name "RuntimeActive" -ErrorAction SilentlyContinue
+            $pidVal = Get-ItemPropertyValue -Path $regKey -Name "RuntimePid" -ErrorAction SilentlyContinue
+            if ([int]$val -eq 1) {
+                if ($pidVal) {
+                    $swProc = Get-Process -Id ([int]$pidVal) -ErrorAction SilentlyContinue
+                    if ($swProc -and $swProc.ProcessName -like "*sldworks*") {
+                        $addinActive = $true
+                        if (-not $swConnected) { $swConnected = $true; $swVersion = "2020+" }
+                    }
+                } else {
+                    $addinActive = $true
+                    if (-not $swConnected) { $swConnected = $true; $swVersion = "2020+" }
+                }
+            }
+        } catch {}
+    }
+
+    # 4. Проверка heartbeat-файла активности addin.active
+    if (-not $addinActive) {
+        try {
+            $flagCandidates = @(
+                (Join-Path $script:LogDir "addin.active"),
+                (Join-Path $script:SharedLogDir "addin.active")
+            )
+            foreach ($fc in $flagCandidates) {
+                if (Test-Path $fc) {
+                    $content = Get-Content $fc -ErrorAction SilentlyContinue
+                    if ($content -match "PID:(\d+)") {
+                        $swProc = Get-Process -Id ([int]$matches[1]) -ErrorAction SilentlyContinue
+                        if ($swProc -and $swProc.ProcessName -like "*sldworks*") {
+                            $addinActive = $true
+                            if (-not $swConnected) { $swConnected = $true; $swVersion = "2020+" }
+                            break
+                        }
+                    }
+                }
+            }
+        } catch {}
+    }
+
+    # 5. Если процесс SolidWorks запущен в ОС, но COM временно занят/не ответил
+    if (-not $swConnected -and $swProcFound) {
+        $swConnected = $true
+        if (-not $swVersion) { $swVersion = "2020+" }
+    }
+
+    if ($swConnected) {
+        Write-AppLog "INFO " "CAD" "SolidWorks $swVersion detected (Addin active: $addinActive)"
+        $txtSwStatus.Text = "● SolidWorks $swVersion открыт"
+        $txtSwStatus.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#4ADE80")
+        $pnlSwStatus.ToolTip = "SolidWorks $swVersion запущен и подключен (клик для проверки)"
+
+        if ($addinActive) {
+            $txtAddinStatus.Text = "● Аддон активен"
+            $txtAddinStatus.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#4ADE80")
+            $pnlAddinStatus.ToolTip = "Надстройка SW-Specification загружена и готова к работе в SolidWorks"
+        } else {
+            $txtAddinStatus.Text = "● Аддон не загружен"
+            $txtAddinStatus.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#FACC15")
+            $pnlAddinStatus.ToolTip = "SolidWorks запущен, но надстройка не активна. Включите надстройку в меню 'Инструменты -> Добавления'"
+        }
+    } else {
+        $txtSwStatus.Text = "○ SolidWorks не запущен"
+        $txtSwStatus.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#94A3B8")
+        $pnlSwStatus.ToolTip = "SolidWorks не обнаружен среди запущенных процессов. Запустите CAD или кликните кнопку обновления"
+
+        $txtAddinStatus.Text = "○ Аддон не активен"
+        $txtAddinStatus.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#94A3B8")
+        $pnlAddinStatus.ToolTip = "Аддон активируется автоматически при открытии SolidWorks"
+    }
+}
+
+function Update-BannerVisibility() {
+    if ($null -eq $updateBannerBorder) { return }
+    if ($script:updateAvailable) {
+        $updateBannerBorder.Visibility = [System.Windows.Visibility]::Visible
+        $upObj = if ($script:lang -and $script:lang.PSObject.Properties["Update"]) { $script:lang.Update } else { $null }
+        $fmt = Get-LocStr $upObj "BannerText" "Update {0} is available"
+        $txtBannerMessage.Text = [string]::Format($fmt, $script:availableUpdateVersion)
+        $btnBannerUpdate.Content = Get-LocStr $upObj "ViewAndInstall" "View and update"
+    } else {
+        $updateBannerBorder.Visibility = [System.Windows.Visibility]::Collapsed
+    }
+}
+
+function New-TreeStatusItemHeader([string]$label, [string]$dotBrushKey, [string]$textBrushKey, [bool]$isBold = $false) {
+    $sp = New-Object System.Windows.Controls.StackPanel
+    $sp.Orientation = [System.Windows.Controls.Orientation]::Horizontal
+    $sp.Margin = New-Object System.Windows.Thickness(0, 1, 0, 1)
+
+    $dot = New-Object System.Windows.Shapes.Ellipse
+    $dot.Width = 8
+    $dot.Height = 8
+    $dot.Margin = New-Object System.Windows.Thickness(0, 0, 7, 0)
+    $dot.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+    $dot.SetResourceReference([System.Windows.Shapes.Shape]::FillProperty, $dotBrushKey)
+    [void]$sp.Children.Add($dot)
+
+    $tb = New-Object System.Windows.Controls.TextBlock
+    $tb.Text = $label
+    $tb.FontSize = 12
+    $tb.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+    if ($isBold) { $tb.FontWeight = [System.Windows.FontWeights]::SemiBold }
+    $tb.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, $textBrushKey)
+    [void]$sp.Children.Add($tb)
+
+    return $sp
+}
+
+function Rebuild-LiveDocumentTree() {
+    $treeSections.Items.Clear()
+    $currentTi = $null
+    $currentTitle = ""
+    $currentCount = 0
+    $currentItems = New-Object System.Collections.ArrayList
+
+    $flushNode = {
+        if ($null -ne $currentTi) {
+            $currentTi.Header = "$currentTitle ($currentCount)"
+            foreach ($entry in $currentItems) {
+                $subTi = New-Object System.Windows.Controls.TreeViewItem
+                $subTi.Header = New-TreeStatusItemHeader $entry.Label "BrushSuccess" "BrushTextPrimary" $false
+                $subTi.Tag = $entry.RowIndex
+                $subTi.Margin = New-Object System.Windows.Thickness(0, 1, 0, 1)
+                $currentTi.Items.Add($subTi) | Out-Null
+            }
+            $treeSections.Items.Add($currentTi) | Out-Null
+        }
+    }
+
+    for ($i = 0; $i -lt $script:allRows.Count; $i++) {
+        $r = $script:allRows[$i]
+        if (Test-IsSectionRow $r) {
+            & $flushNode
+            $currentTitle = ([string]$r.Name).Trim()
+            $currentCount = 0
+            $currentItems.Clear()
+            $currentTi = New-Object System.Windows.Controls.TreeViewItem
+            $currentTi.Tag = $i
+            $currentTi.IsExpanded = $true
+            $currentTi.Margin = New-Object System.Windows.Thickness(0, 2, 0, 2)
+            $currentTi.SetResourceReference([System.Windows.Controls.Control]::ForegroundProperty, "BrushTextPrimary")
+        } elseif (-not (Test-IsEmptyRow $r) -and $r.Kind -ne "WrappedContinuation") {
+            if ($null -ne $currentTi) {
+                $currentCount++
+                $label = ([string]$r.Name).Trim()
+                if (-not $label) { $label = ([string]$r.Designation).Trim() }
+                if ($label) {
+                    [void]$currentItems.Add([PSCustomObject]@{ Label = $label; RowIndex = $i })
+                }
+            }
+        }
+    }
+    & $flushNode
+
+    # Red "Unclassified" root node for assembly components missing the Section property
+    if ($null -ne $script:unclassifiedComponents -and $script:unclassifiedComponents.Count -gt 0) {
+        $trObj = if ($script:lang -and $script:lang.PSObject.Properties["Tree"]) { $script:lang.Tree } else { $null }
+        $unclTitle = Get-LocStr $trObj "Unclassified" "Unclassified"
+
+        $redRoot = New-Object System.Windows.Controls.TreeViewItem
+        $redRoot.Header = New-TreeStatusItemHeader "$unclTitle ($($script:unclassifiedComponents.Count))" "BrushDanger" "BrushDanger" $true
+        $redRoot.IsExpanded = $true
+        $redRoot.Margin = New-Object System.Windows.Thickness(0, 6, 0, 2)
+        $redRoot.Tag = "UNCLASSIFIED_ROOT"
+
+        foreach ($u in $script:unclassifiedComponents) {
+            $qtySuffix = if ($u.Qty -gt 1) { " (x$($u.Qty))" } else { "" }
+            $uItem = New-Object System.Windows.Controls.TreeViewItem
+            $uItem.Header = New-TreeStatusItemHeader "$($u.DisplayName)$qtySuffix" "BrushDanger" "BrushDanger" $false
+            $uItem.ToolTip = [string]$u.Reason
+            $uItem.Margin = New-Object System.Windows.Thickness(0, 1, 0, 1)
+            $uItem.Tag = "UNCLASSIFIED_ITEM"
+            $redRoot.Items.Add($uItem) | Out-Null
+        }
+        $treeSections.Items.Add($redRoot) | Out-Null
+    }
+}
+
+function Update-UndoRedoButtons() {
+    $btnUndo.IsEnabled = ($script:undoStack.Count -gt 0)
+    $btnRedo.IsEnabled = ($script:redoStack.Count -gt 0)
+    $btnUndo.Opacity   = if ($btnUndo.IsEnabled) { 1.0 } else { 0.4 }
+    $btnRedo.Opacity   = if ($btnRedo.IsEnabled) { 1.0 } else { 0.4 }
+}
+
+function Push-UndoSnapshot() {
+    $snapRows = New-Object System.Collections.ArrayList
+    foreach ($r in $script:allRows) {
+        $snapRows.Add((Clone-SpecRow $r)) | Out-Null
+    }
+    $snap = [PSCustomObject]@{
+        Rows = $snapRows
+        Meta = (Clone-DocMeta $script:docMeta)
+    }
+    $script:undoStack.Add($snap)
+    if ($script:undoStack.Count -gt 50) {
+        $script:undoStack.RemoveAt(0)
+    }
+    $script:redoStack.Clear()
+    Update-UndoRedoButtons
+}
+
+function Restore-Snapshot($snap) {
+    $script:allRows.Clear()
+    foreach ($r in $snap.Rows) {
+        $script:allRows.Add((Clone-SpecRow $r)) | Out-Null
+    }
+    if ($snap.Meta) {
+        $script:docMeta = Clone-DocMeta $snap.Meta
+    }
+    Sync-GridMetadata $true
+}
+
+function Invoke-Undo() {
+    if ($script:undoStack.Count -eq 0) { return }
+    Commit-GridEdits
+    $curRows = New-Object System.Collections.ArrayList
+    foreach ($r in $script:allRows) { $curRows.Add((Clone-SpecRow $r)) | Out-Null }
+    $script:redoStack.Add([PSCustomObject]@{ Rows = $curRows; Meta = (Clone-DocMeta $script:docMeta) })
+    $lastIdx = $script:undoStack.Count - 1
+    $snap = $script:undoStack[$lastIdx]
+    $script:undoStack.RemoveAt($lastIdx)
+    Restore-Snapshot $snap
+    Update-UndoRedoButtons
+    $st = if ($script:lang.PSObject.Properties["Status"]) { $script:lang.Status } else { $null }
+    $txtCadStatus.Text = Get-LocStr $st "UndoDone" "Undone"
+}
+
+function Invoke-Redo() {
+    if ($script:redoStack.Count -eq 0) { return }
+    Commit-GridEdits
+    $curRows = New-Object System.Collections.ArrayList
+    foreach ($r in $script:allRows) { $curRows.Add((Clone-SpecRow $r)) | Out-Null }
+    $script:undoStack.Add([PSCustomObject]@{ Rows = $curRows; Meta = (Clone-DocMeta $script:docMeta) })
+    $lastIdx = $script:redoStack.Count - 1
+    $snap = $script:redoStack[$lastIdx]
+    $script:redoStack.RemoveAt($lastIdx)
+    Restore-Snapshot $snap
+    Update-UndoRedoButtons
+    $st = if ($script:lang.PSObject.Properties["Status"]) { $script:lang.Status } else { $null }
+    $txtCadStatus.Text = Get-LocStr $st "RedoDone" "Redone"
+}
+
+function Sync-GridMetadata([bool]$markDirty = $false) {
+    $idx = 1
+    $curSection = "Documentation"
+    foreach ($r in $script:allRows) {
+        $r.RowNum = $idx
+        $r.IsSection = (Test-IsSectionRow $r)
+        if ($r.IsSection) {
+            $curSection = Resolve-SectionEnumName ([string]$r.Name)
+            $r.Section = $curSection
+            $r.Kind = "SectionHeader"
+        } elseif (Test-IsEmptyRow $r) {
+            $r.Section = $curSection
+            if ($r.Kind -ne "Reserve") { $r.Kind = "Blank" }
+        } else {
+            $r.Section = $curSection
+            if ($r.Kind -ne "WrappedContinuation") { $r.Kind = "Component" }
+        }
+        $idx++
+    }
+    $gridSpec.Items.Refresh()
+    Rebuild-LiveDocumentTree
+    Update-DocumentCard
+    if ($markDirty -and -not $script:isLoadingDoc) {
+        $script:isDirty = $true
+        Update-WindowTitle
+    }
+}
+
+function Commit-GridEdits() {
+    try {
+        $gridSpec.CommitEdit([System.Windows.Controls.DataGridEditingUnit]::Cell, $true) | Out-Null
+        $gridSpec.CommitEdit([System.Windows.Controls.DataGridEditingUnit]::Row, $true) | Out-Null
+    } catch {}
+}
+
+function Init-DocMetaFromLang($l) {
+    $st = if ($l -and $l.Sheet -and $l.Sheet.Stamp) { $l.Sheet.Stamp } else { $null }
+    $script:docMeta = [ordered]@{
+        designation         = if ($st -and $st.Designation)     { [string]$st.Designation }     else { "" }
+        name                = if ($st -and $st.Name)            { [string]$st.Name }            else { "" }
+        company             = if ($st -and $st.Organization)    { [string]$st.Organization }    else { "" }
+        department          = ""
+        developer           = if ($st -and $st.DeveloperName)   { [string]$st.DeveloperName }   else { "" }
+        developed_date      = ""
+        checker             = if ($st -and $st.CheckerName)     { [string]$st.CheckerName }     else { "" }
+        checked_date        = ""
+        tech_checker        = if ($st -and $st.TechControlName) { [string]$st.TechControlName } else { "" }
+        tech_checked_date   = ""
+        norm_checker        = if ($st -and $st.NormControlName) { [string]$st.NormControlName } else { "" }
+        norm_checked_date   = ""
+        approver            = if ($st -and $st.ApproverName)    { [string]$st.ApproverName }    else { "" }
+        approved_date       = ""
+        letter1             = ""
+        letter2             = ""
+        letter3             = ""
+        primary_application = ""
+        reference_number    = ""
+        inv_num_orig        = ""
+        inv_num_repl        = ""
+        inv_num_dup         = ""
+        sheet_format        = "A4"
+    }
+    $script:docLayout = [ordered]@{
+        max_lines_first_page         = 26
+        max_lines_subsequent_pages   = 30
+        empty_lines_after_header     = 1
+        empty_lines_between_sections = 1
+        auto_wrap                    = $true
+        profile_name                 = "default"
+        reserves_by_section          = [ordered]@{
+            Documentation    = 0
+            Complexes        = 2
+            AssemblyUnits    = 2
+            Parts            = 5
+            StandardProducts = 3
+            OtherProducts    = 2
+            Materials        = 1
+            Kits             = 0
+        }
+    }
+    $script:docCadSource = [ordered]@{
+        assembly_path        = ""
+        active_configuration = "00"
+        solidworks_version   = ""
+        last_synced_at       = $null
+    }
+    $script:docConfigs = @(
+        [ordered]@{ name = "00"; suffix = "00"; designation = $script:docMeta.designation; is_base = $true; include = $true }
+    )
+    Apply-StampProfileToDocMeta $script:defaultStampProfile $false | Out-Null
+}
+
+# 8. Helper: Export & Import .swspec v2.0 (Atomic Save + Optional .bak + v1.0 Migration)
+function Export-LiveSpecJson([string]$jsonPath, [bool]$atomic = $false, [bool]$createBackup = $false) {
+    Commit-GridEdits
+    if ($null -eq $script:docMeta) { Init-DocMetaFromLang $script:lang }
+
+    $rowsList = New-Object System.Collections.ArrayList
+    if ($gridSpec.ItemsSource) {
+        foreach ($item in $gridSpec.ItemsSource) {
+            if ($null -eq $item) { continue }
+            $fmt   = if ($null -ne $item.Format)      { [string]$item.Format }      else { "" }
+            $zone  = if ($null -ne $item.Zone)        { [string]$item.Zone }        else { "" }
+            $pos   = if ($null -ne $item.Pos)         { [string]$item.Pos }         else { "" }
+            $desig = if ($null -ne $item.Designation) { [string]$item.Designation } else { "" }
+            $name  = if ($null -ne $item.Name)        { [string]$item.Name }        else { "" }
+            $qty   = if ($null -ne $item.Qty)         { [string]$item.Qty }         else { "" }
+            $note  = if ($null -ne $item.Note)        { [string]$item.Note }        else { "" }
+            $sec   = if ($item.Section)               { [string]$item.Section }     else { "Parts" }
+            $id    = if ($item.Id)                    { [string]$item.Id }          else { [Guid]::NewGuid().ToString("N").Substring(0, 8) }
+
+            $isEmpty = ($fmt -eq "" -and $zone -eq "" -and $pos -eq "" -and $desig -eq "" -and $name -eq "" -and $qty -eq "" -and $note -eq "")
+            $isCont  = ($item.PSObject.Properties["Kind"] -and $item.Kind -eq "WrappedContinuation")
+            $isSection = (-not $isEmpty -and -not $isCont -and $fmt -eq "" -and $zone -eq "" -and $pos -eq "" -and $desig -eq "" -and $qty -eq "" -and $note -eq "" -and $name -ne "")
+
+            $isRowLocked = ($item.PSObject.Properties["IsRowLocked"] -and [bool]$item.IsRowLocked)
+
+            if ($isEmpty) {
+                $k = if ($item.Kind -eq "Reserve") { "Reserve" } else { "Blank" }
+                $eObj = [ordered]@{ id = $id; type = "empty"; kind = $k; section = $sec }
+                if ($isRowLocked) { $eObj["is_row_locked"] = $true }
+                $rowsList.Add($eObj) | Out-Null
+            } elseif ($isSection) {
+                $sObj = [ordered]@{ id = $id; type = "section"; kind = "SectionHeader"; section = $sec; name = $name }
+                if ($isRowLocked) { $sObj["is_row_locked"] = $true }
+                $rowsList.Add($sObj) | Out-Null
+            } else {
+                $k = if ($item.Kind -eq "WrappedContinuation") { "WrappedContinuation" } else { "Component" }
+                $rowObj = [ordered]@{
+                    id          = $id
+                    type        = "row"
+                    kind        = $k
+                    section     = $sec
+                    format      = $fmt
+                    zone        = $zone
+                    pos         = $pos
+                    designation = $desig
+                    name        = $name
+                    qty         = $qty
+                    note        = $note
+                }
+                if ($item.PositionDirective) { $rowObj["position_directive"] = [string]$item.PositionDirective }
+                if ($item.IsPositionLocked)  { $rowObj["is_position_locked"] = $true }
+                if ($isRowLocked)            { $rowObj["is_row_locked"] = $true }
+                if ($item.Unit)              { $rowObj["unit"] = [string]$item.Unit }
+                $rowsList.Add($rowObj) | Out-Null
+            }
+        }
+    }
+
+    $totalRows = $rowsList.Count
+    $pagesEst = if ($totalRows -le 26) { 1 } else { 1 + [int][math]::Ceiling(($totalRows - 26) / 30.0) }
+
+    $payload = [ordered]@{
+        format         = "swspec"
+        schema_version = "2.0"
+        app_version    = "1.0.0"
+        created_at     = $script:docCreatedAt
+        saved_at       = [DateTime]::Now.ToString("yyyy-MM-ddTHH:mm:ss")
+        language       = $script:currentLangCode
+        form_type      = "Single"
+        min_pages      = $pagesEst
+        cad_source     = $script:docCadSource
+        layout         = $script:docLayout
+        document       = (Clone-DocMeta $script:docMeta)
+        configurations = $script:docConfigs
+        rows           = @($rowsList.ToArray())
+    }
+
+    $dir = [System.IO.Path]::GetDirectoryName($jsonPath)
+    if ($dir -and -not (Test-Path $dir)) {
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    }
+    $jsonText = $payload | ConvertTo-Json -Depth 8
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+    if ($atomic) {
+        $tmpPath = "$jsonPath." + [Guid]::NewGuid().ToString("N").Substring(0, 8) + ".tmp"
+        try {
+            [System.IO.File]::WriteAllText($tmpPath, $jsonText, $utf8NoBom)
+            if ($createBackup -and (Test-Path $jsonPath)) {
+                [System.IO.File]::Copy($jsonPath, "$jsonPath.bak", $true)
+            }
+            if (Test-Path $jsonPath) {
+                [System.IO.File]::Delete($jsonPath)
+            }
+            [System.IO.File]::Move($tmpPath, $jsonPath)
+        } catch {
+            if (Test-Path $tmpPath) { Remove-Item $tmpPath -Force -ErrorAction SilentlyContinue }
+            throw
+        }
+    } else {
+        [System.IO.File]::WriteAllText($jsonPath, $jsonText, $utf8NoBom)
+    }
+    return $jsonText
+}
+
+function Import-SwSpecFile([string]$filePath) {
+    $raw = [System.IO.File]::ReadAllText($filePath, [System.Text.Encoding]::UTF8)
+    $doc = ConvertFrom-Json $raw
+    if (-not $doc -or $null -eq $doc.rows) {
+        throw "Invalid .swspec file: missing rows array."
+    }
+
+    $script:isLoadingDoc = $true
+    try {
+        if ($doc.PSObject.Properties["created_at"] -and $doc.created_at) {
+            $script:docCreatedAt = [string]$doc.created_at
+        }
+        if ($doc.PSObject.Properties["document"] -and $doc.document) {
+            $d = $doc.document
+            if ($null -eq $script:docMeta) { Init-DocMetaFromLang $script:lang }
+            foreach ($key in @("designation","name","company","department","developer","developed_date","checker","checked_date","tech_checker","tech_checked_date","norm_checker","norm_checked_date","approver","approved_date","letter1","letter2","letter3","primary_application","reference_number","inv_num_orig","inv_num_repl","inv_num_dup","sheet_format")) {
+                if ($d.PSObject.Properties[$key] -and $null -ne $d.$key) {
+                    $script:docMeta[$key] = [string]$d.$key
+                } else {
+                    $script:docMeta[$key] = ""
+                }
+            }
+            if (-not $script:docMeta.sheet_format) { $script:docMeta.sheet_format = "A4" }
+        }
+        if ($doc.PSObject.Properties["cad_source"] -and $doc.cad_source) {
+            $cs = $doc.cad_source
+            $script:docCadSource = [ordered]@{
+                assembly_path        = if ($cs.PSObject.Properties["assembly_path"])        { [string]$cs.assembly_path }        else { "" }
+                active_configuration = if ($cs.PSObject.Properties["active_configuration"]) { [string]$cs.active_configuration } else { "00" }
+                solidworks_version   = if ($cs.PSObject.Properties["solidworks_version"])   { [string]$cs.solidworks_version }   else { "" }
+                last_synced_at       = if ($cs.PSObject.Properties["last_synced_at"])       { $cs.last_synced_at }               else { $null }
+            }
+        }
+        if ($doc.PSObject.Properties["layout"] -and $doc.layout) {
+            $ly = $doc.layout
+            if ($ly.PSObject.Properties["profile_name"] -and $ly.profile_name) {
+                $script:docLayout.profile_name = [string]$ly.profile_name
+            }
+        }
+
+        $script:allRows.Clear()
+        $script:unclassifiedComponents.Clear()
+        $idx = 1
+        foreach ($row in $doc.rows) {
+            $rId   = if ($row.PSObject.Properties["id"] -and $row.id) { [string]$row.id } else { "" }
+            $rKind = if ($row.PSObject.Properties["kind"] -and $row.kind) { [string]$row.kind } else { "" }
+            $rSec  = if ($row.PSObject.Properties["section"] -and $row.section) { [string]$row.section } else { "" }
+            $rDir  = if ($row.PSObject.Properties["position_directive"] -and $row.position_directive) { [string]$row.position_directive } else { "" }
+            $rLock = if ($row.PSObject.Properties["is_position_locked"] -and $row.is_position_locked) { [bool]$row.is_position_locked } else { $false }
+            $rRowLock = if ($row.PSObject.Properties["is_row_locked"] -and $row.is_row_locked) { [bool]$row.is_row_locked } else { $false }
+            $rUnit = if ($row.PSObject.Properties["unit"] -and $row.unit) { [string]$row.unit } else { "" }
+
+            if ($row.type -eq "empty") {
+                $k = if ($rKind -eq "Reserve") { "Reserve" } else { "Blank" }
+                $script:allRows.Add((New-SpecRow "" "" "" "" "" "" "" $idx $k $rSec $rId "" $false "" $rRowLock)) | Out-Null
+            } elseif ($row.type -eq "section") {
+                $script:allRows.Add((New-SpecRow "" "" "" "" ([string]$row.name) "" "" $idx "SectionHeader" $rSec $rId "" $false "" $rRowLock)) | Out-Null
+            } else {
+                $fmt   = if ($row.PSObject.Properties["format"])      { [string]$row.format }      else { "" }
+                $zone  = if ($row.PSObject.Properties["zone"])        { [string]$row.zone }        else { "" }
+                $pos   = if ($row.PSObject.Properties["pos"])         { [string]$row.pos }         else { "" }
+                $desig = if ($row.PSObject.Properties["designation"]) { [string]$row.designation } else { "" }
+                $name  = if ($row.PSObject.Properties["name"])        { [string]$row.name }        else { "" }
+                $qty   = if ($row.PSObject.Properties["qty"])         { [string]$row.qty }         else { "" }
+                $note  = if ($row.PSObject.Properties["note"])        { [string]$row.note }        else { "" }
+                $script:allRows.Add((New-SpecRow $fmt $zone $pos $desig $name $qty $note $idx $rKind $rSec $rId $rDir $rLock $rUnit $rRowLock)) | Out-Null
+            }
+            $idx++
+        }
+
+        $script:undoStack.Clear()
+        $script:redoStack.Clear()
+        Update-UndoRedoButtons
+        $script:currentFilePath = $filePath
+        $script:isDirty = $false
+        Sync-GridMetadata $false
+        Update-WindowTitle
+    } finally {
+        $script:isLoadingDoc = $false
+    }
+}
+
+function Confirm-DiscardChanges() {
+    if (-not $script:isDirty) { return $true }
+    $dl = if ($script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
+    $title = Get-LocStr $dl "UnsavedTitle" "Unsaved Changes"
+    $msg   = Get-LocStr $dl "UnsavedPrompt" "The current specification has unsaved changes. Save before continuing?"
+    $res = [System.Windows.MessageBox]::Show($msg, $title, [System.Windows.MessageBoxButton]::YesNoCancel, [System.Windows.MessageBoxImage]::Question)
+    if ($res -eq [System.Windows.MessageBoxResult]::Cancel) { return $false }
+    if ($res -eq [System.Windows.MessageBoxResult]::Yes) {
+        return (Invoke-SaveDocument $false)
+    }
+    return $true
+}
+
+function Invoke-SaveDocument([bool]$forceDialog = $false) {
+    Commit-GridEdits
+    $targetPath = $script:currentFilePath
+    if ($forceDialog -or -not $targetPath) {
+        $sfd = New-Object Microsoft.Win32.SaveFileDialog
+        $sfd.Filter = "SW-Specification (*.swspec)|*.swspec|JSON (*.json)|*.json|All Files (*.*)|*.*"
+        $sfd.DefaultExt = ".swspec"
+        $defaultDesig = if ($script:docMeta -and $script:docMeta.designation) { [string]$script:docMeta.designation } else { "specification" }
+        $sfd.FileName = if ($targetPath) { [System.IO.Path]::GetFileName($targetPath) } else { "$defaultDesig.swspec" }
+        $sfd.Title = "Save Specification (.swspec)"
+        if ($sfd.ShowDialog() -ne $true) { return $false }
+        $targetPath = $sfd.FileName
+    }
+    try {
+        Export-LiveSpecJson $targetPath $true $true | Out-Null
+        $script:currentFilePath = $targetPath
+        $script:isDirty = $false
+        Update-WindowTitle
+        $leaf = [System.IO.Path]::GetFileName($targetPath)
+        $st = if ($script:lang.PSObject.Properties["Status"]) { $script:lang.Status } else { $null }
+        $txtCadStatus.Text = [string]::Format((Get-LocStr $st "SavedFmt" "Saved: {0}"), $leaf)
+        return $true
+    } catch {
+        [System.Windows.MessageBox]::Show("Failed to save specification file: $($_.Exception.Message)", "Save", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
+        return $false
+    }
+}
+
+# 9. Persistent Python PDF Export Daemon
+function Start-PreviewDaemon() {
+    if ($script:daemonProc -and -not $script:daemonProc.HasExited) { return $true }
+    if (-not (Test-Path $script:pyScript)) { return $false }
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = "python"
+        $psi.Arguments = "`"$($script:pyScript)`" --daemon"
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow = $true
+        $psi.RedirectStandardInput = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.StandardOutputEncoding = [System.Text.Encoding]::ASCII
+        $p = New-Object System.Diagnostics.Process
+        $p.StartInfo = $psi
+        $p.Start() | Out-Null
+        $script:daemonProc = $p
+        $script:daemonReady = $false
+        return $true
+    } catch {
+        $script:daemonProc = $null
+        $script:daemonReady = $false
+        return $false
+    }
+}
+
+function Invoke-DaemonRequest([hashtable]$req) {
+    if (-not (Start-PreviewDaemon)) { return $null }
+    try {
+        if (-not $script:daemonReady) {
+            $readyLine = $script:daemonProc.StandardOutput.ReadLine()
+            if (-not ($readyLine -and $readyLine.Contains("ready"))) {
+                throw "Daemon did not report ready"
+            }
+            $script:daemonReady = $true
+        }
+        $line = ($req | ConvertTo-Json -Compress)
+        $script:daemonProc.StandardInput.WriteLine($line)
+        $script:daemonProc.StandardInput.Flush()
+        $respLine = $script:daemonProc.StandardOutput.ReadLine()
+        if ($respLine) {
+            return ($respLine | ConvertFrom-Json)
+        }
+    } catch {
+        try { if ($script:daemonProc -and -not $script:daemonProc.HasExited) { $script:daemonProc.Kill() } } catch {}
+        $script:daemonProc = $null
+        $script:daemonReady = $false
+    }
+    return $null
+}
+
+function Stop-PreviewDaemon() {
+    if ($script:daemonProc -and -not $script:daemonProc.HasExited) {
+        try {
+            $script:daemonProc.StandardInput.WriteLine('{"cmd":"exit"}')
+            $script:daemonProc.StandardInput.Flush()
+            if (-not $script:daemonProc.WaitForExit(400)) {
+                $script:daemonProc.Kill()
+            }
+        } catch {
+            try { $script:daemonProc.Kill() } catch {}
+        }
+    }
+    $script:daemonProc = $null
+    $script:daemonReady = $false
+}
+
+function Update-SheetView([bool]$rerender = $false) {
+    $l = $script:lang
+
+    # Pure Native WPF Vector Pagination (1:1 identical to export_pdf.py: 26 rows Sheet 1, 30 rows Sheet 2+)
+    $rowCount = $script:allRows.Count
+    if ($rowCount -le 26) {
+        $script:totalPages = 1
+    } else {
+        $script:totalPages = 1 + [int][math]::Ceiling(($rowCount - 26) / 30.0)
+    }
+
+    if ($script:currentPage -gt $script:totalPages) { $script:currentPage = $script:totalPages }
+    if ($script:currentPage -lt 1) { $script:currentPage = 1 }
+
+    if ($script:vectorTemplateLoaded -and $null -ne $script:vectorSheetCanvas) {
+        $startIdx = if ($script:currentPage -eq 1) { 0 } else { 26 + ($script:currentPage - 2) * 30 }
+        $maxOnPage = if ($script:currentPage -eq 1) { 26 } else { 30 }
+        $endIdx = [math]::Min($rowCount, $startIdx + $maxOnPage)
+
+        $vecRows = New-Object 'System.Collections.Generic.List[SWSpecVecRow]'
+        for ($i = $startIdx; $i -lt $endIdx; $i++) {
+            $r = $script:allRows[$i]
+            $vr = New-Object SWSpecVecRow
+            if ($r.Kind -eq "SectionHeader" -or $r.IsSection) {
+                $vr.Type = "section"
+                $vr.Name = [string]$r.Name
+            } elseif ($r.Kind -eq "Blank" -or $r.Kind -eq "Reserve" -or (
+                [string]::IsNullOrWhiteSpace($r.Format) -and
+                [string]::IsNullOrWhiteSpace($r.Zone) -and
+                [string]::IsNullOrWhiteSpace($r.Pos) -and
+                [string]::IsNullOrWhiteSpace($r.Designation) -and
+                [string]::IsNullOrWhiteSpace($r.Name) -and
+                [string]::IsNullOrWhiteSpace($r.Qty) -and
+                [string]::IsNullOrWhiteSpace($r.Note)
+            )) {
+                $vr.Type = "empty"
+            } else {
+                $vr.Type        = "row"
+                $vr.Format      = [string]$r.Format
+                $vr.Zone        = [string]$r.Zone
+                $vr.Pos         = [string]$r.Pos
+                $vr.Designation = [string]$r.Designation
+                $vr.Name        = [string]$r.Name
+                $vr.Qty         = [string]$r.Qty
+                $vr.Note        = [string]$r.Note
+            }
+            $vecRows.Add($vr)
+        }
+
+        $vs = New-Object SWSpecVecStamp
+        if ($null -ne $script:docMeta) {
+            $vs.Designation  = [string]$script:docMeta.designation
+            $vs.Name         = [string]$script:docMeta.name
+            $vs.Organization = [string]$script:docMeta.company
+            $vs.Developer    = [string]$script:docMeta.developer
+            $vs.Checker      = [string]$script:docMeta.checker
+            $vs.TechChecker  = [string]$script:docMeta.tech_checker
+            $vs.NormControl  = [string]$script:docMeta.norm_checker
+            $vs.Approver     = [string]$script:docMeta.approver
+            $vs.Letter1      = [string]$script:docMeta.letter1
+            $vs.Letter2      = [string]$script:docMeta.letter2
+            $vs.Letter3      = [string]$script:docMeta.letter3
+        }
+
+        $script:vectorSheetCanvas.SetSheetData($script:currentPage, $script:totalPages, $vecRows, $vs)
+        $txtPreviewFallback.Visibility = [System.Windows.Visibility]::Collapsed
+    } else {
+        $txtPreviewFallback.Visibility = [System.Windows.Visibility]::Visible
+    }
+
+    if ($script:currentPage -eq 1) {
+        $fmt = Get-LocStr $l.Sheet "Page1Fmt" "Sheet {0} of {1} (Form 2)"
+        $txtPageCounter.Text = [string]::Format($fmt, $script:currentPage, $script:totalPages)
+    } else {
+        $fmt = Get-LocStr $l.Sheet "Page2Fmt" "Sheet {0} of {1} (Form 2a)"
+        $txtPageCounter.Text = [string]::Format($fmt, $script:currentPage, $script:totalPages)
+    }
+
+    $btnPrevPage.IsEnabled = ($script:currentPage -gt 1)
+    $btnNextPage.IsEnabled = ($script:currentPage -lt $script:totalPages)
+}
+
+# 10. Apply Theme Function (Updates All DynamicResource Brushes Live)
+function Apply-Theme([bool]$dark) {
+    $pal = if ($dark) { $script:darkPalette } else { $script:lightPalette }
+    $bc = New-Object System.Windows.Media.BrushConverter
+
+    foreach ($key in $pal.Keys) {
+        $brush = $bc.ConvertFromString($pal[$key])
+        $brush.Freeze()
+        $window.Resources[$key] = $brush
+        if ($null -ne $script:activeSettingsWindow) {
+            $script:activeSettingsWindow.Resources[$key] = $brush
+        }
+        if ($null -ne $script:activeStampWindow) {
+            $script:activeStampWindow.Resources[$key] = $brush
+        }
+        if ($null -ne $script:activeUpdateWindow) {
+            $script:activeUpdateWindow.Resources[$key] = $brush
+        }
+    }
+
+    # Keep TreeView selection highlight brushes harmonized with active theme
+    $treeSections.Resources[[System.Windows.SystemColors]::HighlightBrushKey] = $window.Resources["BrushTableSelectedBg"]
+    $treeSections.Resources[[System.Windows.SystemColors]::HighlightTextBrushKey] = $window.Resources["BrushTableSelectedFg"]
+    $treeSections.Resources[[System.Windows.SystemColors]::InactiveSelectionHighlightBrushKey] = $window.Resources["BrushButtonHover"]
+    $treeSections.Resources[[System.Windows.SystemColors]::InactiveSelectionHighlightTextBrushKey] = $window.Resources["BrushTextPrimary"]
+
+    # Sync TreeViewItem foreground references (preserve Red status on Unclassified node)
+    foreach ($ti in $treeSections.Items) {
+        if ($ti -is [System.Windows.Controls.TreeViewItem] -and $ti.Tag -ne "UNCLASSIFIED_ROOT") {
+            $ti.SetResourceReference([System.Windows.Controls.Control]::ForegroundProperty, "BrushTextPrimary")
+        }
+    }
+
+    $txtThemeStatus.Text = if ($dark) {
+        Get-LocStr $script:lang.Status "ThemeDark" "Theme: Dark"
+    } else {
+        Get-LocStr $script:lang.Status "ThemeLight" "Theme: Light"
+    }
+
+    # Sync native Windows title bar (Dark/Light + exact Win11 caption color)
+    Set-NativeTitleBarTheme $window $dark
+    if ($null -ne $script:activeSettingsWindow) {
+        Set-NativeTitleBarTheme $script:activeSettingsWindow $dark
+    }
+    if ($null -ne $script:activeStampWindow) {
+        Set-NativeTitleBarTheme $script:activeStampWindow $dark
+    }
+    if ($null -ne $script:activeUpdateWindow) {
+        Set-NativeTitleBarTheme $script:activeUpdateWindow $dark
+    }
+}
+
+# 11. Apply Localization Function
+function Apply-Language($l, [bool]$deferRender = $false) {
+    $preserveLoaded = ($script:currentFilePath -ne "" -and $script:allRows.Count -gt 0)
+    if (-not $preserveLoaded) {
+        Init-DocMetaFromLang $l
+    }
+
+    # Icon-only toolbar tooltips (prefer Tooltips.*, fallback to Buttons.*, fallback to ASCII)
+    $tt = if ($l.PSObject.Properties["Tooltips"]) { $l.Tooltips } else { $null }
+    $bt = if ($l.PSObject.Properties["Buttons"])  { $l.Buttons }  else { $null }
+    $se = if ($l.PSObject.Properties["StampEditor"]) { $l.StampEditor } else { $null }
+
+    $btnNew.ToolTip        = Get-LocStr $tt "New"        (Get-LocStr $bt "New"        "New")
+    $btnOpen.ToolTip       = Get-LocStr $tt "Open"       (Get-LocStr $bt "Open"       "Open")
+    $btnSave.ToolTip       = Get-LocStr $tt "Save"       (Get-LocStr $bt "Save"       "Save")
+    $btnStamp.ToolTip      = Get-LocStr $tt "Stamp"      "Title Block (Stamp)"
+    $btnPdf.ToolTip        = Get-LocStr $tt "Pdf"        (Get-LocStr $bt "Pdf"        "Export PDF")
+    $btnReadSw.ToolTip     = Get-LocStr $tt "ReadSw"     (Get-LocStr $bt "ReadSw"     "Read from Assembly")
+    $btnRefreshDrw.ToolTip = Get-LocStr $tt "RefreshDrw" (Get-LocStr $bt "RefreshDrw" "Update Balloons")
+    $btnAddRow.ToolTip     = Get-LocStr $tt "AddRow"     "Insert..."
+    $btnDeleteRow.ToolTip  = Get-LocStr $tt "DeleteRow"  (Get-LocStr $bt "DeleteRow"  "Delete Row")
+    $btnMoveUp.ToolTip     = Get-LocStr $tt "MoveUp"     "Move Up (Alt+Up)"
+    $btnMoveDown.ToolTip   = Get-LocStr $tt "MoveDown"   "Move Down (Alt+Down)"
+    $btnFormatAll.ToolTip  = Get-LocStr $tt "FormatAll"  "Clean blanks -> Sort -> Renumber -> Auto-wrap"
+    $btnUndo.ToolTip       = Get-LocStr $tt "Undo"       "Undo (Ctrl+Z)"
+    $btnRedo.ToolTip       = Get-LocStr $tt "Redo"       "Redo (Ctrl+Y)"
+    $btnSettings.ToolTip   = Get-LocStr $tt "Settings"   (Get-LocStr $bt "Settings"   "Settings")
+    if ($btnCheckUpdates) {
+        $btnCheckUpdates.ToolTip = Get-LocStr $tt "CheckUpdates" "Check for updates..."
+    }
+    if ($btnSelectConfigs) {
+        $btnSelectConfigs.ToolTip = Get-LocStr $tt "SelectConfigs" "Select Configurations / Executions"
+    }
+    $txtCardEditLink.Text  = Get-LocStr $se "EditLink"   "Edit stamp"
+
+    # Sheet preview toolbar labels & tooltips
+    $btnPrevPage.Content = Get-LocStr $bt "PrevPage" "< Prev"
+    $btnNextPage.Content = Get-LocStr $bt "NextPage" "Next >"
+    $btnZoomOut.Content  = Get-LocStr $bt "ZoomOut"  "-"
+    $btnZoom100.Content  = "$([int]([math]::Round($script:zoomLevel * 100)))%"
+    $btnZoomIn.Content   = Get-LocStr $bt "ZoomIn"   "+"
+    $btnZoomFit.Content  = Get-LocStr $bt "ZoomFit"  "Fit width"
+
+    $btnPrevPage.ToolTip = Get-LocStr $tt "PrevPage" "Previous sheet"
+    $btnNextPage.ToolTip = Get-LocStr $tt "NextPage" "Next sheet"
+    $btnZoomOut.ToolTip  = Get-LocStr $tt "ZoomOut"  "Zoom out"
+    $btnZoom100.ToolTip  = Get-LocStr $tt "Zoom100"  "Reset zoom to 100%"
+    $btnZoomIn.ToolTip   = Get-LocStr $tt "ZoomIn"   "Zoom in"
+    $btnZoomFit.ToolTip  = Get-LocStr $tt "ZoomFit"  "Fit sheet to window width"
+
+    $txtThemeStatus.Text = if ($script:isDark) {
+        Get-LocStr $l.Status "ThemeDark" "Theme: Dark"
+    } else {
+        Get-LocStr $l.Status "ThemeLight" "Theme: Light"
+    }
+
+    # Sidebar
+    $txtSidebarHeader.Text = Get-LocStr $l.Sidebar "Header" "DOCUMENT STRUCTURE"
+    $txtConfLabel.Text     = Get-LocStr $l.Sidebar "ConfigLabel" "Configuration:"
+
+    $prevCfgIdx = if ($cmbConfig.SelectedIndex -ge 0) { $cmbConfig.SelectedIndex } else { 0 }
+    $cmbConfig.Items.Clear()
+    if ($l.Sidebar.Configs) {
+        foreach ($cfg in $l.Sidebar.Configs) {
+            $cmbConfig.Items.Add($cfg) | Out-Null
+        }
+    }
+    if ($cmbConfig.Items.Count -gt 0) {
+        $cmbConfig.SelectedIndex = [math]::Min($prevCfgIdx, $cmbConfig.Items.Count - 1)
+    }
+
+    $txtCardTitle.Text  = Get-LocStr $l.Sidebar "CardTitle"  (Get-LocStr $l.Sidebar "DocCardTitle"  "Document")
+
+    # Tabs & Table Headers
+    if ($null -ne $txtTabEditor) { $txtTabEditor.Text = Get-LocStr $l.Tabs "Editor" "Table Editor" } else { $tabEditor.Header = Get-LocStr $l.Tabs "Editor" "Table Editor" }
+    if ($null -ne $txtTabSheet)  { $txtTabSheet.Text  = Get-LocStr $l.Tabs "Sheet"  "Sheet Preview" } else { $tabSheet.Header  = Get-LocStr $l.Tabs "Sheet"  "Sheet Preview" }
+
+    $colRowNum.Header = Get-LocStr $l.Table "ColRowNum" "#"
+    $colFormat.Header = Get-LocStr $l.Table "ColFormat" "Format"
+    $colZone.Header   = Get-LocStr $l.Table "ColZone" "Zone"
+    $colPos.Header    = Get-LocStr $l.Table "ColPos" "Pos."
+    $colDesig.Header  = Get-LocStr $l.Table "ColDesignation" "Designation"
+    $colName.Header   = Get-LocStr $l.Table "ColName" "Name"
+    $colQty.Header    = Get-LocStr $l.Table "ColQty" "Qty"
+    $colNote.Header   = Get-LocStr $l.Table "ColNoteTwoLine" (Get-LocStr $l.Table "ColNote" "Note")
+
+    $txtCadStatus.Text = ""
+    Update-CadStatus
+
+    # Blank start: table filled with 29 blank GOST specification rows if no user file is loaded
+    if (-not $preserveLoaded) {
+        $script:isLoadingDoc = $true
+        try {
+            $script:allRows.Clear()
+            $blanks = Get-BlankGostRows 29
+            foreach ($b in $blanks) { $script:allRows.Add($b) }
+            $script:isDirty = $false
+        } finally {
+            $script:isLoadingDoc = $false
+        }
+    }
+
+    $gridSpec.ItemsSource = $script:allRows
+    Sync-GridMetadata $false
+    Build-GridContextMenu
+    Update-WindowTitle
+    Update-BannerVisibility
+
+    if (-not $deferRender) {
+        Update-SheetView $true
+    }
+}
+
+# 12. Dedicated Settings Modal Window (Live Theme & Language Sync)
+function Show-SettingsDialog() {
+    [xml]$settingsXaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Settings"
+        Width="440"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource BrushWindowBg}"
+        Foreground="{DynamicResource BrushTextPrimary}">
+
+    <Window.Resources>
+        <Style x:Key="ModalPrimaryButton" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource BrushAccent}" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="14,7" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrushAccentHover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.85" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ModalSecondaryButton" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource BrushComboBg}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="12,6" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrushButtonHover}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <StackPanel Margin="20">
+        <!-- Appearance Section -->
+        <Border Background="{DynamicResource BrushSurfaceBg}"
+                BorderBrush="{DynamicResource BrushBorder}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="14"
+                Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock x:Name="TxtAppearanceSection"
+                           FontWeight="Bold"
+                           FontSize="13"
+                           Foreground="{DynamicResource BrushTextPrimary}"
+                           Margin="0,0,0,10" />
+
+                <TextBlock x:Name="TxtThemeLabel"
+                           FontSize="12"
+                           Foreground="{DynamicResource BrushTextSecondary}"
+                           Margin="0,0,0,6" />
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
+                    <RadioButton x:Name="RbThemeDark"
+                                 GroupName="ThemeGroup"
+                                 Foreground="{DynamicResource BrushTextPrimary}"
+                                 FontSize="12.5"
+                                 Margin="0,0,24,0"
+                                 Cursor="Hand" />
+                    <RadioButton x:Name="RbThemeLight"
+                                 GroupName="ThemeGroup"
+                                 Foreground="{DynamicResource BrushTextPrimary}"
+                                 FontSize="12.5"
+                                 Cursor="Hand" />
+                </StackPanel>
+
+                <TextBlock x:Name="TxtLanguageLabel"
+                           FontSize="12"
+                           Foreground="{DynamicResource BrushTextSecondary}"
+                           Margin="0,0,0,6" />
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="RbLangRu"
+                                 GroupName="LangGroup"
+                                 Foreground="{DynamicResource BrushTextPrimary}"
+                                 FontSize="12.5"
+                                 Margin="0,0,24,0"
+                                 Cursor="Hand" />
+                    <RadioButton x:Name="RbLangEn"
+                                 GroupName="LangGroup"
+                                 Foreground="{DynamicResource BrushTextPrimary}"
+                                 FontSize="12.5"
+                                 Cursor="Hand" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Default Stamp Profile Section -->
+        <Border Background="{DynamicResource BrushSurfaceBg}"
+                BorderBrush="{DynamicResource BrushBorder}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="14"
+                Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock x:Name="TxtStampProfileHeader"
+                           FontWeight="Bold"
+                           FontSize="13"
+                           Foreground="{DynamicResource BrushTextPrimary}"
+                           Margin="0,0,0,4" />
+
+                <TextBlock x:Name="TxtStampProfileHint"
+                           FontSize="11"
+                           Foreground="{DynamicResource BrushTextSecondary}"
+                           TextWrapping="Wrap"
+                           Margin="0,0,0,10" />
+
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="CmbDefaultStampProfile"
+                              Grid.Column="0"
+                              Height="30"
+                              Margin="0,0,8,0" />
+                    <Button x:Name="BtnEditStampProfile"
+                            Grid.Column="1"
+                            Style="{StaticResource ModalSecondaryButton}" />
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- Updates Section -->
+        <Border Background="{DynamicResource BrushSurfaceBg}"
+                BorderBrush="{DynamicResource BrushBorder}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="14"
+                Margin="0,0,0,16">
+            <StackPanel>
+                <TextBlock x:Name="TxtUpdatesSection"
+                           FontWeight="Bold"
+                           FontSize="13"
+                           Foreground="{DynamicResource BrushTextPrimary}"
+                           Margin="0,0,0,8" />
+
+                <TextBlock x:Name="TxtCurrentVersion"
+                           FontSize="12"
+                           Foreground="{DynamicResource BrushTextSecondary}"
+                           Margin="0,0,0,10" />
+
+                <CheckBox x:Name="ChkAutoUpdates"
+                          Foreground="{DynamicResource BrushTextPrimary}"
+                          FontSize="12"
+                          Margin="0,0,0,12"
+                          Cursor="Hand" />
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="BtnCheckNow" Style="{StaticResource ModalSecondaryButton}" />
+                </StackPanel>
+
+                <TextBlock x:Name="TxtUpdateStatus"
+                           FontSize="11.5"
+                           Foreground="{DynamicResource BrushAccent}"
+                           Margin="0,8,0,0"
+                           Visibility="Collapsed" />
+            </StackPanel>
+        </Border>
+
+        <!-- Footer -->
+        <DockPanel LastChildFill="False">
+            <Button x:Name="BtnCloseSettings"
+                    DockPanel.Dock="Right"
+                    Style="{StaticResource ModalPrimaryButton}"
+                    MinWidth="96" />
+        </DockPanel>
+    </StackPanel>
+</Window>
+"@
+
+    $sReader = New-Object System.Xml.XmlNodeReader $settingsXaml
+    $settingsWin = [System.Windows.Markup.XamlReader]::Load($sReader)
+    $settingsWin.Owner = $window
+    if ($null -ne $window.Icon) { $settingsWin.Icon = $window.Icon }
+
+    # Share active brushes & themed ComboBox styles from main window
+    foreach ($key in $script:darkPalette.Keys) {
+        $settingsWin.Resources[$key] = $window.Resources[$key]
+    }
+    $cbType  = [System.Windows.Controls.ComboBox]
+    $cbiType = [System.Windows.Controls.ComboBoxItem]
+    if ($window.Resources.Contains($cbType))  { $settingsWin.Resources[$cbType]  = $window.Resources[$cbType] }
+    if ($window.Resources.Contains($cbiType)) { $settingsWin.Resources[$cbiType] = $window.Resources[$cbiType] }
+
+    $script:activeSettingsWindow = $settingsWin
+
+    $settingsWin.Add_SourceInitialized({
+        Set-NativeTitleBarTheme $settingsWin $script:isDark
+    })
+
+    # Find settings controls
+    $txtAppearanceSection   = $settingsWin.FindName("TxtAppearanceSection")
+    $txtThemeLabel          = $settingsWin.FindName("TxtThemeLabel")
+    $rbThemeDark            = $settingsWin.FindName("RbThemeDark")
+    $rbThemeLight           = $settingsWin.FindName("RbThemeLight")
+    $txtLanguageLabel       = $settingsWin.FindName("TxtLanguageLabel")
+    $rbLangRu               = $settingsWin.FindName("RbLangRu")
+    $rbLangEn               = $settingsWin.FindName("RbLangEn")
+    $txtStampProfileHeader  = $settingsWin.FindName("TxtStampProfileHeader")
+    $txtStampProfileHint    = $settingsWin.FindName("TxtStampProfileHint")
+    $cmbDefaultStampProfile = $settingsWin.FindName("CmbDefaultStampProfile")
+    $btnEditStampProfile    = $settingsWin.FindName("BtnEditStampProfile")
+    $txtUpdatesSection      = $settingsWin.FindName("TxtUpdatesSection")
+    $txtCurrentVersion      = $settingsWin.FindName("TxtCurrentVersion")
+    $chkAutoUpdates         = $settingsWin.FindName("ChkAutoUpdates")
+    $btnCheckNow            = $settingsWin.FindName("BtnCheckNow")
+    $txtUpdateStatus        = $settingsWin.FindName("TxtUpdateStatus")
+    $btnCloseSettings       = $settingsWin.FindName("BtnCloseSettings")
+
+    $syncSettingsLabels = {
+        $st = if ($script:lang.PSObject.Properties["Settings"]) { $script:lang.Settings } else { $null }
+        $settingsWin.Title          = Get-LocStr $st "Title"              "Settings"
+        $txtAppearanceSection.Text  = Get-LocStr $st "AppearanceSection"  "Appearance"
+        $txtThemeLabel.Text         = Get-LocStr $st "ThemeLabel"         "Theme:"
+        $rbThemeDark.Content        = Get-LocStr $st "ThemeDark"          "Dark"
+        $rbThemeLight.Content       = Get-LocStr $st "ThemeLight"         "Light"
+        $txtLanguageLabel.Text      = Get-LocStr $st "LanguageLabel"      "Interface language:"
+        $rbLangRu.Content           = Get-LocStr $st "LangRu"             "Russian"
+        $rbLangEn.Content           = Get-LocStr $st "LangEn"             "English"
+        $txtStampProfileHeader.Text = Get-LocStr $st "StampProfileHeader" "Default Title Block Profile"
+        $txtStampProfileHint.Text   = Get-LocStr $st "StampProfileHint"   "Used automatically for signers and organization"
+        $btnEditStampProfile.Content = Get-LocStr $st "EditStampProfile"  "Edit stamp..."
+        $txtUpdatesSection.Text     = Get-LocStr $st "UpdatesSection"     "Updates"
+        $txtCurrentVersion.Text     = Get-LocStr $st "CurrentVersion"     "Current version: v1.0.0"
+        $chkAutoUpdates.Content     = Get-LocStr $st "AutoCheckUpdates"   "Check for updates on startup"
+        $btnCheckNow.Content        = Get-LocStr $st "CheckNow"           "Check for updates"
+        $btnCloseSettings.Content   = Get-LocStr $st "Close"              "Close"
+        if ($txtUpdateStatus.Visibility -eq [System.Windows.Visibility]::Visible) {
+            $txtUpdateStatus.Text = Get-LocStr $st "UpToDate" "You are on the latest version (v1.0.0)"
+        }
+    }
+
+    & $syncSettingsLabels
+
+    $isSyncingProfiles = $false
+    $populateStampProfiles = {
+        $isSyncingProfiles = $true
+        try {
+            $cmbDefaultStampProfile.Items.Clear()
+            $profiles = Get-AvailableStampProfiles
+            foreach ($p in $profiles) {
+                $cmbDefaultStampProfile.Items.Add($p) | Out-Null
+            }
+            if ($cmbDefaultStampProfile.Items.Contains($script:defaultStampProfile)) {
+                $cmbDefaultStampProfile.SelectedItem = $script:defaultStampProfile
+            } elseif ($cmbDefaultStampProfile.Items.Count -gt 0) {
+                $cmbDefaultStampProfile.SelectedIndex = 0
+            }
+        } finally {
+            $isSyncingProfiles = $false
+        }
+    }
+    & $populateStampProfiles
+
+    $cmbDefaultStampProfile.Add_SelectionChanged({
+        if ($isSyncingProfiles) { return }
+        $sel = [string]$cmbDefaultStampProfile.SelectedItem
+        if (-not [string]::IsNullOrWhiteSpace($sel)) {
+            $script:defaultStampProfile = $sel
+            Save-UserSettings
+            Apply-StampProfileToDocMeta $sel $true | Out-Null
+            Update-DocumentCard
+            if ($mainTabs.SelectedItem -eq $tabSheet) { Update-SheetView $true }
+        }
+    })
+
+    $btnEditStampProfile.Add_Click({
+        Show-StampEditorDialog
+        & $populateStampProfiles
+    })
+
+    $rbThemeDark.IsChecked    = $script:isDark
+    $rbThemeLight.IsChecked   = (-not $script:isDark)
+    $rbLangRu.IsChecked       = ($script:currentLangCode -eq "ru-RU")
+    $rbLangEn.IsChecked       = ($script:currentLangCode -eq "en-US")
+    $chkAutoUpdates.IsChecked = $script:autoCheckUpdates
+
+    $rbThemeDark.Add_Click({
+        if (-not $script:isDark) {
+            $script:isDark = $true
+            Apply-Theme $true
+            Save-UserSettings
+        }
+    })
+
+    $rbThemeLight.Add_Click({
+        if ($script:isDark) {
+            $script:isDark = $false
+            Apply-Theme $false
+            Save-UserSettings
+        }
+    })
+
+    $rbLangRu.Add_Click({
+        if ($script:currentLangCode -ne "ru-RU") {
+            $script:currentLangCode = "ru-RU"
+            $script:lang = Load-LanguageDictionary "ru-RU"
+            Apply-Language $script:lang
+            Apply-Theme $script:isDark
+            & $syncSettingsLabels
+            Save-UserSettings
+        }
+    })
+
+    $rbLangEn.Add_Click({
+        if ($script:currentLangCode -ne "en-US") {
+            $script:currentLangCode = "en-US"
+            $script:lang = Load-LanguageDictionary "en-US"
+            Apply-Language $script:lang
+            Apply-Theme $script:isDark
+            & $syncSettingsLabels
+            Save-UserSettings
+        }
+    })
+
+    $chkAutoUpdates.Add_Click({
+        $script:autoCheckUpdates = [bool]$chkAutoUpdates.IsChecked
+        Save-UserSettings
+    })
+
+    $btnCheckNow.Add_Click({
+        $st = if ($script:lang.PSObject.Properties["Settings"]) { $script:lang.Settings } else { $null }
+        $up = if ($script:lang.PSObject.Properties["Update"])   { $script:lang.Update }   else { $null }
+        $txtUpdateStatus.Text = Get-LocStr $up "UpToDate" (Get-LocStr $st "UpToDate" "You are on the latest version (v1.0.0)")
+        $txtUpdateStatus.Visibility = [System.Windows.Visibility]::Visible
+        Show-UpdateAvailableDialog
+    })
+
+    $btnCloseSettings.Add_Click({
+        $settingsWin.Close()
+    })
+
+    $settingsWin.Add_Closed({
+        $script:activeSettingsWindow = $null
+    })
+
+    $settingsWin.ShowDialog() | Out-Null
+}
+
+# 12A. Configuration / Execution Selector Modal Window
+function Show-ConfigurationSelectorDialog() {
+    [xml]$configXaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Configurations &amp; Executions"
+        Width="480" Height="440"
+        MinWidth="420" MinHeight="360"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource BrushWindowBg}"
+        Foreground="{DynamicResource BrushTextPrimary}">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock x:Name="TxtDlgTitle" Text="Assembly Configurations" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
+            <TextBlock x:Name="TxtDlgSubtitle" Text="Select configurations to include in the specification:" FontSize="11" Foreground="{DynamicResource BrushTextSecondary}" Margin="0,3,0,0" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
+            <Button x:Name="BtnDlgActiveOnly" Content="Active Only" Style="{DynamicResource SecondaryBtnStyle}" Padding="10,4" FontSize="11" Margin="0,0,6,0" />
+            <Button x:Name="BtnDlgSelectAll" Content="Select All" Style="{DynamicResource SecondaryBtnStyle}" Padding="10,4" FontSize="11" Margin="0,0,6,0" />
+            <Button x:Name="BtnDlgUnselectAll" Content="Unselect All" Style="{DynamicResource SecondaryBtnStyle}" Padding="10,4" FontSize="11" />
+        </StackPanel>
+
+        <Border Grid.Row="2" Background="{DynamicResource BrushSurfaceBg}" BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1" CornerRadius="6" Padding="6">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="ConfigItemsPanel" />
+            </ScrollViewer>
+        </Border>
+
+        <Border Grid.Row="3" Background="{DynamicResource BrushSurfaceBg}" BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,10,0,12">
+            <TextBlock x:Name="TxtDlgSummary" Text="Type: Single specification" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
+        </Border>
+
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="BtnDlgCancel" Content="Cancel" Style="{DynamicResource SecondaryBtnStyle}" Width="85" Height="30" Margin="0,0,8,0" IsCancel="True" />
+            <Button x:Name="BtnDlgConfirm" Content="Apply" Style="{DynamicResource AccentBtnStyle}" Width="95" Height="30" IsDefault="True" />
+        </StackPanel>
+    </Grid>
+</Window>
+"@
+
+    $configNodeReader = New-Object System.Xml.XmlNodeReader $configXaml
+    $configWin = [System.Windows.Markup.XamlReader]::Load($configNodeReader)
+    $configWin.Owner = $window
+    $configWin.Resources.MergedDictionaries.Add($window.Resources)
+
+    $itemsPanel     = $configWin.FindName("ConfigItemsPanel")
+    $txtSummary     = $configWin.FindName("TxtDlgSummary")
+    $btnActiveOnly  = $configWin.FindName("BtnDlgActiveOnly")
+    $btnSelectAll   = $configWin.FindName("BtnDlgSelectAll")
+    $btnUnselectAll = $configWin.FindName("BtnDlgUnselectAll")
+    $btnConfirm     = $configWin.FindName("BtnDlgConfirm")
+    $btnCancel      = $configWin.FindName("BtnDlgCancel")
+
+    $cbList = New-Object System.Collections.ArrayList
+
+    $updateSummary = {
+        $selCount = 0
+        foreach ($cb in $cbList) {
+            if ($cb.IsChecked) { $selCount++ }
+        }
+        if ($selCount -eq 0) {
+            $txtSummary.Text = "Please select at least one configuration"
+            $btnConfirm.IsEnabled = $false
+        } elseif ($selCount -eq 1) {
+            $txtSummary.Text = "Type: Single specification (1 execution)"
+            $btnConfirm.IsEnabled = $true
+        } else {
+            $txtSummary.Text = [string]::Format("Type: Group specification ({0} executions)", $selCount)
+            $btnConfirm.IsEnabled = $true
+        }
+    }
+
+    # Populate configurations
+    $availableConfigs = if ($cmbConfig.Items.Count -gt 0) {
+        $cmbConfig.Items
+    } else {
+        @("00 (Default - Base)", "01 (Variant 1)", "02 (Variant 2)")
+    }
+
+    $activeItem = if ($cmbConfig.SelectedItem) { [string]$cmbConfig.SelectedItem } else { [string]$availableConfigs[0] }
+
+    foreach ($cfg in $availableConfigs) {
+        $cfgStr = [string]$cfg
+        $isActive = ($cfgStr -eq $activeItem)
+
+        $rowGrid = New-Object System.Windows.Controls.Grid
+        $rowGrid.Margin = New-Object System.Windows.Thickness(6, 4, 6, 4)
+
+        $col1 = New-Object System.Windows.Controls.ColumnDefinition
+        $col1.Width = [System.Windows.GridLength]::Auto
+        $col2 = New-Object System.Windows.Controls.ColumnDefinition
+        $col2.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
+        $col3 = New-Object System.Windows.Controls.ColumnDefinition
+        $col3.Width = [System.Windows.GridLength]::Auto
+
+        $rowGrid.ColumnDefinitions.Add($col1) | Out-Null
+        $rowGrid.ColumnDefinitions.Add($col2) | Out-Null
+        $rowGrid.ColumnDefinitions.Add($col3) | Out-Null
+
+        $chk = New-Object System.Windows.Controls.CheckBox
+        $chk.IsChecked = $isActive
+        $chk.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+        $chk.Margin = New-Object System.Windows.Thickness(0, 0, 10, 0)
+        [System.Windows.Controls.Grid]::SetColumn($chk, 0)
+        $rowGrid.Children.Add($chk) | Out-Null
+        $cbList.Add($chk) | Out-Null
+
+        $txt = New-Object System.Windows.Controls.TextBlock
+        $txt.Text = $cfgStr
+        $txt.FontSize = 12.5
+        $txt.FontWeight = [System.Windows.FontWeights]::Medium
+        $txt.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+        $txt.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, "BrushTextPrimary")
+        [System.Windows.Controls.Grid]::SetColumn($txt, 1)
+        $rowGrid.Children.Add($txt) | Out-Null
+
+        if ($isActive) {
+            $badgeBorder = New-Object System.Windows.Controls.Border
+            $badgeBorder.Background = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.Color]::FromArgb(255, 30, 58, 138))
+            $badgeBorder.CornerRadius = New-Object System.Windows.CornerRadius(4)
+            $badgeBorder.Padding = New-Object System.Windows.Thickness(6, 2, 6, 2)
+            $badgeBorder.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+
+            $badgeTxt = New-Object System.Windows.Controls.TextBlock
+            $badgeTxt.Text = "Active"
+            $badgeTxt.FontSize = 10
+            $badgeTxt.FontWeight = [System.Windows.FontWeights]::SemiBold
+            $badgeTxt.Foreground = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.Color]::FromArgb(255, 147, 197, 253))
+            $badgeBorder.Child = $badgeTxt
+
+            [System.Windows.Controls.Grid]::SetColumn($badgeBorder, 2)
+            $rowGrid.Children.Add($badgeBorder) | Out-Null
+        }
+
+        $chk.Add_Checked({ & $updateSummary })
+        $chk.Add_Unchecked({ & $updateSummary })
+
+        $itemsPanel.Children.Add($rowGrid) | Out-Null
+    }
+
+    & $updateSummary
+
+    $btnActiveOnly.Add_Click({
+        for ($i = 0; $i -lt $cbList.Count; $i++) {
+            $isCurActive = ([string]$availableConfigs[$i] -eq $activeItem)
+            $cbList[$i].IsChecked = $isCurActive
+        }
+        & $updateSummary
+    })
+
+    $btnSelectAll.Add_Click({
+        foreach ($cb in $cbList) { $cb.IsChecked = $true }
+        & $updateSummary
+    })
+
+    $btnUnselectAll.Add_Click({
+        foreach ($cb in $cbList) { $cb.IsChecked = $false }
+        & $updateSummary
+    })
+
+    $btnCancel.Add_Click({
+        $configWin.Close()
+    })
+
+    $btnConfirm.Add_Click({
+        $selConfigs = New-Object System.Collections.ArrayList
+        for ($i = 0; $i -lt $cbList.Count; $i++) {
+            if ($cbList[$i].IsChecked) {
+                $selConfigs.Add([string]$availableConfigs[$i]) | Out-Null
+            }
+        }
+
+        if ($selConfigs.Count -gt 1) {
+            $txtCadStatus.Text = [string]::Format("Group specification active ({0} executions)", $selConfigs.Count)
+        } elseif ($selConfigs.Count -eq 1) {
+            $cmbConfig.SelectedItem = $selConfigs[0]
+            $txtCadStatus.Text = [string]::Format("Single specification active: {0}", $selConfigs[0])
+        }
+
+        $configWin.Close()
+    })
+
+    $configWin.Add_SourceInitialized({
+        Set-NativeTitleBarTheme $configWin $script:isDark
+    })
+
+    $configWin.ShowDialog() | Out-Null
+}
+
+# 12B. Update Available Modal Window (Release Notes & Version Diff)
+function Show-UpdateAvailableDialog() {
+    [xml]$updateXaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Update Available"
+        Width="520" Height="480"
+        MinWidth="460" MinHeight="400"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource BrushWindowBg}"
+        Foreground="{DynamicResource BrushTextPrimary}">
+
+    <Window.Resources>
+        <Style x:Key="ModalPrimaryButton" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource BrushAccent}" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="14,7" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrushAccentHover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.85" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ModalSecondaryButton" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource BrushComboBg}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="12,6" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrushButtonHover}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Top Header Card -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource BrushSurfaceBg}"
+                BorderBrush="{DynamicResource BrushBorder}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="14,12"
+                Margin="0,0,0,12">
+            <DockPanel LastChildFill="True">
+                <Path DockPanel.Dock="Left"
+                      Fill="#F59E0B"
+                      Width="28" Height="28"
+                      Margin="0,0,12,0"
+                      Stretch="Uniform"
+                      VerticalAlignment="Center"
+                      Data="M12,2 L14.5,9.5 L22,12 L14.5,14.5 L12,22 L9.5,14.5 L2,12 L9.5,9.5 Z" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtDlgHeader"
+                               FontSize="15"
+                               FontWeight="Bold"
+                               Foreground="{DynamicResource BrushTextPrimary}" />
+                    <TextBlock x:Name="TxtDlgVersionDiff"
+                               FontSize="12"
+                               Foreground="{DynamicResource BrushTextSecondary}"
+                               Margin="0,3,0,0" />
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Center: Scrollable Release Notes -->
+        <Border Grid.Row="1"
+                Background="{DynamicResource BrushSurfaceBg}"
+                BorderBrush="{DynamicResource BrushBorder}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="14"
+                Margin="0,0,0,14">
+            <DockPanel LastChildFill="True">
+                <TextBlock x:Name="TxtNotesTitle"
+                           DockPanel.Dock="Top"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource BrushTextSecondary}"
+                           Margin="0,0,0,8" />
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <TextBox x:Name="TbReleaseNotes"
+                             Background="Transparent"
+                             Foreground="{DynamicResource BrushTextPrimary}"
+                             BorderThickness="0"
+                             IsReadOnly="True"
+                             TextWrapping="Wrap"
+                             FontFamily="Segoe UI"
+                             FontSize="12"
+                             Cursor="Arrow" />
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- Bottom Actions -->
+        <DockPanel Grid.Row="2" LastChildFill="False">
+            <CheckBox x:Name="ChkStartupCheck"
+                      DockPanel.Dock="Left"
+                      VerticalAlignment="Center"
+                      Foreground="{DynamicResource BrushTextSecondary}"
+                      FontSize="11.5"
+                      Cursor="Hand" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="BtnRemindLater"
+                        Style="{StaticResource ModalSecondaryButton}"
+                        Margin="0,0,8,0"
+                        IsCancel="True"
+                        MinWidth="120" />
+                <Button x:Name="BtnInstallNow"
+                        Style="{StaticResource ModalPrimaryButton}"
+                        IsDefault="True"
+                        MinWidth="130" />
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>
+"@
+
+    $uReader = New-Object System.Xml.XmlNodeReader $updateXaml
+    $updateWin = [System.Windows.Markup.XamlReader]::Load($uReader)
+    $updateWin.Owner = $window
+    if ($null -ne $window.Icon) { $updateWin.Icon = $window.Icon }
+
+    foreach ($key in $script:darkPalette.Keys) {
+        $updateWin.Resources[$key] = $window.Resources[$key]
+    }
+    $script:activeUpdateWindow = $updateWin
+    $updateWin.Add_SourceInitialized({ Set-NativeTitleBarTheme $updateWin $script:isDark })
+
+    $upObj = if ($script:lang -and $script:lang.PSObject.Properties["Update"]) { $script:lang.Update } else { $null }
+    $stObj = if ($script:lang -and $script:lang.PSObject.Properties["Settings"]) { $script:lang.Settings } else { $null }
+
+    $updateWin.Title = Get-LocStr $upObj "DialogTitle" "Update Available"
+    $updateWin.FindName("TxtDlgHeader").Text = [string]::Format((Get-LocStr $upObj "BannerText" "Update {0} is available"), $script:availableUpdateVersion)
+    $updateWin.FindName("TxtDlgVersionDiff").Text = "v$($script:currentAppVersion) -> v$($script:availableUpdateVersion) (2026-11-19)"
+    $updateWin.FindName("TxtNotesTitle").Text = "Release Notes & Changelog:"
+    $updateWin.FindName("ChkStartupCheck").Content = Get-LocStr $stObj "AutoCheckUpdates" "Check for updates on startup"
+    $updateWin.FindName("ChkStartupCheck").IsChecked = $script:autoCheckUpdates
+    $updateWin.FindName("BtnRemindLater").Content = Get-LocStr $upObj "RemindLater" "Remind Later"
+    $updateWin.FindName("BtnInstallNow").Content = Get-LocStr $upObj "InstallNow" "Update Now"
+
+    # Load release notes from CHANGELOG.md if present, or provide clean summary
+    $baseDir = if ($scriptDir) { $scriptDir } elseif ($script:scriptDir) { $script:scriptDir } else { "." }
+    $changelogPath = Join-Path $baseDir "sw-spec\CHANGELOG.md"
+    if (-not (Test-Path $changelogPath)) {
+        $changelogPath = Join-Path $baseDir "CHANGELOG.md"
+    }
+    $notesText = ""
+    if (Test-Path $changelogPath) {
+        try {
+            $clRaw = [System.IO.File]::ReadAllText($changelogPath, [System.Text.Encoding]::UTF8)
+            $m = [regex]::Match($clRaw, '(?s)(## \[0\.2\.0-alpha\].*?)(?=\n## \[|\Z)')
+            if ($m.Success) {
+                $notesText = $m.Groups[1].Value.Trim()
+            }
+        } catch {}
+    }
+    if ([string]::IsNullOrWhiteSpace($notesText)) {
+        $notesText = "SW-Specification v0.2.0-alpha (2026-11-19)`r`n`r`n- SolidWorks 2020-2026+ Template Property Reader (Config -> Global priority)`r`n- Smart Merge with unified Row Lock ([lock])`r`n- Green / Red Document Tree placement indicators`r`n- Default Stamp Profile switcher in Settings`r`n- Standalone Updater & Inno Setup installer"
+    }
+    $updateWin.FindName("TbReleaseNotes").Text = $notesText
+
+    $updateWin.FindName("ChkStartupCheck").Add_Click({
+        $script:autoCheckUpdates = [bool]$updateWin.FindName("ChkStartupCheck").IsChecked
+        Save-UserSettings
+    })
+
+    $updateWin.FindName("BtnInstallNow").Add_Click({
+        $script:updateAvailable = $false
+        Update-BannerVisibility
+        $txtCadStatus.Text = Get-LocStr $upObj "Checking" "Checking for updates..."
+        $updateWin.Close()
+    })
+
+    $updateWin.FindName("BtnRemindLater").Add_Click({
+        $updateWin.Close()
+    })
+
+    $updateWin.Add_Closed({
+        $script:activeUpdateWindow = $null
+    })
+
+    $updateWin.ShowDialog() | Out-Null
+}
+
+function Show-InDevelopmentDialog() {
+    $title = "SW-Specification"
+    $msg = if ($script:currentLangCode -eq "ru-RU") {
+        New-UnicodeString @(0x0424,0x0443,0x043D,0x043A,0x0446,0x0438,0x043E,0x043D,0x0430,0x043B,0x0020,0x043D,0x0430,0x0445,0x043E,0x0434,0x0438,0x0442,0x0441,0x044F,0x0020,0x0432,0x0020,0x0440,0x0430,0x0437,0x0440,0x0430,0x0431,0x043E,0x0442,0x043A,0x0435,0x002E)
+    } else {
+        "Feature is currently under development."
+    }
+    [System.Windows.MessageBox]::Show($msg, $title, [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
+}
+
+function Check-ForUpdatesAsync([bool]$silent = $false) {
+    $upObj = if ($script:lang -and $script:lang.PSObject.Properties["Update"]) { $script:lang.Update } else { $null }
+    if (-not $silent) {
+        $txtCadStatus.Text = Get-LocStr $upObj "Checking" "Checking for updates..."
+    }
+
+    [System.Threading.Tasks.Task]::Run([Action]{
+        $status = "OK"
+        $latestVer = ""
+        $errText = ""
+
+        try {
+            $handler = New-Object System.Net.Http.HttpClientHandler
+            $client = New-Object System.Net.Http.HttpClient($handler)
+            $client.Timeout = [TimeSpan]::FromSeconds(3)
+            $client.DefaultRequestHeaders.UserAgent.ParseAdd("SW-Specification-Updater/1.0")
+
+            $url = "https://api.github.com/repos/DJEscHGL/sw-spec/releases/latest"
+            $resp = $client.GetAsync($url).GetAwaiter().GetResult()
+            if ($resp.IsSuccessStatusCode) {
+                $json = $resp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
+                $m = [regex]::Match($json, '"tag_name"\s*:\s*"([^"]+)"')
+                if ($m.Success) {
+                    $latestVer = $m.Groups[1].Value.Trim().TrimStart('v','V')
+                }
+            } else {
+                $status = "NET_ERROR"
+                $errText = "HTTP " + [int]$resp.StatusCode
+            }
+        } catch {
+            $status = "NET_ERROR"
+            $errText = $_.Exception.Message
+        }
+
+        $window.Dispatcher.Invoke([Action]{
+            if ($status -eq "NET_ERROR") {
+                if (-not $silent) {
+                    $txtCadStatus.Text = "Connection error while checking updates"
+                    $title = "SW-Specification"
+                    $msg = if ($script:currentLangCode -eq "ru-RU") {
+                        New-UnicodeString @(0x041E,0x0448,0x0438,0x0431,0x043A,0x0430,0x0020,0x0441,0x0432,0x044F,0x0437,0x0438,0x0020,0x043F,0x0440,0x0438,0x0020,0x043F,0x0440,0x043E,0x0432,0x0435,0x0440,0x043A,0x0435,0x0020,0x043E,0x0431,0x043D,0x043E,0x0432,0x043B,0x0435,0x043D,0x0438,0x0439,0x002E,0x0020,0x041F,0x0440,0x043E,0x0432,0x0435,0x0440,0x044C,0x0442,0x0435,0x0020,0x043F,0x043E,0x0434,0x043A,0x043B,0x044E,0x0447,0x0435,0x043D,0x0438,0x0435,0x0020,0x043A,0x0020,0x0441,0x0435,0x0442,0x0438,0x0020,0x0438,0x0020,0x043D,0x0430,0x0441,0x0442,0x0440,0x043E,0x0439,0x043A,0x0438,0x0020,0x0431,0x0440,0x0430,0x043D,0x0434,0x043C,0x0430,0x0443,0x044D,0x0440,0x0430,0x002E)
+                    } else {
+                        "Network connection error while checking for updates. Please check your internet connection and firewall settings."
+                    }
+                    [System.Windows.MessageBox]::Show($msg, $title, [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
+                }
+                return
+            }
+
+            $cur = $script:currentAppVersion
+            $isNewer = $false
+            if ($latestVer -and $latestVer -ne $cur) {
+                try {
+                    $v1 = [System.Version]::Parse(($cur -replace '-.*$',''))
+                    $v2 = [System.Version]::Parse(($latestVer -replace '-.*$',''))
+                    if ($v2 -gt $v1) { $isNewer = $true }
+                } catch {}
+            }
+
+            if ($isNewer) {
+                $script:availableUpdateVersion = $latestVer
+                $script:updateAvailable = $true
+                Update-BannerVisibility
+                Show-UpdateAvailableDialog
+            } else {
+                $script:updateAvailable = $false
+                Update-BannerVisibility
+                $txtCadStatus.Text = Get-LocStr $upObj "UpToDate" "You are on the latest version"
+                if (-not $silent) {
+                    $title = "SW-Specification"
+                    $msg = if ($script:currentLangCode -eq "ru-RU") {
+                        (New-UnicodeString @(0x0423,0x0020,0x0432,0x0430,0x0441,0x0020,0x0443,0x0441,0x0442,0x0430,0x043D,0x043E,0x0432,0x043B,0x0435,0x043D,0x0430,0x0020,0x0430,0x043A,0x0442,0x0443,0x0430,0x043B,0x044C,0x043D,0x0430,0x044F,0x0020,0x0432,0x0435,0x0440,0x0441,0x0438,0x044F,0x0020,0x0028,0x0076)) + $script:currentAppVersion + ")"
+                    } else {
+                        "You are on the latest version (v$($script:currentAppVersion))."
+                    }
+                    [System.Windows.MessageBox]::Show($msg, $title, [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
+                }
+            }
+        })
+    }) | Out-Null
+}
+
+
+# 12C. Stamp Editor Modal Window (GOST 2.104 + White-Label Profiles)
+function Show-StampEditorDialog() {
+    if ($null -eq $script:docMeta) { Init-DocMetaFromLang $script:lang }
+    [xml]$stampXaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Title Block (Stamp)"
+        Width="620"
+        Height="610"
+        MinWidth="560"
+        MinHeight="520"
+        ResizeMode="CanResizeWithGrip"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource BrushWindowBg}"
+        Foreground="{DynamicResource BrushTextPrimary}">
+    <Window.Resources>
+        <Style x:Key="StampLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextSecondary}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+        </Style>
+        <Style x:Key="StampInput" TargetType="TextBox">
+            <Setter Property="Background" Value="{DynamicResource BrushComboBg}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="CaretBrush" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="7,4" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Margin" Value="0,3" />
+        </Style>
+        <Style x:Key="StampPrimaryBtn" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource BrushAccent}" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="16,6" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style x:Key="StampSecBtn" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource BrushComboBg}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="12,5" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+    </Window.Resources>
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0" Background="{DynamicResource BrushSurfaceBg}" BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
+            <StackPanel>
+                <TextBlock x:Name="TxtProfileHeader" FontWeight="Bold" FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" Margin="0,0,0,6" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="165" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox x:Name="CmbProfiles" Grid.Column="0" Margin="0,0,8,0" Height="28" />
+                    <Button x:Name="BtnApplyProfile" Grid.Column="1" Style="{StaticResource StampSecBtn}" Margin="0,0,10,0" />
+                    <TextBox x:Name="TbNewProfileName" Grid.Column="2" Style="{StaticResource StampInput}" Margin="0,0,8,0" />
+                    <Button x:Name="BtnSaveProfile" Grid.Column="3" Style="{StaticResource StampSecBtn}" />
+                </Grid>
+                <TextBlock x:Name="TxtProfileStatus" Foreground="{DynamicResource BrushAccent}" FontSize="11" Margin="0,5,0,0" Visibility="Collapsed" />
+            </StackPanel>
+        </Border>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <Border Background="{DynamicResource BrushSurfaceBg}" BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock x:Name="LblDesig" Grid.Row="0" Grid.Column="0" Style="{StaticResource StampLabel}" />
+                        <TextBox x:Name="TbDesig" Grid.Row="0" Grid.Column="1" Style="{StaticResource StampInput}" />
+                        <TextBlock x:Name="LblName" Grid.Row="1" Grid.Column="0" Style="{StaticResource StampLabel}" />
+                        <TextBox x:Name="TbName" Grid.Row="1" Grid.Column="1" Style="{StaticResource StampInput}" />
+                        <TextBlock x:Name="LblCompany" Grid.Row="2" Grid.Column="0" Style="{StaticResource StampLabel}" />
+                        <TextBox x:Name="TbCompany" Grid.Row="2" Grid.Column="1" Style="{StaticResource StampInput}" />
+                        <TextBlock x:Name="LblDept" Grid.Row="3" Grid.Column="0" Style="{StaticResource StampLabel}" />
+                        <TextBox x:Name="TbDept" Grid.Row="3" Grid.Column="1" Style="{StaticResource StampInput}" />
+                        <TextBlock x:Name="LblLetters" Grid.Row="4" Grid.Column="0" Style="{StaticResource StampLabel}" />
+                        <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal">
+                            <TextBox x:Name="TbLit1" Width="48" Style="{StaticResource StampInput}" Margin="0,3,8,3" />
+                            <TextBox x:Name="TbLit2" Width="48" Style="{StaticResource StampInput}" Margin="0,3,8,3" />
+                            <TextBox x:Name="TbLit3" Width="48" Style="{StaticResource StampInput}" Margin="0,3,0,3" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <Border Background="{DynamicResource BrushSurfaceBg}" BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock x:Name="LblDev" Grid.Row="0" Grid.Column="0" Style="{StaticResource StampLabel}" />
+                        <TextBox x:Name="TbDev" Grid.Row="0" Grid.Column="1" Style="{StaticResource StampInput}" />
+                        <TextBlock x:Name="LblChk" Grid.Row="1" Grid.Column="0" Style="{StaticResource StampLabel}" />
+                        <TextBox x:Name="TbChk" Grid.Row="1" Grid.Column="1" Style="{StaticResource StampInput}" />
+                        <TextBlock x:Name="LblTech" Grid.Row="2" Grid.Column="0" Style="{StaticResource StampLabel}" />
+                        <TextBox x:Name="TbTech" Grid.Row="2" Grid.Column="1" Style="{StaticResource StampInput}" />
+                        <TextBlock x:Name="LblNorm" Grid.Row="3" Grid.Column="0" Style="{StaticResource StampLabel}" />
+                        <TextBox x:Name="TbNorm" Grid.Row="3" Grid.Column="1" Style="{StaticResource StampInput}" />
+                        <TextBlock x:Name="LblAppr" Grid.Row="4" Grid.Column="0" Style="{StaticResource StampLabel}" />
+                        <TextBox x:Name="TbAppr" Grid.Row="4" Grid.Column="1" Style="{StaticResource StampInput}" />
+                    </Grid>
+                </Border>
+
+                <Border Background="{DynamicResource BrushSurfaceBg}" BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1" CornerRadius="6" Padding="12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="130" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock x:Name="LblPrimApp" Grid.Row="0" Grid.Column="0" Style="{StaticResource StampLabel}" />
+                        <TextBox x:Name="TbPrimApp" Grid.Row="0" Grid.Column="1" Style="{StaticResource StampInput}" />
+                        <TextBlock x:Name="LblRefNum" Grid.Row="1" Grid.Column="0" Style="{StaticResource StampLabel}" />
+                        <TextBox x:Name="TbRefNum" Grid.Row="1" Grid.Column="1" Style="{StaticResource StampInput}" />
+                        <TextBlock x:Name="LblInvOrig" Grid.Row="2" Grid.Column="0" Style="{StaticResource StampLabel}" />
+                        <TextBox x:Name="TbInvOrig" Grid.Row="2" Grid.Column="1" Style="{StaticResource StampInput}" />
+                    </Grid>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <DockPanel Grid.Row="2" Margin="0,12,0,0" LastChildFill="False">
+            <Button x:Name="BtnClearStamp" DockPanel.Dock="Left" Style="{StaticResource StampSecBtn}" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button x:Name="BtnStampCancel" Style="{StaticResource StampSecBtn}" Margin="0,0,8,0" IsCancel="True" />
+                <Button x:Name="BtnStampApply" Style="{StaticResource StampPrimaryBtn}" IsDefault="True" />
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>
+"@
+
+    $stReader = New-Object System.Xml.XmlNodeReader $stampXaml
+    $stampWin = [System.Windows.Markup.XamlReader]::Load($stReader)
+    $stampWin.Owner = $window
+    if ($null -ne $window.Icon) { $stampWin.Icon = $window.Icon }
+    foreach ($key in $script:darkPalette.Keys) { $stampWin.Resources[$key] = $window.Resources[$key] }
+    $stampWin.Resources[[System.Windows.Controls.ComboBox]]     = $window.Resources[[System.Windows.Controls.ComboBox]]
+    $stampWin.Resources[[System.Windows.Controls.ComboBoxItem]] = $window.Resources[[System.Windows.Controls.ComboBoxItem]]
+    $script:activeStampWindow = $stampWin
+    $stampWin.Add_SourceInitialized({ Set-NativeTitleBarTheme $stampWin $script:isDark })
+
+    $se = if ($script:lang.PSObject.Properties["StampEditor"]) { $script:lang.StampEditor } else { $null }
+    $stampWin.Title = Get-LocStr $se "Title" "Title Block (Stamp)"
+    $stampWin.FindName("TxtProfileHeader").Text = Get-LocStr $se "ProfileSection" "Title Block Profile"
+    $stampWin.FindName("BtnApplyProfile").Content = Get-LocStr $se "ApplyProfile" "Apply"
+    $stampWin.FindName("BtnSaveProfile").Content  = Get-LocStr $se "SaveProfile"  "Save Profile"
+    $stampWin.FindName("LblDesig").Text   = Get-LocStr $se "Designation" "Designation:"
+    $stampWin.FindName("LblName").Text    = Get-LocStr $se "Name"        "Document Name:"
+    $stampWin.FindName("LblCompany").Text = Get-LocStr $se "Company"     "Organization:"
+    $stampWin.FindName("LblDept").Text    = Get-LocStr $se "Department"  "Department:"
+    $stampWin.FindName("LblLetters").Text = Get-LocStr $se "Letters"     "Letters:"
+    $stampWin.FindName("LblDev").Text     = Get-LocStr $se "Developer"   "Developed by:"
+    $stampWin.FindName("LblChk").Text     = Get-LocStr $se "Checker"     "Checked by:"
+    $stampWin.FindName("LblTech").Text    = Get-LocStr $se "TechChecker" "Tech. control:"
+    $stampWin.FindName("LblNorm").Text    = Get-LocStr $se "NormChecker" "Norm. control:"
+    $stampWin.FindName("LblAppr").Text    = Get-LocStr $se "Approver"    "Approved by:"
+    $stampWin.FindName("LblPrimApp").Text = Get-LocStr $se "PrimaryApp"  "First appl.:"
+    $stampWin.FindName("LblRefNum").Text  = Get-LocStr $se "RefNum"      "Ref. No.:"
+    $stampWin.FindName("LblInvOrig").Text = Get-LocStr $se "InvOrig"     "Orig. Inv. No.:"
+    $stampWin.FindName("BtnClearStamp").Content  = Get-LocStr $se "ClearNames" "Clear Names"
+    $stampWin.FindName("BtnStampCancel").Content = Get-LocStr $se "Cancel"     "Cancel"
+    $stampWin.FindName("BtnStampApply").Content  = Get-LocStr $se "Apply"      "Apply"
+
+    $cmbProf   = $stampWin.FindName("CmbProfiles")
+    $tbNewProf = $stampWin.FindName("TbNewProfileName")
+    $txtProfSt = $stampWin.FindName("TxtProfileStatus")
+    $tbDesig   = $stampWin.FindName("TbDesig")
+    $tbName    = $stampWin.FindName("TbName")
+    $tbComp    = $stampWin.FindName("TbCompany")
+    $tbDept    = $stampWin.FindName("TbDept")
+    $tbLit1    = $stampWin.FindName("TbLit1")
+    $tbLit2    = $stampWin.FindName("TbLit2")
+    $tbLit3    = $stampWin.FindName("TbLit3")
+    $tbDev     = $stampWin.FindName("TbDev")
+    $tbChk     = $stampWin.FindName("TbChk")
+    $tbTech    = $stampWin.FindName("TbTech")
+    $tbNorm    = $stampWin.FindName("TbNorm")
+    $tbAppr    = $stampWin.FindName("TbAppr")
+    $tbPrim    = $stampWin.FindName("TbPrimApp")
+    $tbRef     = $stampWin.FindName("TbRefNum")
+    $tbInv     = $stampWin.FindName("TbInvOrig")
+
+    $tbDesig.Text = [string]$script:docMeta.designation
+    $tbName.Text  = [string]$script:docMeta.name
+    $tbComp.Text  = [string]$script:docMeta.company
+    $tbDept.Text  = [string]$script:docMeta.department
+    $tbLit1.Text  = [string]$script:docMeta.letter1
+    $tbLit2.Text  = [string]$script:docMeta.letter2
+    $tbLit3.Text  = [string]$script:docMeta.letter3
+    $tbDev.Text   = [string]$script:docMeta.developer
+    $tbChk.Text   = [string]$script:docMeta.checker
+    $tbTech.Text  = [string]$script:docMeta.tech_checker
+    $tbNorm.Text  = [string]$script:docMeta.norm_checker
+    $tbAppr.Text  = [string]$script:docMeta.approver
+    $tbPrim.Text  = [string]$script:docMeta.primary_application
+    $tbRef.Text   = [string]$script:docMeta.reference_number
+    $tbInv.Text   = [string]$script:docMeta.inv_num_orig
+
+    $refreshProfiles = {
+        $cmbProf.Items.Clear()
+        if (Test-Path $script:profilesDir) {
+            Get-ChildItem -Path $script:profilesDir -Filter "*.json" | Sort-Object Name | ForEach-Object {
+                $cmbProf.Items.Add([System.IO.Path]::GetFileNameWithoutExtension($_.Name)) | Out-Null
+            }
+        }
+        if ($cmbProf.Items.Count -eq 0) { $cmbProf.Items.Add("default") | Out-Null }
+        $cmbProf.SelectedIndex = 0
+    }
+    & $refreshProfiles
+
+    $stampWin.FindName("BtnApplyProfile").Add_Click({
+        $pname = [string]$cmbProf.SelectedItem
+        if (-not $pname) { return }
+        $ppath = Join-Path $script:profilesDir "$pname.json"
+        if (Test-Path $ppath) {
+            try {
+                $pobj = ConvertFrom-Json ([System.IO.File]::ReadAllText($ppath, [System.Text.Encoding]::UTF8))
+                if ($pobj -and $pobj.Stamp) {
+                    $s = $pobj.Stamp
+                    if ($s.DevelopedBy)   { $tbDev.Text  = [string]$s.DevelopedBy }
+                    if ($s.CheckedBy)     { $tbChk.Text  = [string]$s.CheckedBy }
+                    if ($s.TechControlBy) { $tbTech.Text = [string]$s.TechControlBy }
+                    if ($s.NormControlBy) { $tbNorm.Text = [string]$s.NormControlBy }
+                    if ($s.ApprovedBy)    { $tbAppr.Text = [string]$s.ApprovedBy }
+                    if ($s.Organization)  { $tbComp.Text = [string]$s.Organization }
+                    if ($s.Department)    { $tbDept.Text = [string]$s.Department }
+                    if ($s.Letter1)       { $tbLit1.Text = [string]$s.Letter1 }
+                    if ($s.Letter2)       { $tbLit2.Text = [string]$s.Letter2 }
+                    if ($s.Letter3)       { $tbLit3.Text = [string]$s.Letter3 }
+                    $txtProfSt.Text = "Applied profile: $pname"
+                    $txtProfSt.Visibility = [System.Windows.Visibility]::Visible
+                }
+            } catch {}
+        }
+    })
+
+    $stampWin.FindName("BtnSaveProfile").Add_Click({
+        $rawName = ([string]$tbNewProf.Text).Trim()
+        if (-not $rawName -or $rawName.ToLowerInvariant() -eq "default") {
+            $txtProfSt.Text = "Enter custom profile name (default is White-Label protected)."
+            $txtProfSt.Visibility = [System.Windows.Visibility]::Visible
+            return
+        }
+        $safe = [System.Text.RegularExpressions.Regex]::Replace($rawName, '[^a-zA-Z0-9_\-\.]', '_')
+        if (-not (Test-Path $script:profilesDir)) { New-Item -ItemType Directory -Path $script:profilesDir -Force | Out-Null }
+        $ppath = Join-Path $script:profilesDir "$safe.json"
+        $pObj = [ordered]@{
+            ProfileName = $safe
+            Description = "User title block profile ($safe)"
+            Stamp = [ordered]@{
+                DevelopedBy   = $tbDev.Text
+                CheckedBy     = $tbChk.Text
+                TechControlBy = $tbTech.Text
+                NormControlBy = $tbNorm.Text
+                ApprovedBy    = $tbAppr.Text
+                Organization  = $tbComp.Text
+                Department    = $tbDept.Text
+                Letter1       = $tbLit1.Text
+                Letter2       = $tbLit2.Text
+                Letter3       = $tbLit3.Text
+            }
+        }
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText($ppath, ($pObj | ConvertTo-Json -Depth 4), $utf8NoBom)
+        & $refreshProfiles
+        $cmbProf.SelectedItem = $safe
+        $tbNewProf.Text = ""
+        $txtProfSt.Text = "Saved profile: $safe.json"
+        $txtProfSt.Visibility = [System.Windows.Visibility]::Visible
+    })
+
+    $stampWin.FindName("BtnClearStamp").Add_Click({
+        $tbDev.Text = ""; $tbChk.Text = ""; $tbTech.Text = ""; $tbNorm.Text = ""; $tbAppr.Text = ""; $tbComp.Text = ""; $tbDept.Text = ""
+    })
+
+    $stampWin.FindName("BtnStampApply").Add_Click({
+        Push-UndoSnapshot
+        $script:docMeta.designation         = $tbDesig.Text
+        $script:docMeta.name                = $tbName.Text
+        $script:docMeta.company             = $tbComp.Text
+        $script:docMeta.department          = $tbDept.Text
+        $script:docMeta.letter1             = $tbLit1.Text
+        $script:docMeta.letter2             = $tbLit2.Text
+        $script:docMeta.letter3             = $tbLit3.Text
+        $script:docMeta.developer           = $tbDev.Text
+        $script:docMeta.checker             = $tbChk.Text
+        $script:docMeta.tech_checker        = $tbTech.Text
+        $script:docMeta.norm_checker        = $tbNorm.Text
+        $script:docMeta.approver            = $tbAppr.Text
+        $script:docMeta.primary_application = $tbPrim.Text
+        $script:docMeta.reference_number    = $tbRef.Text
+        $script:docMeta.inv_num_orig        = $tbInv.Text
+        $script:isDirty = $true
+        Update-DocumentCard
+        Update-WindowTitle
+        if ($mainTabs.SelectedItem -eq $tabSheet) { Update-SheetView $true }
+        $st = if ($script:lang.PSObject.Properties["Status"]) { $script:lang.Status } else { $null }
+        $txtCadStatus.Text = Get-LocStr $st "StampUpdated" "Title block updated"
+        $stampWin.Close()
+    })
+
+    $stampWin.Add_Closed({ $script:activeStampWindow = $null })
+    $stampWin.ShowDialog() | Out-Null
+}
+
+# 13. Full Interactive Table Editing Functions, Context Menu & Event Handlers
+function Invoke-InsertRowAtSelection($newRow) {
+    Commit-GridEdits
+    Push-UndoSnapshot
+    $selIdx = $gridSpec.SelectedIndex
+    if ($selIdx -ge 0 -and $selIdx -lt $script:allRows.Count) {
+        $script:allRows.Insert($selIdx + 1, $newRow)
+    } else {
+        $script:allRows.Add($newRow) | Out-Null
+    }
+    Sync-GridMetadata $true
+    $gridSpec.SelectedItem = $newRow
+    $gridSpec.ScrollIntoView($newRow)
+}
+
+function Invoke-AddRow() {
+    $newRow = New-SpecRow "" "" "" "" "" "1" "" 0 "Component"
+    Invoke-InsertRowAtSelection $newRow
+}
+
+function Invoke-AddSection([string]$sectionTitle) {
+    if (-not $sectionTitle) {
+        $ed = if ($script:lang.PSObject.Properties["Editor"]) { $script:lang.Editor } else { $null }
+        if ($ed -and $ed.Sections -and $ed.Sections.Count -ge 4) { $sectionTitle = [string]$ed.Sections[3] }
+        else { $sectionTitle = "Parts" }
+    }
+    $newRow = New-SpecRow "" "" "" "" $sectionTitle "" "" 0 "SectionHeader" (Resolve-SectionEnumName $sectionTitle)
+    Invoke-InsertRowAtSelection $newRow
+}
+
+function Invoke-AddBlank() {
+    # Manually inserted blank rows are automatically locked against auto-removal during Format!
+    $newRow = New-SpecRow "" "" "" "" "" "" "" 0 "Blank" "" "" "" $false "" $true
+    Invoke-InsertRowAtSelection $newRow
+}
+
+function Invoke-AddReserve() {
+    $newRow = New-SpecRow "" "" "" "" "" "" "" 0 "Reserve"
+    Invoke-InsertRowAtSelection $newRow
+    $st = if ($script:lang.PSObject.Properties["Status"]) { $script:lang.Status } else { $null }
+    $txtCadStatus.Text = Get-LocStr $st "ReserveAdded" "Reserve row added"
+}
+
+function Invoke-ToggleRowLock() {
+    Commit-GridEdits
+    $selIdx = $gridSpec.SelectedIndex
+    if ($selIdx -lt 0 -or $selIdx -ge $script:allRows.Count) { return }
+    Push-UndoSnapshot
+    $r = $script:allRows[$selIdx]
+    $r.IsRowLocked = -not [bool]$r.IsRowLocked
+    Sync-GridMetadata $true
+}
+
+function Invoke-DuplicateRow() {
+    Commit-GridEdits
+    $selIdx = $gridSpec.SelectedIndex
+    if ($selIdx -lt 0 -or $selIdx -ge $script:allRows.Count) { return }
+    $copy = Clone-SpecRow $script:allRows[$selIdx]
+    $copy.Id = [Guid]::NewGuid().ToString("N").Substring(0, 8)
+    Invoke-InsertRowAtSelection $copy
+}
+
+function Invoke-DeleteRow() {
+    Commit-GridEdits
+    $selIdx = $gridSpec.SelectedIndex
+    if ($selIdx -lt 0 -or $selIdx -ge $script:allRows.Count) { return }
+    Push-UndoSnapshot
+    $script:allRows.RemoveAt($selIdx)
+    Sync-GridMetadata $true
+    if ($script:allRows.Count -gt 0) {
+        $gridSpec.SelectedIndex = [math]::Min($selIdx, $script:allRows.Count - 1)
+    }
+}
+
+function Invoke-MoveRow([int]$delta) {
+    Commit-GridEdits
+    $selIdx = $gridSpec.SelectedIndex
+    $newIdx = $selIdx + $delta
+    if ($selIdx -lt 0 -or $newIdx -lt 0 -or $newIdx -ge $script:allRows.Count) { return }
+    Push-UndoSnapshot
+    $item = $script:allRows[$selIdx]
+    $script:allRows.RemoveAt($selIdx)
+    $script:allRows.Insert($newIdx, $item)
+    Sync-GridMetadata $true
+    $gridSpec.SelectedIndex = $newIdx
+    $gridSpec.ScrollIntoView($item)
+}
+
+function Get-NaturalSortKey([string]$s) {
+    if (-not $s) { return "" }
+    return [System.Text.RegularExpressions.Regex]::Replace($s.Trim().ToLowerInvariant(), '\d+', {
+        param($m) $m.Value.PadLeft(10, '0')
+    })
+}
+
+# Unified One-Click Format Pipeline:
+# 0) Unwrap continuations -> 1) Remove extra unlocked blanks (keep locked blanks & reserves)
+# -> 2) Sort by Designation -> 3) Renumber -> 4) Auto-Wrap Long Names
+function Invoke-FormatSpecification() {
+    Commit-GridEdits
+    Push-UndoSnapshot
+
+    # Step 0: Unwrap existing WrappedContinuation rows back into parent Component rows (idempotent!)
+    $unwrapped = New-Object System.Collections.ArrayList
+    foreach ($r in $script:allRows) {
+        if ($r.Kind -eq "WrappedContinuation" -and $unwrapped.Count -gt 0) {
+            $parent = $unwrapped[$unwrapped.Count - 1]
+            if (-not (Test-IsSectionRow $parent) -and -not (Test-IsEmptyRow $parent)) {
+                $addDesig = ([string]$r.Designation).Trim()
+                $addName  = ([string]$r.Name).Trim()
+                $addNote  = ([string]$r.Note).Trim()
+                if ($addDesig) { $parent.Designation = (([string]$parent.Designation).Trim() + " " + $addDesig).Trim() }
+                if ($addName)  { $parent.Name        = (([string]$parent.Name).Trim() + " " + $addName).Trim() }
+                if ($addNote)  { $parent.Note        = (([string]$parent.Note).Trim() + " " + $addNote).Trim() }
+                continue
+            }
+        }
+        $unwrapped.Add($r) | Out-Null
+    }
+
+    # Step 1: Clean up extra unlocked blank rows & normalize GOST section spacing
+    # (1 blank after each SectionHeader, 1 blank before next SectionHeader; ALWAYS preserve IsRowLocked blanks & Reserve rows!)
+    $cleaned = New-Object System.Collections.ArrayList
+    for ($i = 0; $i -lt $unwrapped.Count; $i++) {
+        $r = $unwrapped[$i]
+        $isLocked = ($r.PSObject.Properties["IsRowLocked"] -and [bool]$r.IsRowLocked)
+        if ((Test-IsEmptyRow $r) -and $r.Kind -ne "Reserve" -and -not $isLocked) {
+            # Drop extra/unlocked blank rows; canonical section blanks are re-inserted cleanly below
+            continue
+        }
+
+        if (Test-IsSectionRow $r) {
+            if ($cleaned.Count -gt 0) {
+                $prev = $cleaned[$cleaned.Count - 1]
+                if (-not (Test-IsEmptyRow $prev)) {
+                    $cleaned.Add((New-SpecRow "" "" "" "" "" "" "" 0 "Blank" ([string]$prev.Section))) | Out-Null
+                }
+            }
+            $cleaned.Add($r) | Out-Null
+            $nextIsLockedBlank = ($i + 1 -lt $unwrapped.Count) -and (Test-IsEmptyRow $unwrapped[$i + 1]) -and ($unwrapped[$i + 1].PSObject.Properties["IsRowLocked"] -and [bool]$unwrapped[$i + 1].IsRowLocked)
+            if (-not $nextIsLockedBlank) {
+                $cleaned.Add((New-SpecRow "" "" "" "" "" "" "" 0 "Blank" ([string]$r.Section))) | Out-Null
+            }
+            continue
+        }
+
+        $cleaned.Add($r) | Out-Null
+    }
+
+    # Step 2: Sort by Designation (natural numeric order), then Name within each section
+    $sorted = New-Object System.Collections.ArrayList
+    $buf = New-Object System.Collections.ArrayList
+
+    $flushSorted = {
+        if ($buf.Count -gt 0) {
+            $ordered = $buf | Sort-Object `
+                @{ Expression = { if ([string]::IsNullOrWhiteSpace($_.Designation)) { "zzzzzzzzzz" } else { Get-NaturalSortKey ([string]$_.Designation) } } }, `
+                @{ Expression = { Get-NaturalSortKey ([string]$_.Name) } }
+            foreach ($item in $ordered) { $sorted.Add($item) | Out-Null }
+            $buf.Clear()
+        }
+    }
+
+    foreach ($r in $cleaned) {
+        if ((Test-IsSectionRow $r) -or (Test-IsEmptyRow $r)) {
+            & $flushSorted
+            $sorted.Add($r) | Out-Null
+        } else {
+            $buf.Add($r) | Out-Null
+        }
+    }
+    & $flushSorted
+
+    # Step 2: Sequential Position Renumbering (skip Documentation, honor Reserve, #, |N, Locked)
+    $posNum = 1
+    $currentSec = "Documentation"
+    foreach ($r in $sorted) {
+        if (Test-IsSectionRow $r) {
+            $r.Pos = ""
+            $currentSec = Resolve-SectionEnumName ([string]$r.Name)
+            continue
+        }
+        if (Test-IsEmptyRow $r) {
+            $r.Pos = ""
+            if ($r.Kind -eq "Reserve" -and $currentSec -ne "Documentation") { $posNum++ }
+            continue
+        }
+        if ($currentSec -eq "Documentation") {
+            $r.Pos = ""
+            continue
+        }
+        $dir = ([string]$r.PositionDirective).Trim()
+        if ($dir -eq "#") { $r.Pos = ""; continue }
+        if ($dir.StartsWith("|")) {
+            $jumpVal = 0
+            if ([int]::TryParse($dir.Substring(1).Trim(), [ref]$jumpVal) -and $jumpVal -gt 0) { $posNum = $jumpVal }
+        }
+        if ($r.IsPositionLocked -and ([string]$r.Pos).Trim() -ne "") {
+            $lockedVal = 0
+            if ([int]::TryParse(([string]$r.Pos).Trim(), [ref]$lockedVal) -and $lockedVal -ge $posNum) { $posNum = $lockedVal + 1 }
+            continue
+        }
+        $r.Pos = [string]$posNum
+        $posNum++
+    }
+
+    # Step 3: Auto-wrap long Name / Designation into WrappedContinuation rows without breaking words
+    $maxNameChars  = 25
+    $maxDesigChars = 28
+    $finalRows = New-Object System.Collections.ArrayList
+    $wrappedCount = 0
+
+    $splitToLines = {
+        param([string]$text, [int]$maxLen)
+        $outLines = New-Object System.Collections.ArrayList
+        $trimmed = if ($text) { $text.Trim() } else { "" }
+        if (-not $trimmed) { $outLines.Add("") | Out-Null; return $outLines }
+        $segments = $trimmed.Split("|")
+        foreach ($seg in $segments) {
+            $words = $seg.Trim().Split(" ", [System.StringSplitOptions]::RemoveEmptyEntries)
+            $cur = ""
+            foreach ($w in $words) {
+                if ($cur -eq "") { $cur = $w }
+                elseif (($cur.Length + 1 + $w.Length) -le $maxLen) { $cur = "$cur $w" }
+                else { $outLines.Add($cur) | Out-Null; $cur = $w }
+            }
+            if ($cur -ne "") { $outLines.Add($cur) | Out-Null }
+        }
+        if ($outLines.Count -eq 0) { $outLines.Add("") | Out-Null }
+        return $outLines
+    }
+
+    foreach ($r in $sorted) {
+        if ((Test-IsSectionRow $r) -or (Test-IsEmptyRow $r)) {
+            $finalRows.Add($r) | Out-Null
+            continue
+        }
+        $nameLines  = @(& $splitToLines ([string]$r.Name) $maxNameChars)
+        $desigLines = @(& $splitToLines ([string]$r.Designation) $maxDesigChars)
+        $lineCount  = [math]::Max($nameLines.Count, $desigLines.Count)
+
+        if ($lineCount -le 1) {
+            $finalRows.Add($r) | Out-Null
+            continue
+        }
+
+        $r.Name        = [string]$nameLines[0]
+        $r.Designation = [string]$desigLines[0]
+        $finalRows.Add($r) | Out-Null
+        for ($li = 1; $li -lt $lineCount; $li++) {
+            $cDesig = if ($li -lt $desigLines.Count) { [string]$desigLines[$li] } else { "" }
+            $cName  = if ($li -lt $nameLines.Count)  { [string]$nameLines[$li] }  else { "" }
+            $cont = New-SpecRow "" "" "" $cDesig $cName "" "" 0 "WrappedContinuation" ([string]$r.Section)
+            $finalRows.Add($cont) | Out-Null
+        }
+        $wrappedCount++
+    }
+
+    $script:allRows.Clear()
+    foreach ($item in $finalRows) { $script:allRows.Add($item) | Out-Null }
+    Sync-GridMetadata $true
+    $st = if ($script:lang.PSObject.Properties["Status"]) { $script:lang.Status } else { $null }
+    $txtCadStatus.Text = [string]::Format((Get-LocStr $st "FormattedFmt" "Formatted: pos. 1..{0}, wrapped: {1}"), ($posNum - 1), $wrappedCount)
+}
+
+function Build-InsertPopupMenu($targetButton) {
+    $ed = if ($script:lang.PSObject.Properties["Editor"]) { $script:lang.Editor } else { $null }
+    $pm = New-Object System.Windows.Controls.ContextMenu
+    $pm.Resources = $window.Resources
+
+    $addMi = {
+        param([string]$hdr, [scriptblock]$act)
+        $mi = New-Object System.Windows.Controls.MenuItem
+        $mi.Header = $hdr
+        $mi.Add_Click($act)
+        $pm.Items.Add($mi) | Out-Null
+    }
+
+    & $addMi (Get-LocStr $ed "AddRow" "+ Row") { Invoke-AddRow }
+    & $addMi (Get-LocStr $ed "Duplicate" "Duplicate (Ctrl+D)") { Invoke-DuplicateRow }
+
+    $secMenu = New-Object System.Windows.Controls.MenuItem
+    $secMenu.Header = Get-LocStr $ed "AddSection" "+ Section"
+    $secList = if ($ed -and $ed.Sections) { $ed.Sections } else { @("Documentation","Complexes","Sub-assemblies","Parts","Standard components","Other components","Materials","Kits") }
+    foreach ($secName in $secList) {
+        $subMi = New-Object System.Windows.Controls.MenuItem
+        $subMi.Header = [string]$secName
+        $subMi.Tag = [string]$secName
+        $subMi.Add_Click({ param($s,$e) Invoke-AddSection ([string]$s.Tag) })
+        $secMenu.Items.Add($subMi) | Out-Null
+    }
+    $pm.Items.Add($secMenu) | Out-Null
+
+    $pm.Items.Add((New-Object System.Windows.Controls.Separator)) | Out-Null
+    & $addMi (Get-LocStr $ed "AddBlank" "+ Blank") { Invoke-AddBlank }
+    & $addMi (Get-LocStr $ed "AddReserve" "+ Reserve") { Invoke-AddReserve }
+
+    $pm.PlacementTarget = $targetButton
+    $pm.Placement = [System.Windows.Controls.Primitives.PlacementMode]::Bottom
+    $pm.HorizontalOffset = -8
+    $pm.VerticalOffset = -4
+    $pm.IsOpen = $true
+}
+
+function Build-SavePopupMenu($targetButton) {
+    $ed = if ($script:lang.PSObject.Properties["Editor"]) { $script:lang.Editor } else { $null }
+    $pm = New-Object System.Windows.Controls.ContextMenu
+    $pm.Resources = $window.Resources
+
+    $miSave = New-Object System.Windows.Controls.MenuItem
+    $miSave.Header = Get-LocStr $ed "SaveMenu" "Save (Ctrl+S)"
+    $miSave.Add_Click({ Invoke-SaveDocument $false | Out-Null })
+    $pm.Items.Add($miSave) | Out-Null
+
+    $miSaveAs = New-Object System.Windows.Controls.MenuItem
+    $miSaveAs.Header = Get-LocStr $ed "SaveAsMenu" "Save As... (Ctrl+Shift+S)"
+    $miSaveAs.Add_Click({ Invoke-SaveDocument $true | Out-Null })
+    $pm.Items.Add($miSaveAs) | Out-Null
+
+    $pm.PlacementTarget = $targetButton
+    $pm.Placement = [System.Windows.Controls.Primitives.PlacementMode]::Bottom
+    $pm.HorizontalOffset = -8
+    $pm.VerticalOffset = -4
+    $pm.IsOpen = $true
+}
+
+function Build-GridContextMenu() {
+    $ed = if ($script:lang.PSObject.Properties["Editor"]) { $script:lang.Editor } else { $null }
+    $cm = New-Object System.Windows.Controls.ContextMenu
+    $cm.Resources = $window.Resources
+
+    $addItem = {
+        param([string]$hdr, [scriptblock]$act, [bool]$isDanger = $false)
+        $mi = New-Object System.Windows.Controls.MenuItem
+        $mi.Header = $hdr
+        if ($isDanger) {
+            $mi.SetResourceReference([System.Windows.Controls.Control]::ForegroundProperty, "BrushDanger")
+        }
+        $mi.Add_Click($act)
+        $cm.Items.Add($mi) | Out-Null
+    }
+
+    & $addItem (Get-LocStr $ed "AddRow" "+ Row") { Invoke-AddRow }
+    & $addItem (Get-LocStr $ed "Duplicate" "Duplicate") { Invoke-DuplicateRow }
+
+    $secMenu = New-Object System.Windows.Controls.MenuItem
+    $secMenu.Header = Get-LocStr $ed "AddSection" "+ Section"
+    $secList = if ($ed -and $ed.Sections) { $ed.Sections } else { @("Documentation","Complexes","Sub-assemblies","Parts","Standard components","Other components","Materials","Kits") }
+    foreach ($secName in $secList) {
+        $subMi = New-Object System.Windows.Controls.MenuItem
+        $subMi.Header = [string]$secName
+        $subMi.Tag = [string]$secName
+        $subMi.Add_Click({ param($s,$e) Invoke-AddSection ([string]$s.Tag) })
+        $secMenu.Items.Add($subMi) | Out-Null
+    }
+    $cm.Items.Add($secMenu) | Out-Null
+
+    & $addItem (Get-LocStr $ed "AddBlank" "+ Blank") { Invoke-AddBlank }
+    & $addItem (Get-LocStr $ed "AddReserve" "+ Reserve") { Invoke-AddReserve }
+    $cm.Items.Add((New-Object System.Windows.Controls.Separator)) | Out-Null
+    & $addItem (Get-LocStr $ed "MoveUp" "Move Up") { Invoke-MoveRow -1 }
+    & $addItem (Get-LocStr $ed "MoveDown" "Move Down") { Invoke-MoveRow 1 }
+    $cm.Items.Add((New-Object System.Windows.Controls.Separator)) | Out-Null
+    & $addItem (Get-LocStr $ed "LockRow" "Lock / unlock row") { Invoke-ToggleRowLock }
+    & $addItem (Get-LocStr $ed "FormatAll" "Format (clean blanks -> sort -> renumber -> wrap)") { Invoke-FormatSpecification }
+    $cm.Items.Add((New-Object System.Windows.Controls.Separator)) | Out-Null
+    & $addItem (Get-LocStr $ed "Undo" "Undo (Ctrl+Z)") { Invoke-Undo }
+    & $addItem (Get-LocStr $ed "Redo" "Redo (Ctrl+Y)") { Invoke-Redo }
+    $cm.Items.Add((New-Object System.Windows.Controls.Separator)) | Out-Null
+    & $addItem (Get-LocStr $ed "Delete" "Delete") { Invoke-DeleteRow } $true
+
+    $gridSpec.ContextMenu = $cm
+}
+
+# Block editing on Section Header rows ("Documentation", "Assembly units", etc.) + capture Undo before cell edit
+$gridSpec.Add_BeginningEdit({
+    param($sender, $e)
+    $rowItem = if ($e -and $e.Row) { $e.Row.Item } else { $null }
+    if ($null -ne $rowItem) {
+        $isSec = ($rowItem.PSObject.Properties["IsSection"] -and [bool]$rowItem.IsSection) -or
+                 ($rowItem.PSObject.Properties["Kind"] -and $rowItem.Kind -eq "SectionHeader")
+        if ($isSec) {
+            $e.Cancel = $true
+            return
+        }
+    }
+    Push-UndoSnapshot
+})
+
+$gridSpec.Add_CellEditEnding({
+    $window.Dispatcher.BeginInvoke([Action]{
+        Sync-GridMetadata $true
+    }, [System.Windows.Threading.DispatcherPriority]::Background) | Out-Null
+})
+
+# TreeView click-to-scroll navigation
+$treeSections.Add_SelectedItemChanged({
+    param($sender, $e)
+    $item = $e.NewValue
+    if ($item -is [System.Windows.Controls.TreeViewItem] -and ($item.Tag -is [int])) {
+        $rowIdx = [int]$item.Tag
+        if ($rowIdx -ge 0 -and $rowIdx -lt $script:allRows.Count) {
+            $mainTabs.SelectedItem = $tabEditor
+            $gridSpec.SelectedIndex = $rowIdx
+            $gridSpec.ScrollIntoView($script:allRows[$rowIdx])
+        }
+    }
+})
+
+# Document Card click -> Stamp Editor
+$cardBorder.Add_MouseLeftButtonUp({ Show-StampEditorDialog })
+
+# Track Lock CheckBox clicks inside DataGrid so toggling a lock marks document dirty & records Undo
+$gridSpec.AddHandler([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent, [System.Windows.RoutedEventHandler]{
+    param($sender, $e)
+    if ($e.OriginalSource -is [System.Windows.Controls.CheckBox]) {
+        $script:isDirty = $true
+        Update-WindowTitle
+    }
+})
+
+# Single-Row Top Toolbar Clicks
+$btnAddRow.Add_Click({ Build-InsertPopupMenu $btnAddRow })
+$btnDeleteRow.Add_Click({ Invoke-DeleteRow })
+$btnMoveUp.Add_Click({ Invoke-MoveRow -1 })
+$btnMoveDown.Add_Click({ Invoke-MoveRow 1 })
+$btnFormatAll.Add_Click({ Invoke-FormatSpecification })
+$btnUndo.Add_Click({ Invoke-Undo })
+$btnRedo.Add_Click({ Invoke-Redo })
+$btnStamp.Add_Click({ Show-StampEditorDialog })
+
+$btnNew.Add_Click({
+    if (-not (Confirm-DiscardChanges)) { return }
+    $script:isLoadingDoc = $true
+    try {
+        Init-DocMetaFromLang $script:lang
+        $script:docMeta.developer = ""; $script:docMeta.checker = ""; $script:docMeta.tech_checker = ""; $script:docMeta.norm_checker = ""; $script:docMeta.approver = ""; $script:docMeta.company = ""
+        Apply-StampProfileToDocMeta $script:defaultStampProfile $true | Out-Null
+        $script:docCreatedAt = [DateTime]::Now.ToString("yyyy-MM-ddTHH:mm:ss")
+        $script:allRows.Clear()
+        $script:unclassifiedComponents.Clear()
+        $blanks = Get-BlankGostRows 29
+        foreach ($b in $blanks) { $script:allRows.Add($b) | Out-Null }
+        $script:currentFilePath = ""
+        $script:isDirty = $false
+        $script:undoStack.Clear()
+        $script:redoStack.Clear()
+        Update-UndoRedoButtons
+        Sync-GridMetadata $false
+        Update-WindowTitle
+        $st = if ($script:lang.PSObject.Properties["Status"]) { $script:lang.Status } else { $null }
+        $txtCadStatus.Text = Get-LocStr $st "NewDoc" "New specification created"
+    } finally {
+        $script:isLoadingDoc = $false
+    }
+})
+
+$btnOpen.Add_Click({
+    if (-not (Confirm-DiscardChanges)) { return }
+    $ofd = New-Object Microsoft.Win32.OpenFileDialog
+    $ofd.Filter = "SW-Specification (*.swspec)|*.swspec|JSON (*.json)|*.json|All Files (*.*)|*.*"
+    $ofd.Title = "Open Specification (.swspec)"
+    if ($ofd.ShowDialog() -eq $true) {
+        try {
+            Import-SwSpecFile $ofd.FileName
+            $leaf = [System.IO.Path]::GetFileName($ofd.FileName)
+            $st = if ($script:lang.PSObject.Properties["Status"]) { $script:lang.Status } else { $null }
+            $txtCadStatus.Text = [string]::Format((Get-LocStr $st "OpenedFmt" "Opened: {0}"), $leaf)
+            if ($mainTabs.SelectedItem -eq $tabSheet) {
+                Update-SheetView $true
+            }
+        } catch {
+            [System.Windows.MessageBox]::Show("Failed to open specification file: $($_.Exception.Message)", "Open", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
+        }
+    }
+})
+
+# 13B. SolidWorks 2020-2026+ Live COM Assembly Reader (Config -> Global, 1st Level Only, Toolbox) + Smart Merge
+function Get-SwPropertyConfigThenGlobal($modelDoc, [string]$cfgName, [string]$propName) {
+    if ($null -eq $modelDoc -or [string]::IsNullOrWhiteSpace($propName)) { return "" }
+    $readFromMgr = {
+        param([string]$mgrCfg)
+        try {
+            $mgr = $modelDoc.Extension.CustomPropertyManager($mgrCfg)
+            if ($null -eq $mgr) { return "" }
+            $valOut = ""
+            $resOut = ""
+            try {
+                [void]$mgr.Get4($propName, $false, [ref]$valOut, [ref]$resOut)
+            } catch {
+                try {
+                    $wasRes = $false
+                    [void]$mgr.Get5($propName, $false, [ref]$valOut, [ref]$resOut, [ref]$wasRes)
+                } catch {
+                    try { [void]$mgr.Get2($propName, [ref]$valOut, [ref]$resOut) } catch {}
+                }
+            }
+            $cand = if (-not [string]::IsNullOrWhiteSpace($resOut)) { $resOut } else { $valOut }
+            if (-not [string]::IsNullOrWhiteSpace($cand)) { return $cand.Trim() }
+        } catch {}
+        return ""
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($cfgName)) {
+        $cfgVal = & $readFromMgr $cfgName
+        if ($cfgVal -ne "") { return $cfgVal }
+    }
+    return (& $readFromMgr "")
+}
+
+function Read-LiveSolidWorksAssembly([string]$preferredPath = "") {
+    try {
+        if (-not $preferredPath -and $script:TargetAssemblyPath) {
+            $preferredPath = $script:TargetAssemblyPath
+        }
+
+        Write-AppLog "INFO " "CAD" "Starting Read-LiveSolidWorksAssembly (PreferredPath='$preferredPath')..."
+
+        $swApp = [SWSpecCadHelper]::GetSolidWorks()
+        if ($null -eq $swApp) {
+            Write-AppLog "WARN " "CAD" "Could not connect to SolidWorks COM application (SldWorks.Application)."
+            return $null
+        }
+
+        $doc = [SWSpecCadHelper]::GetActiveOrOpenAssembly($swApp, $preferredPath)
+
+        # Если документ не найден среди открытых окон, но preferredPath указывает на существующий файл .sldasm:
+        if ($null -eq $doc -and $preferredPath -and (Test-Path $preferredPath)) {
+            Write-AppLog "INFO " "CAD" "Assembly document not active; attempting OpenDoc6 for '$preferredPath'..."
+            try {
+                $docErrors = 0
+                $docWarnings = 0
+                $opened = $swApp.OpenDoc6($preferredPath, 2, 3, "", [ref]$docErrors, [ref]$docWarnings)
+                if ($null -ne $opened) {
+                    $doc = $opened
+                }
+            } catch {
+                Write-AppLog "WARN " "CAD" "OpenDoc6 attempt failed: $_"
+            }
+        }
+
+        if ($null -eq $doc) {
+            Write-AppLog "WARN " "CAD" "No active or open assembly document (.sldasm) found in SolidWorks."
+            return $null
+        }
+
+        # Надежное определение типа документа через C# COM InvokeMember и эвристики
+        $docType = [SWSpecCadHelper]::GetDocType($doc)
+        $docTitle = [SWSpecCadHelper]::GetDocTitle($doc)
+        $asmPath = [SWSpecCadHelper]::GetDocPathName($doc)
+        if (-not $asmPath -and $preferredPath) { $asmPath = $preferredPath }
+        
+        Write-AppLog "INFO " "CAD" "Examining ActiveDoc: Type=$docType, Title='$docTitle', Path='$asmPath'"
+
+        # swDocASSEMBLY == 2
+        $isAsm = [SWSpecCadHelper]::IsAssemblyDoc($doc)
+        if (-not $isAsm) {
+            Write-AppLog "WARN " "CAD" "ActiveDoc is not an assembly (DocType=$docType, Title='$docTitle', Path='$asmPath')"
+            return $null
+        }
+
+        $swVer = ""
+        try { $swVer = [string]$swApp.RevisionNumber() } catch {}
+
+        $activeCfg = ""
+        try { $activeCfg = [string]$doc.ConfigurationManager.ActiveConfiguration.Name } catch {}
+        $allCfgs = @()
+        try {
+            $rawCfgs = $doc.GetConfigurationNames()
+            if ($rawCfgs) { $allCfgs = @($rawCfgs | ForEach-Object { [string]$_ }) }
+        } catch {}
+        if ($allCfgs.Count -eq 0 -and $activeCfg) { $allCfgs = @($activeCfg) }
+
+        # Root assembly properties (Config -> Global)
+        $rootDesig  = Get-SwPropertyConfigThenGlobal $doc $activeCfg $script:SwPropDesignation
+        $rootName   = Get-SwPropertyConfigThenGlobal $doc $activeCfg $script:SwPropName
+        $rootFormat = Get-SwPropertyConfigThenGlobal $doc $activeCfg $script:SwPropFormat
+        if (-not $rootFormat) { $rootFormat = "A3" }
+        if (-not $rootDesig) {
+            if ($asmPath) {
+                $rootDesig = [System.IO.Path]::GetFileNameWithoutExtension($asmPath)
+            } elseif ($docTitle) {
+                $rootDesig = [System.IO.Path]::GetFileNameWithoutExtension($docTitle)
+            } else {
+                $rootDesig = "Сборка1"
+            }
+        }
+        if (-not $rootName) { $rootName = "Сборочный узел" }
+
+        # STRICTLY 1st (top) level only: GetComponents($true)
+        $rawComps = $null
+        try { $rawComps = $doc.GetComponents($true) } catch {}
+        $compList = New-Object System.Collections.ArrayList
+        if ($rawComps) {
+            foreach ($comp in $rawComps) {
+                if ($null -eq $comp) { continue }
+                $isEnv = $false
+                try { $isEnv = [bool]$comp.IsEnvelope() } catch {}
+                $isSupp = $false
+                try { $isSupp = ([int]$comp.GetSuppression2() -eq 0) } catch {}
+                $isExcl = $false
+                try { $isExcl = [bool]$comp.ExcludeFromBOM } catch {}
+
+                $cPath = ""
+                try { $cPath = [string]$comp.GetPathName() } catch {}
+                $cFileNoExt = if ($cPath) { [System.IO.Path]::GetFileNameWithoutExtension($cPath) } else { [string]$comp.Name2 }
+                $cCfg = ""
+                try { $cCfg = [string]$comp.ReferencedConfiguration } catch {}
+
+                $cModel = $null
+                try { $cModel = $comp.GetModelDoc2() } catch {}
+
+                $cFmt   = ""
+                $cDesig = ""
+                $cName  = ""
+                $cNote  = ""
+                $cSec   = ""
+                $fnAsName = $false
+                $isTb   = $false
+
+                if ($null -ne $cModel -and -not $isEnv -and -not $isSupp -and -not $isExcl) {
+                    $cFmt   = Get-SwPropertyConfigThenGlobal $cModel $cCfg $script:SwPropFormat
+                    $cDesig = Get-SwPropertyConfigThenGlobal $cModel $cCfg $script:SwPropDesignation
+                    $cName  = Get-SwPropertyConfigThenGlobal $cModel $cCfg $script:SwPropName
+                    $cNote  = Get-SwPropertyConfigThenGlobal $cModel $cCfg $script:SwPropNote
+                    $cSec   = Get-SwPropertyConfigThenGlobal $cModel $cCfg $script:SwPropSection
+
+                    $fnFlag = (Get-SwPropertyConfigThenGlobal $cModel $cCfg "file_name_as_product_name").Trim().ToLowerInvariant()
+                    $fnAsName = ($fnFlag -eq $script:SwRuYes.ToLowerInvariant() -or $fnFlag -eq "yes" -or $fnFlag -eq "true" -or $fnFlag -eq "1")
+
+                    $fastFlag = (Get-SwPropertyConfigThenGlobal $cModel $cCfg "IsFastener").Trim().ToLowerInvariant()
+                    $tbType   = (Get-SwPropertyConfigThenGlobal $cModel $cCfg "SwToolboxPartType").Trim()
+                    $lowPath  = $cPath.ToLowerInvariant()
+                    $isTb = ($fastFlag -eq "1" -or $fastFlag -eq "yes" -or $fastFlag -eq "true" -or $fastFlag -eq $script:SwRuYes.ToLowerInvariant() -or $tbType -ne "" -or $lowPath.Contains("toolbox") -or $lowPath.Contains("browser data"))
+                }
+
+                [void]$compList.Add([PSCustomObject]@{
+                    FilePath              = $cPath
+                    FileNameWithoutExt    = $cFileNoExt
+                    Configuration         = $cCfg
+                    Format                = $cFmt
+                    Designation           = $cDesig
+                    Name                  = $cName
+                    Note                  = $cNote
+                    SectionRaw            = $cSec
+                    Quantity              = 1
+                    IsEnvelope            = $isEnv
+                    IsSuppressed          = $isSupp
+                    IsExcludedFromBom     = $isExcl
+                    IsToolbox             = $isTb
+                    FileNameAsProductName = $fnAsName
+                })
+            }
+        }
+
+        Write-AppLog "INFO " "CAD" "Read assembly successfully: '$asmPath', ActiveConfig: '$activeCfg', Components: $($compList.Count)"
+        return [PSCustomObject]@{
+            IsLive              = $true
+            FilePath            = $asmPath
+            ActiveConfiguration = $activeCfg
+            Configurations      = $allCfgs
+            SolidWorksVersion   = $swVer
+            Designation         = $rootDesig
+            Name                = $rootName
+            Format              = $rootFormat
+            Components          = @($compList.ToArray())
+        }
+    } catch {
+        Write-AppLog "ERROR" "CAD" "Exception in Read-LiveSolidWorksAssembly: $_"
+        return $null
+    }
+}
+
+
+function Invoke-ReadFromSolidWorks([string]$preferredPath = "") {
+    Update-CadStatus
+    Commit-GridEdits
+    $snap = Read-LiveSolidWorksAssembly $preferredPath
+    if ($null -eq $snap) {
+        $msg = if ($script:currentLangCode -eq "ru-RU") {
+            New-UnicodeString @(0x0412,0x0020,0x0053,0x006F,0x006C,0x0069,0x0064,0x0057,0x006F,0x0072,0x006B,0x0073,0x0020,0x043D,0x0435,0x0020,0x043E,0x0442,0x043A,0x0440,0x044B,0x0442,0x0430,0x0020,0x0441,0x0431,0x043E,0x0440,0x043A,0x0430,0x0020,0x0028,0x002E,0x0073,0x006C,0x0064,0x0061,0x0073,0x006D,0x0029)
+        } else {
+            "No assembly document (.sldasm) is open in SolidWorks."
+        }
+        [System.Windows.MessageBox]::Show($msg, "SW-Specification", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
+        return
+    }
+
+    Push-UndoSnapshot
+
+    if ($null -eq $script:docMeta) { Init-DocMetaFromLang $script:lang }
+    $script:docMeta.designation = [string]$snap.Designation
+    $script:docMeta.name        = [string]$snap.Name
+    # Apply signers & organization from active Default Stamp Profile
+    Apply-StampProfileToDocMeta $script:defaultStampProfile $true | Out-Null
+
+    if ($null -ne $script:docCadSource) {
+        $script:docCadSource.assembly_path        = [string]$snap.FilePath
+        $script:docCadSource.active_configuration = [string]$snap.ActiveConfiguration
+        $script:docCadSource.solidworks_version   = [string]$snap.SolidWorksVersion
+        $script:docCadSource.last_synced_at       = [DateTime]::Now.ToString("yyyy-MM-ddTHH:mm:ss")
+    }
+
+    if ($snap.Configurations -and $snap.Configurations.Count -gt 0) {
+        $cmbConfig.Items.Clear()
+        foreach ($cfg in $snap.Configurations) { $cmbConfig.Items.Add($cfg) | Out-Null }
+        if ($cmbConfig.Items.Contains($snap.ActiveConfiguration)) {
+            $cmbConfig.SelectedItem = $snap.ActiveConfiguration
+        } else {
+            $cmbConfig.SelectedIndex = 0
+        }
+    }
+
+    # If assembly is empty (0 components), leave blank GOST rows, record assembly name, set status and return
+    if ($null -eq $snap.Components -or $snap.Components.Count -eq 0) {
+        $script:allRows.Clear()
+        $script:unclassifiedComponents.Clear()
+        $blanks = Get-BlankGostRows 29
+        foreach ($b in $blanks) { $script:allRows.Add($b) | Out-Null }
+        Sync-GridMetadata $false
+        Rebuild-LiveDocumentTree
+        Update-WindowTitle
+        Update-SheetView $false
+        $statusMsg = if ($script:currentLangCode -eq "ru-RU") {
+            New-UnicodeString @(0x0421,0x0431,0x043E,0x0440,0x043A,0x0430,0x0020,0x043F,0x0443,0x0441,0x0442,0x0430,0x003A,0x0020,0x0030,0x0020,0x043A,0x043E,0x043C,0x043F,0x043E,0x043D,0x0435,0x043D,0x0442,0x043E,0x0432)
+        } else {
+            "Assembly is empty: 0 components"
+        }
+        $txtCadStatus.Text = $statusMsg
+        return
+    }
+
+    # 1. Classify top-level components & group identical classified rows
+    $grouped = [ordered]@{}
+    $unclMap = [ordered]@{}
+    $isRu = ($script:currentLangCode -eq "ru-RU")
+
+    # Auto-add Documentation row: <RootDesig>SB / Assembly Drawing
+    $docDrwName = if ($isRu) { $script:SwRuAssemblyDrw } else { "Assembly Drawing" }
+    $docDrwDesig = if ($snap.Designation) { "$($snap.Designation)$($script:SwRuSbSuffix)" } else { $script:SwRuSbSuffix }
+    $docDrwKey = "Documentation|$docDrwDesig|$docDrwName"
+    $grouped[$docDrwKey] = [PSCustomObject]@{
+        CadKey      = "cad:$docDrwKey"
+        Section     = "Documentation"
+        Format      = if ($snap.Format) { [string]$snap.Format } else { "A3" }
+        Zone        = ""
+        Designation = $docDrwDesig
+        Name        = $docDrwName
+        Qty         = ""
+        Note        = ""
+    }
+
+    foreach ($c in $snap.Components) {
+        if ($c.IsEnvelope -or $c.IsSuppressed -or $c.IsExcludedFromBom) { continue }
+
+        $secEnum = Try-ResolveSectionEnumName ([string]$c.SectionRaw)
+        $resolvedName = ([string]$c.Name).Trim()
+
+        if ($null -eq $secEnum) {
+            if ($c.IsToolbox -or $c.FileNameAsProductName) {
+                $secEnum = "StandardProducts"
+                if ($c.FileNameAsProductName -or -not $resolvedName) {
+                    $resolvedName = [string]$c.FileNameWithoutExt
+                }
+            } else {
+                # Unclassified: DO NOT add to table; collect for Red Document Tree node
+                $disp = if ($resolvedName) { $resolvedName } elseif ($c.Designation) { [string]$c.Designation } else { [string]$c.FileNameWithoutExt }
+                $uKey = "$disp|$($c.Configuration)"
+                if ($unclMap.Contains($uKey)) {
+                    $unclMap[$uKey].Qty += [int]$c.Quantity
+                } else {
+                    $reason = if ($isRu) {
+                        (New-UnicodeString @(0x041D,0x0435,0x0020,0x0437,0x0430,0x043F,0x043E,0x043B,0x043D,0x0435,0x043D,0x043E,0x0020,0x0441,0x0432,0x043E,0x0439,0x0441,0x0442,0x0432,0x043E,0x0020)) + "'" + $script:SwPropSection + "'"
+                    } else {
+                        "Missing '$($script:SwPropSection)' property"
+                    }
+                    $unclMap[$uKey] = [PSCustomObject]@{
+                        FilePath      = [string]$c.FilePath
+                        DisplayName   = $disp
+                        Configuration = [string]$c.Configuration
+                        Qty           = [int]$c.Quantity
+                        Reason        = $reason
+                    }
+                }
+                continue
+            }
+        } elseif ($c.FileNameAsProductName -and [string]::IsNullOrWhiteSpace($resolvedName)) {
+            $resolvedName = [string]$c.FileNameWithoutExt
+        }
+
+        $cDesig = ([string]$c.Designation).Trim()
+        $cFmt   = ([string]$c.Format).Trim()
+        $cNote  = ([string]$c.Note).Trim()
+        $gKey   = "$secEnum|$cDesig|$resolvedName|$cFmt|$cNote"
+
+        if ($grouped.Contains($gKey)) {
+            $grouped[$gKey].Qty = [string]([int]$grouped[$gKey].Qty + [int]$c.Quantity)
+        } else {
+            $grouped[$gKey] = [PSCustomObject]@{
+                CadKey      = "cad:$gKey"
+                Section     = $secEnum
+                Format      = $cFmt
+                Zone        = ""
+                Designation = $cDesig
+                Name        = $resolvedName
+                Qty         = [string]([math]::Max(1, [int]$c.Quantity))
+                Note        = $cNote
+            }
+        }
+    }
+
+    $script:unclassifiedComponents.Clear()
+    foreach ($uVal in $unclMap.Values) { [void]$script:unclassifiedComponents.Add($uVal) }
+
+    # 2. Smart Merge respecting Unified Row Lock (IsRowLocked = $true)
+    $secOrder = @("Documentation","Complexes","AssemblyUnits","Parts","StandardProducts","OtherProducts","Materials","Kits")
+    $bySection = [ordered]@{}
+    foreach ($sName in $secOrder) { $bySection[$sName] = New-Object System.Collections.ArrayList }
+
+    $skippedLocked = 0
+    $lockedDocExists = $false
+    $lockedKeys = New-Object 'System.Collections.Generic.HashSet[string]'
+    $existingByCadKey = @{}
+
+    foreach ($r in $script:allRows) {
+        if ($r.IsSection -or $r.Kind -eq "SectionHeader") { continue }
+        $rSec = if ($r.Section -and $bySection.Contains($r.Section)) { [string]$r.Section } else { "Parts" }
+        $isLocked = ($r.PSObject.Properties["IsRowLocked"] -and [bool]$r.IsRowLocked)
+        $ck = if ($r.PSObject.Properties["CadKey"]) { [string]$r.CadKey } else { "" }
+
+        if ($isLocked) {
+            $skippedLocked++
+            [void]$bySection[$rSec].Add((Clone-SpecRow $r))
+            if ($rSec -eq "Documentation" -and -not (Test-IsEmptyRow $r)) { $lockedDocExists = $true }
+            if ($ck) { [void]$lockedKeys.Add($ck) }
+            $sig = "$rSec|$(([string]$r.Designation).Trim())|$(([string]$r.Name).Trim())"
+            [void]$lockedKeys.Add($sig)
+            continue
+        }
+
+        if (Test-IsEmptyRow $r) {
+            if ($r.Kind -eq "Reserve") { [void]$bySection[$rSec].Add((Clone-SpecRow $r)) }
+            continue
+        }
+
+        # Preserve manual user rows (no CadKey); unlocked CAD/sample rows are updated or replaced
+        if ([string]::IsNullOrWhiteSpace($ck)) {
+            [void]$bySection[$rSec].Add((Clone-SpecRow $r))
+        } else {
+            $existingByCadKey[$ck] = $r
+        }
+    }
+
+    $placedCount = 0
+    foreach ($gKey in $grouped.Keys) {
+        $inc = $grouped[$gKey]
+        $sec = $inc.Section
+        $incSig = "$sec|$($inc.Designation)|$($inc.Name)"
+
+        if ($sec -eq "Documentation" -and $lockedDocExists) { continue }
+        if ($lockedKeys.Contains($inc.CadKey) -or $lockedKeys.Contains($incSig)) { continue }
+
+        $newRow = New-SpecRow $inc.Format $inc.Zone "" $inc.Designation $inc.Name $inc.Qty $inc.Note 0 "Component" $sec "" "" $false "" $false $inc.CadKey
+        if ($existingByCadKey.ContainsKey($inc.CadKey)) {
+            $old = $existingByCadKey[$inc.CadKey]
+            $newRow.Id = $old.Id
+            $newRow.Zone = $old.Zone
+            $newRow.PositionDirective = $old.PositionDirective
+            $newRow.IsPositionLocked = $old.IsPositionLocked
+            if ($old.IsPositionLocked) { $newRow.Pos = $old.Pos }
+        }
+        [void]$bySection[$sec].Add($newRow)
+        $placedCount++
+    }
+
+    # 3. Rebuild $script:allRows in canonical GOST 8-section order + sequential renumbering (skipping locked rows!)
+    $mergedRows = New-Object System.Collections.ArrayList
+    $posNum = 1
+    foreach ($sName in $secOrder) {
+        $bucket = $bySection[$sName]
+        if ($bucket.Count -eq 0) { continue }
+        if ($mergedRows.Count -gt 0) {
+            [void]$mergedRows.Add((New-SpecRow "" "" "" "" "" "" "" 0 "Blank" $sName))
+        }
+        $hdrTitle = Get-LocalizedSectionTitle $sName
+        [void]$mergedRows.Add((New-SpecRow "" "" "" "" $hdrTitle "" "" 0 "SectionHeader" $sName))
+        [void]$mergedRows.Add((New-SpecRow "" "" "" "" "" "" "" 0 "Blank" $sName))
+
+        foreach ($rowItem in $bucket) {
+            $isRowLck = ($rowItem.PSObject.Properties["IsRowLocked"] -and [bool]$rowItem.IsRowLocked)
+            if (-not $isRowLck -and -not (Test-IsEmptyRow $rowItem)) {
+                if ($sName -eq "Documentation") {
+                    $rowItem.Pos = ""
+                } else {
+                    $rowItem.Pos = [string]$posNum
+                    $posNum++
+                }
+            } elseif ($isRowLck -and $sName -ne "Documentation") {
+                $lVal = 0
+                if ([int]::TryParse(([string]$rowItem.Pos).Trim(), [ref]$lVal) -and $lVal -ge $posNum) {
+                    $posNum = $lVal + 1
+                }
+            } elseif ($rowItem.Kind -eq "Reserve" -and $sName -ne "Documentation") {
+                $posNum++
+            }
+            [void]$mergedRows.Add($rowItem)
+        }
+    }
+
+    $script:allRows.Clear()
+    foreach ($mr in $mergedRows) { $script:allRows.Add($mr) | Out-Null }
+
+    Sync-GridMetadata $true
+    if ($mainTabs.SelectedItem -eq $tabSheet) { Update-SheetView $true }
+
+    $st = if ($script:lang -and $script:lang.PSObject.Properties["Status"]) { $script:lang.Status } else { $null }
+    $fmtKey = "ReadSwLiveFmt"
+    $fallbackMsg = "Read from SolidWorks: placed {0}, unclassified {1}, locked {2}"
+    $txtCadStatus.Text = [string]::Format((Get-LocStr $st $fmtKey $fallbackMsg), $placedCount, $script:unclassifiedComponents.Count, $skippedLocked)
+}
+
+$btnReadSw.Add_Click({
+    Invoke-ReadFromSolidWorks
+})
+
+$btnRefreshDrw.Add_Click({
+    Update-SheetView $true
+    $st = if ($script:lang.PSObject.Properties["Status"]) { $script:lang.Status } else { $null }
+    $txtCadStatus.Text = Get-LocStr $st "PreviewRefreshed" "Preview & drawing balloons refreshed"
+})
+
+$btnSettings.Add_Click({
+    Show-SettingsDialog
+})
+
+$btnCheckUpdates.Add_Click({
+    Check-ForUpdatesAsync $false
+})
+
+$btnBannerUpdate.Add_Click({
+    Show-UpdateAvailableDialog
+})
+
+$btnBannerDismiss.Add_Click({
+    $script:updateAvailable = $false
+    Update-BannerVisibility
+})
+
+$btnSelectConfigs.Add_Click({
+    Show-ConfigurationSelectorDialog
+})
+
+# Keyboard Shortcuts (Ctrl+N/O/S/Shift+S/Z/Y/D, Alt+Up/Down)
+$window.Add_PreviewKeyDown({
+    param($sender, $e)
+    $mods = [System.Windows.Input.Keyboard]::Modifiers
+    $ctrl = ($mods -band [System.Windows.Input.ModifierKeys]::Control) -ne 0
+    $shift = ($mods -band [System.Windows.Input.ModifierKeys]::Shift) -ne 0
+    $alt = ($mods -band [System.Windows.Input.ModifierKeys]::Alt) -ne 0
+    $k = if ($e.Key -eq [System.Windows.Input.Key]::System) { $e.SystemKey } else { $e.Key }
+
+    if ($k -eq [System.Windows.Input.Key]::Snapshot) {
+        try {
+            $w = [int]$window.ActualWidth
+            $h = [int]$window.ActualHeight
+            if ($w -gt 0 -and $h -gt 0) {
+                $rtb = New-Object System.Windows.Media.Imaging.RenderTargetBitmap($w, $h, 96, 96, [System.Windows.Media.PixelFormats]::Pbgra32)
+                $rtb.Render($window)
+                [System.Windows.Clipboard]::SetImage($rtb)
+            }
+        } catch {}
+        return
+    }
+
+    if ($ctrl -and $shift -and $k -eq [System.Windows.Input.Key]::S) {
+        $e.Handled = $true; Invoke-SaveDocument $true | Out-Null
+    } elseif ($ctrl -and -not $shift -and $k -eq [System.Windows.Input.Key]::S) {
+        $e.Handled = $true; Invoke-SaveDocument $false | Out-Null
+    } elseif ($ctrl -and $k -eq [System.Windows.Input.Key]::O) {
+        $e.Handled = $true; $btnOpen.RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+    } elseif ($ctrl -and $k -eq [System.Windows.Input.Key]::N) {
+        $e.Handled = $true; $btnNew.RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent)))
+    } elseif ($ctrl -and $k -eq [System.Windows.Input.Key]::Z) {
+        if (-not ([System.Windows.Input.Keyboard]::FocusedElement -is [System.Windows.Controls.TextBox])) {
+            $e.Handled = $true; Invoke-Undo
+        }
+    } elseif ($ctrl -and $k -eq [System.Windows.Input.Key]::Y) {
+        if (-not ([System.Windows.Input.Keyboard]::FocusedElement -is [System.Windows.Controls.TextBox])) {
+            $e.Handled = $true; Invoke-Redo
+        }
+    } elseif ($ctrl -and $k -eq [System.Windows.Input.Key]::D) {
+        if (-not ([System.Windows.Input.Keyboard]::FocusedElement -is [System.Windows.Controls.TextBox])) {
+            $e.Handled = $true; Invoke-DuplicateRow
+        }
+    } elseif ($alt -and $k -eq [System.Windows.Input.Key]::Up) {
+        $e.Handled = $true; Invoke-MoveRow -1
+    } elseif ($alt -and $k -eq [System.Windows.Input.Key]::Down) {
+        $e.Handled = $true; Invoke-MoveRow 1
+    }
+})
+
+$window.Add_Closing({
+    param($sender, $e)
+    if (-not (Confirm-DiscardChanges)) {
+        $e.Cancel = $true
+    }
+})
+
+# 14. Navigation & Tab Sync Handlers
+$btnPrevPage.Add_Click({
+    if ($script:currentPage -gt 1) {
+        $script:currentPage--
+        Update-SheetView $false
+    }
+})
+
+$btnNextPage.Add_Click({
+    if ($script:currentPage -lt $script:totalPages) {
+        $script:currentPage++
+        Update-SheetView $false
+    }
+})
+
+$mainTabs.Add_SelectionChanged({
+    param($sender, $e)
+    # Ignore bubbled SelectionChanged events from DataGrid / ComboBox inside tabs
+    if ($e.OriginalSource -ne $mainTabs) { return }
+    if ($mainTabs.SelectedItem -eq $tabSheet) {
+        Update-SheetView $true
+    }
+})
+
+# 15. Save Dropdown (.swspec v2.0) and PDF Export Handlers
+$btnSave.Add_Click({
+    Build-SavePopupMenu $btnSave
+})
+
+$btnPdf.Add_Click({
+    Commit-GridEdits
+    $sfd = New-Object Microsoft.Win32.SaveFileDialog
+    $sfd.Filter = "PDF Files (*.pdf)|*.pdf|All Files (*.*)|*.*"
+    $sfd.DefaultExt = ".pdf"
+    $defaultDesig = if ($script:docMeta -and $script:docMeta.designation) { [string]$script:docMeta.designation } else { "ABVG.301182.001" }
+    $sfd.FileName = "$defaultDesig.pdf"
+    $sfd.Title = "Save Specification as PDF"
+    if ($sfd.ShowDialog() -eq $true) {
+        $pdfPath = $sfd.FileName
+        if (Test-Path $script:pyScript) {
+            if (-not (Test-Path $script:previewTempDir)) {
+                New-Item -ItemType Directory -Path $script:previewTempDir -Force | Out-Null
+            }
+            # Always use pure-ASCII temp files for IPC with Python daemon so Cyrillic/Unicode paths NEVER break!
+            $liveJson = Join-Path $script:previewTempDir "export_live.json"
+            $tmpPdf   = Join-Path $script:previewTempDir "export_out.pdf"
+            if (Test-Path $tmpPdf) { Remove-Item $tmpPdf -Force -ErrorAction SilentlyContinue }
+            Export-LiveSpecJson $liveJson | Out-Null
+
+            $st = if ($script:lang.PSObject.Properties["Status"]) { $script:lang.Status } else { $null }
+            $txtCadStatus.Text = Get-LocStr $st "PdfGenerating" "Generating PDF..."
+            $resp = Invoke-DaemonRequest @{
+                cmd  = "export"
+                out  = $tmpPdf
+                lang = $script:currentLangCode
+                data = $liveJson
+            }
+            if (-not ($resp -and $resp.status -eq "ok") -or -not (Test-Path $tmpPdf)) {
+                $args = "`"$($script:pyScript)`" --out `"$tmpPdf`" --lang $($script:currentLangCode) --data `"$liveJson`""
+                Start-Process python -ArgumentList $args -WindowStyle Hidden -Wait | Out-Null
+            }
+
+            if (Test-Path $tmpPdf) {
+                try {
+                    [System.IO.File]::Copy($tmpPdf, $pdfPath, $true)
+                    $leaf = [System.IO.Path]::GetFileName($pdfPath)
+                    $txtCadStatus.Text = [string]::Format((Get-LocStr $st "PdfSavedFmt" "PDF saved: {0}"), $leaf)
+                    Start-Process $pdfPath
+                } catch {
+                    [System.Windows.MessageBox]::Show("Cannot overwrite target PDF file (it may be open in another program). Close it or choose another filename.", "Export PDF", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
+                }
+            } else {
+                [System.Windows.MessageBox]::Show("PDF generation failed.", "Export PDF", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
+            }
+        } else {
+            [System.Windows.MessageBox]::Show("export_pdf.py not found in: $($script:pyScript)", "Export PDF", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
+        }
+    }
+})
+
+# 16. Zoom Handlers (0 ms Instant Pure-Vector DirectX Zoom 25%..400% - Zero Rasterization!)
+$zoomSteps = @(0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0)
+
+function Set-SheetZoom([double]$z) {
+    $clamped = [math]::Max(0.25, [math]::Min(4.0, $z))
+    $script:zoomLevel = $clamped
+    $scale = (96.0 / 72.0) * $clamped
+    $wDip = [math]::Round(595.22 * $scale)
+    $hDip = [math]::Round(842.0 * $scale)
+    if ($null -ne $script:vectorSheetCanvas) {
+        $script:vectorSheetCanvas.Zoom = $clamped
+        $script:vectorSheetCanvas.Width = $wDip
+        $script:vectorSheetCanvas.Height = $hDip
+    }
+    $paperSheet.Width  = $wDip + 2
+    $paperSheet.Height = $hDip + 2
+    $btnZoom100.Content = "$([int]([math]::Round($clamped * 100)))%"
+    $btnZoomOut.IsEnabled = ($clamped -gt 0.251)
+    $btnZoomIn.IsEnabled  = ($clamped -lt 3.999)
+}
+
+$btnZoomIn.Add_Click({
+    $next = ($script:zoomSteps | Where-Object { $_ -gt ($script:zoomLevel + 0.01) } | Select-Object -First 1)
+    if ($null -ne $next) { Set-SheetZoom $next } else { Set-SheetZoom 4.0 }
+})
+
+$btnZoomOut.Add_Click({
+    $prev = ($script:zoomSteps | Where-Object { $_ -lt ($script:zoomLevel - 0.01) } | Select-Object -Last 1)
+    if ($null -ne $prev) { Set-SheetZoom $prev } else { Set-SheetZoom 0.25 }
+})
+
+$btnZoom100.Add_Click({
+    Set-SheetZoom 1.0
+})
+
+$btnZoomFit.Add_Click({
+    $availW = $sheetScrollViewer.ViewportWidth - 56.0
+    if ($availW -gt 200.0) {
+        Set-SheetZoom ($availW / 794.0)
+    } else {
+        Set-SheetZoom 1.0
+    }
+})
+
+$sheetScrollViewer.Add_PreviewMouseWheel({
+    param($sender, $e)
+    if (([System.Windows.Input.Keyboard]::Modifiers -band [System.Windows.Input.ModifierKeys]::Control) -ne 0) {
+        $e.Handled = $true
+        $factor = if ($e.Delta -gt 0) { 1.15 } else { 1.0 / 1.15 }
+        Set-SheetZoom ($script:zoomLevel * $factor)
+    }
+})
+
+# 17. Initial Load (Instant Pure-Vector Preview + Native Title Bar)
+Apply-Language $lang $true
+Apply-Theme $isDark
+Set-SheetZoom 1.0
+Update-SheetView $true
+
+$window.Add_SourceInitialized({
+    Set-NativeTitleBarTheme $window $script:isDark
+})
+
+$window.Add_Activated({
+    Update-CadStatus
+})
+
+if ($null -ne $pnlSwStatus) {
+    $pnlSwStatus.Add_MouseDown({
+        Update-CadStatus
+        if ($txtSwStatus.Text -match "не запущен") {
+            [System.Windows.MessageBox]::Show(
+                "Процесс SolidWorks в данный момент не запущен.`n`nЗапустите SolidWorks (2020-2026+) и откройте сборочный узел (.sldasm) или чертеж (.slddrw).`nПосле запуска индикатор автоматически станет зеленым.",
+                "Состояние SolidWorks",
+                [System.Windows.MessageBoxButton]::OK,
+                [System.Windows.MessageBoxImage]::Information)
+        }
+    })
+}
+
+if ($null -ne $pnlAddinStatus) {
+    $pnlAddinStatus.Add_MouseDown({
+        Update-CadStatus
+        if ($txtAddinStatus.Text -match "не загружен") {
+            [System.Windows.MessageBox]::Show(
+                "SolidWorks открыт, но надстройка SW-Specification еще не включена в текущем сеансе CAD.`n`nДля включения надстройки:`n1. В SolidWorks перейдите в меню «Инструменты» -> «Добавления...» (Tools -> Add-Ins)`n2. Установите галочки напротив «SW-Specification»:`n   - в столбце «Активные добавления»`n   - в столбце «Старт» (для автозапуска)`n3. Нажмите ОК.`n`nПосле этого статус изменится на «🟢 Аддон активен».",
+                "Активация надстройки в SolidWorks",
+                [System.Windows.MessageBoxButton]::OK,
+                [System.Windows.MessageBoxImage]::Information)
+        } elseif ($txtAddinStatus.Text -match "не активен") {
+            [System.Windows.MessageBox]::Show(
+                "Надстройка SW-Specification зарегистрирована в системе и загружается автоматически вместе с запуском SolidWorks.`n`nДля начала работы запустите SolidWorks.",
+                "Надстройка SW-Specification",
+                [System.Windows.MessageBoxButton]::OK,
+                [System.Windows.MessageBoxImage]::Information)
+        }
+    })
+}
+
+if ($null -ne $btnRefreshStatus) {
+    $btnRefreshStatus.Add_MouseDown({
+        Update-CadStatus
+    })
+}
+
+$window.Add_KeyDown({
+    param($sender, $e)
+    if ($e.Key -eq [System.Windows.Input.Key]::F12 -or ($e.Key -eq [System.Windows.Input.Key]::L -and ($e.KeyboardDevice.Modifiers -band [System.Windows.Input.ModifierKeys]::Control))) {
+        Show-DiagnosticLogs
+    }
+})
+
+$window.Add_Closed({
+    Write-AppLog "INFO " "App" "SWSpec application session closed."
+    Stop-PreviewDaemon
+    if ($null -ne $script:IpcTimer) {
+        try { $script:IpcTimer.Stop() } catch {}
+    }
+})
+
+$window.Add_Loaded({
+    Write-AppLog "INFO " "App" "MainWindow loaded and displayed."
+    Update-CadStatus
+
+    # IPC Command Listener (Single-instance communication for 'Передать данные в спецификацию')
+    $script:IpcTimer = New-Object System.Windows.Threading.DispatcherTimer
+    $script:IpcTimer.Interval = [TimeSpan]::FromMilliseconds(350)
+    $script:IpcTimer.Add_Tick({
+        try {
+            $ipcFile = Join-Path $env:LOCALAPPDATA "SWSpec\ipc_command.json"
+            if (Test-Path $ipcFile) {
+                $raw = [System.IO.File]::ReadAllText($ipcFile, [System.Text.Encoding]::UTF8)
+                try { [System.IO.File]::Delete($ipcFile) } catch {}
+                if ($raw) {
+                    $ipcCmd = $raw | ConvertFrom-Json
+                    Write-AppLog "INFO " "IPC" "Received IPC command: action=$($ipcCmd.action), targetPath=$($ipcCmd.targetPath)"
+                    
+                    if ($window.WindowState -eq [System.Windows.WindowState]::Minimized) {
+                        $window.WindowState = [System.Windows.WindowState]::Normal
+                    }
+                    $window.Activate()
+                    $window.Focus()
+                    Update-CadStatus
+
+                    if ($ipcCmd.action -eq "read-assembly") {
+                        Invoke-ReadFromSolidWorks $ipcCmd.targetPath
+                    } elseif ($ipcCmd.action -eq "open-spec" -and $ipcCmd.targetPath -and (Test-Path $ipcCmd.targetPath)) {
+                        Open-SpecificationFile $ipcCmd.targetPath
+                    }
+                }
+            }
+        } catch {
+            Write-AppLog "WARN " "IPC" "Error processing IPC command: $_"
+        }
+    })
+    $script:IpcTimer.Start()
+
+    # Автоматическое считывание сборки при передаче команды из SolidWorks или CLI
+    $clArgs = @($script:CommandLineArgs)
+    if ($clArgs -contains "--read-assembly" -or $clArgs -contains "--from-cad" -or $clArgs -contains "--transfer" -or $script:TargetAssemblyPath) {
+        Write-AppLog "INFO " "App" "Auto-reading assembly as requested by command line arguments ($($clArgs -join ' ')), target='$script:TargetAssemblyPath'."
+        $window.Dispatcher.BeginInvoke([Action]{
+            Invoke-ReadFromSolidWorks $script:TargetAssemblyPath
+        }, [System.Windows.Threading.DispatcherPriority]::Background)
+    }
+
+    if ($script:autoCheckUpdates) {
+        Check-ForUpdatesAsync $true
+    }
+})
+
+# Run Window
+$window.ShowDialog() | Out-Null

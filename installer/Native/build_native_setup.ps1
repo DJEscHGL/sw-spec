@@ -61,7 +61,6 @@ $cscArgs = @(
 & $csc $cscArgs
 if ($LASTEXITCODE -ne 0) { throw "Compilation of SWSpec.exe failed!" }
 Copy-Item -Path $launcherOut -Destination (Join-Path $scriptDir "SWSpec.exe") -Force
-Copy-Item -Path $launcherOut -Destination (Join-Path $rootDir "SWSpec.exe") -Force
 
 # 3. Compile uninstall.exe (Uninstaller)
 Write-Host "Compiling uninstall.exe..." -ForegroundColor Yellow
@@ -80,7 +79,6 @@ $cscArgs = @(
 & $csc $cscArgs
 if ($LASTEXITCODE -ne 0) { throw "Compilation of uninstall.exe failed!" }
 Copy-Item -Path $uninstallerOut -Destination (Join-Path $scriptDir "uninstall.exe") -Force
-Copy-Item -Path $uninstallerOut -Destination (Join-Path $rootDir "uninstall.exe") -Force
 
 # 4. Compile SWSpec.AddIn.dll (SolidWorks COM Add-In)
 Write-Host "Compiling SWSpec.AddIn.dll..." -ForegroundColor Yellow
@@ -112,7 +110,6 @@ $cscArgs = @(
 & $csc $cscArgs
 if ($LASTEXITCODE -ne 0) { throw "Compilation of SWSpec.AddIn.dll failed!" }
 Copy-Item -Path $addinOut -Destination (Join-Path $scriptDir "SWSpec.AddIn.dll") -Force
-Copy-Item -Path $addinOut -Destination (Join-Path $rootDir "SWSpec.AddIn.dll") -Force
 
 # 5. Generate Registry Scripts
 Write-Host "Generating Add-In registry scripts..." -ForegroundColor Yellow
@@ -122,7 +119,9 @@ Write-Host "Generating Add-In registry scripts..." -ForegroundColor Yellow
 Write-Host "Populating installation payload..." -ForegroundColor Yellow
 
 # Core application runtime script
-Copy-Item -Path (Join-Path $rootDir "SWSpec.App.ps1") -Destination (Join-Path $stageDir "SWSpec.App.ps1") -Force
+$appPs1 = Join-Path $repoDir "SWSpec.App.ps1"
+if (-not (Test-Path $appPs1)) { $appPs1 = Join-Path $rootDir "SWSpec.App.ps1" }
+Copy-Item -Path $appPs1 -Destination (Join-Path $stageDir "SWSpec.App.ps1") -Force
 
 # Emergency Add-In removal scripts
 Copy-Item -Path (Join-Path $rootDir "unregister_addin.bat") -Destination (Join-Path $stageDir "unregister_addin.bat") -Force

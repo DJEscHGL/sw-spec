@@ -919,39 +919,45 @@ namespace SWSpec.Installer
                 if (desktop)
                 {
                     string deskDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-                    dynamic lnk = shell.CreateShortcut(Path.Combine(deskDir, AppTitle + ".lnk"));
-                    lnk.TargetPath = exePath;
-                    lnk.WorkingDirectory = targetDir;
-                    lnk.Description = "Редактор спецификаций";
-                    if (File.Exists(icoPath)) lnk.IconLocation = icoPath + ",0";
-                    lnk.Save();
+                    if (!string.IsNullOrEmpty(deskDir) && Directory.Exists(deskDir))
+                    {
+                        dynamic lnk = shell.CreateShortcut(Path.Combine(deskDir, AppTitle + ".lnk"));
+                        lnk.TargetPath = exePath;
+                        lnk.WorkingDirectory = targetDir;
+                        lnk.Description = "Редактор спецификаций";
+                        if (File.Exists(icoPath)) lnk.IconLocation = icoPath + ",0";
+                        lnk.Save();
+                    }
                 }
 
                 if (startMenu)
                 {
                     string progDir = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
-                    string menuDir = Path.Combine(progDir, AppTitle);
-                    Directory.CreateDirectory(menuDir);
+                    if (!string.IsNullOrEmpty(progDir) && Directory.Exists(progDir))
+                    {
+                        string menuDir = Path.Combine(progDir, AppTitle);
+                        Directory.CreateDirectory(menuDir);
 
-                    dynamic lnk = shell.CreateShortcut(Path.Combine(menuDir, AppTitle + ".lnk"));
-                    lnk.TargetPath = exePath;
-                    lnk.WorkingDirectory = targetDir;
-                    lnk.Description = "Редактор спецификаций";
-                    if (File.Exists(icoPath)) lnk.IconLocation = icoPath + ",0";
-                    lnk.Save();
+                        dynamic lnk = shell.CreateShortcut(Path.Combine(menuDir, AppTitle + ".lnk"));
+                        lnk.TargetPath = exePath;
+                        lnk.WorkingDirectory = targetDir;
+                        lnk.Description = "Редактор спецификаций";
+                        if (File.Exists(icoPath)) lnk.IconLocation = icoPath + ",0";
+                        lnk.Save();
 
-                    dynamic lnkLog = shell.CreateShortcut(Path.Combine(menuDir, "Журнал работы (логи).lnk"));
-                    lnkLog.TargetPath = exePath;
-                    lnkLog.Arguments = "--logs";
-                    lnkLog.WorkingDirectory = targetDir;
-                    lnkLog.Description = "Диагностические журналы SW-Specification";
-                    if (File.Exists(icoPath)) lnkLog.IconLocation = icoPath + ",0";
-                    lnkLog.Save();
+                        dynamic lnkLog = shell.CreateShortcut(Path.Combine(menuDir, "Журнал работы (логи).lnk"));
+                        lnkLog.TargetPath = exePath;
+                        lnkLog.Arguments = "--logs";
+                        lnkLog.WorkingDirectory = targetDir;
+                        lnkLog.Description = "Диагностические журналы SW-Specification";
+                        if (File.Exists(icoPath)) lnkLog.IconLocation = icoPath + ",0";
+                        lnkLog.Save();
 
-                    dynamic lnkUn = shell.CreateShortcut(Path.Combine(menuDir, "Удалить " + AppTitle + ".lnk"));
-                    lnkUn.TargetPath = Path.Combine(targetDir, "uninstall.exe");
-                    lnkUn.WorkingDirectory = targetDir;
-                    lnkUn.Save();
+                        dynamic lnkUn = shell.CreateShortcut(Path.Combine(menuDir, "Удалить " + AppTitle + ".lnk"));
+                        lnkUn.TargetPath = Path.Combine(targetDir, "uninstall.exe");
+                        lnkUn.WorkingDirectory = targetDir;
+                        lnkUn.Save();
+                    }
                 }
             }
             catch { }

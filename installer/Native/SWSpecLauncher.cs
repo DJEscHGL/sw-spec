@@ -332,6 +332,8 @@ namespace SWSpec.Launcher
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
             string scriptPath = Path.Combine(baseDir, "SWSpec.App.ps1");
             if (!File.Exists(scriptPath)) scriptPath = Path.Combine(baseDir, "bin\\SWSpec.App.ps1");
+            if (!File.Exists(scriptPath)) scriptPath = Path.Combine(baseDir, "..\\..\\SWSpec.App.ps1");
+            if (!File.Exists(scriptPath)) scriptPath = Path.Combine(baseDir, "sw-spec\\SWSpec.App.ps1");
 
             if (!File.Exists(scriptPath))
             {
