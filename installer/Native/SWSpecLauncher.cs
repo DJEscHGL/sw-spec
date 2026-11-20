@@ -7,6 +7,128 @@ using Microsoft.Win32;
 
 namespace SWSpec.Launcher
 {
+    internal static class LauncherLogger
+    {
+        private static readonly object _syncRoot = new object();
+        private const long MaxLogSizeBytes = 5 * 1024 * 1024; // 5 MB
+
+        public static void Info(string category, string message)
+        {
+            Write("INFO ", category, message);
+        }
+
+        public static void Warn(string category, string message)
+        {
+            Write("WARN ", category, message);
+        }
+
+        public static void Error(string category, string message, Exception ex = null)
+        {
+            string full = (ex != null) ? message + Environment.NewLine + ex.ToString() : message;
+            Write("ERROR", category, full);
+        }
+
+        private static string GetLocalDirectory()
+        {
+            try
+            {
+                string env = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+                if (!string.IsNullOrEmpty(env) && Directory.Exists(env))
+                    return env;
+                string user = Environment.GetEnvironmentVariable("USERPROFILE");
+                if (!string.IsNullOrEmpty(user))
+                {
+                    string appdata = Path.Combine(user, "AppData", "Local");
+                    if (Directory.Exists(appdata)) return appdata;
+                }
+                return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            }
+            catch { return null; }
+        }
+
+        private static string GetProgramDataDirectory()
+        {
+            try
+            {
+                string pd = Environment.GetEnvironmentVariable("ProgramData");
+                if (!string.IsNullOrEmpty(pd) && Directory.Exists(pd))
+                    return pd;
+                return Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+            }
+            catch { return null; }
+        }
+
+        private static void Write(string level, string category, string message)
+        {
+            lock (_syncRoot)
+            {
+                try
+                {
+                    string timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
+                    int pid = 0;
+                    try { pid = Process.GetCurrentProcess().Id; } catch { }
+                    string formatted = string.Format("[{0}] [{1}] [P:{2}] [{3}] {4}{5}",
+                        timestamp, level, pid, category, message, Environment.NewLine);
+
+                    // 1. LocalAppData
+                    try
+                    {
+                        string local = GetLocalDirectory();
+                        if (!string.IsNullOrEmpty(local))
+                        {
+                            WriteEntry(Path.Combine(local, "SWSpec", "logs"), "launcher.log", formatted);
+                        }
+                    }
+                    catch { }
+
+                    // 2. ProgramData
+                    try
+                    {
+                        string pd = GetProgramDataDirectory();
+                        if (!string.IsNullOrEmpty(pd))
+                        {
+                            WriteEntry(Path.Combine(pd, "SWSpec", "logs"), "launcher.log", formatted);
+                        }
+                    }
+                    catch { }
+                }
+                catch { }
+            }
+        }
+
+        private static void WriteEntry(string folder, string fileName, string text)
+        {
+            try
+            {
+                if (!Directory.Exists(folder)) Directory.CreateDirectory(folder);
+                string fullPath = Path.Combine(folder, fileName);
+
+                if (File.Exists(fullPath))
+                {
+                    FileInfo fi = new FileInfo(fullPath);
+                    if (fi.Length > MaxLogSizeBytes)
+                    {
+                        string oldPath = Path.Combine(folder, Path.GetFileNameWithoutExtension(fileName) + ".old.log");
+                        try
+                        {
+                            if (File.Exists(oldPath)) File.Delete(oldPath);
+                            File.Move(fullPath, oldPath);
+                        }
+                        catch { }
+                    }
+                }
+
+                using (FileStream fs = new FileStream(fullPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+                using (StreamWriter sw = new StreamWriter(fs, System.Text.Encoding.UTF8))
+                {
+                    sw.Write(text);
+                    sw.Flush();
+                }
+            }
+            catch { }
+        }
+    }
+
     static class Program
     {
         private const string AddInGuid = "4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10";
@@ -20,31 +142,49 @@ namespace SWSpec.Launcher
         static int Main(string[] args)
         {
             try { SetCurrentProcessExplicitAppUserModelID("SWSpec.Application"); } catch { }
+
+            LauncherLogger.Info("Launcher", "SWSpec.exe started. Arguments: " + ((args != null && args.Length > 0) ? string.Join(" ", args) : "(none)"));
+
             if (args != null && args.Length > 0)
             {
                 string cmd = args[0].ToLowerInvariant();
+
+                if (cmd == "--logs" || cmd == "/logs" || cmd == "-logs" || cmd == "--log")
+                {
+                    LauncherLogger.Info("Launcher", "Displaying diagnostic logs requested.");
+                    ShowDiagnosticLogs();
+                    return 0;
+                }
+
                 if (cmd == "--register-addin" || cmd == "/register" || cmd == "-register")
                 {
+                    LauncherLogger.Info("Launcher", "Add-in registration requested.");
                     string msg;
                     bool ok = RegisterAddIn(out msg);
+                    LauncherLogger.Info("Launcher", "Add-in registration outcome: " + ok + " - " + msg);
                     if (!HasFlag(args, "--silent") && !HasFlag(args, "/s") && !HasFlag(args, "-s"))
                     {
                         MessageBox.Show(msg, "SW-Specification", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Error);
                     }
                     return ok ? 0 : 1;
                 }
+
                 if (cmd == "--unregister-addin" || cmd == "/unregister" || cmd == "-unregister")
                 {
+                    LauncherLogger.Info("Launcher", "Add-in unregistration requested.");
                     string msg;
                     bool ok = UnregisterAddIn(out msg);
+                    LauncherLogger.Info("Launcher", "Add-in unregistration outcome: " + ok + " - " + msg);
                     if (!HasFlag(args, "--silent") && !HasFlag(args, "/s") && !HasFlag(args, "-s"))
                     {
                         MessageBox.Show(msg, "SW-Specification", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Error);
                     }
                     return ok ? 0 : 1;
                 }
+
                 if (cmd == "--generate-reg")
                 {
+                    LauncherLogger.Info("Launcher", "Generating reg scripts.");
                     GenerateRegScripts(AppDomain.CurrentDomain.BaseDirectory);
                     return 0;
                 }
@@ -59,6 +199,7 @@ namespace SWSpec.Launcher
 
             if (!File.Exists(scriptPath))
             {
+                LauncherLogger.Error("Launcher", "Script run_preview.ps1 not found in: " + baseDir);
                 MessageBox.Show("Не найден рабочий скрипт запуска:\n" + scriptPath, "SW-Specification", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
@@ -73,13 +214,57 @@ namespace SWSpec.Launcher
 
             try
             {
-                Process.Start(psi);
+                LauncherLogger.Info("Launcher", "Spawning PowerShell runner: " + psi.Arguments);
+                Process p = Process.Start(psi);
+                LauncherLogger.Info("Launcher", "PowerShell process launched successfully. PID=" + (p != null ? p.Id : -1));
                 return 0;
             }
             catch (Exception ex)
             {
+                LauncherLogger.Error("Launcher", "Failed to start PowerShell process", ex);
                 MessageBox.Show("Ошибка запуска SW-Specification:\n" + ex.Message, "SW-Specification", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
+            }
+        }
+
+        public static void ShowDiagnosticLogs()
+        {
+            string localLogs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SWSpec", "logs");
+            string pdLogs = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SWSpec", "logs");
+
+            string targetDir = Directory.Exists(localLogs) ? localLogs : (Directory.Exists(pdLogs) ? pdLogs : null);
+            if (targetDir != null)
+            {
+                try { Process.Start(new ProcessStartInfo("explorer.exe", "\"" + targetDir + "\"") { UseShellExecute = true }); } catch { }
+            }
+
+            string logToOpen = null;
+            string[] candidates = new string[]
+            {
+                Path.Combine(localLogs, "addin.log"),
+                Path.Combine(pdLogs, "addin.log"),
+                Path.Combine(localLogs, "app.log"),
+                Path.Combine(pdLogs, "app.log"),
+                Path.Combine(localLogs, "launcher.log"),
+                Path.Combine(pdLogs, "launcher.log")
+            };
+
+            foreach (string path in candidates)
+            {
+                if (File.Exists(path))
+                {
+                    logToOpen = path;
+                    break;
+                }
+            }
+
+            if (logToOpen != null)
+            {
+                try { Process.Start(new ProcessStartInfo("notepad.exe", "\"" + logToOpen + "\"") { UseShellExecute = true }); } catch { }
+            }
+            else
+            {
+                MessageBox.Show("Файлы журнала пока не созданы.\nОжидаемый каталог:\n" + (targetDir ?? localLogs), "SW-Спецификация", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }
 
@@ -118,7 +303,10 @@ namespace SWSpec.Launcher
                             if (p != null) p.WaitForExit(10000);
                         }
                     }
-                    catch { }
+                    catch (Exception exRegasm)
+                    {
+                        LauncherLogger.Warn("Registry", "regasm execution threw: " + exRegasm.Message);
+                    }
                 }
 
                 string codebaseUri = "file:///" + dllPath.Replace('\\', '/');
@@ -180,7 +368,10 @@ namespace SWSpec.Launcher
                             }
                         }
                     }
-                    catch { }
+                    catch (Exception exHive)
+                    {
+                        LauncherLogger.Warn("Registry", "Error registering in hive " + hive + ": " + exHive.Message);
+                    }
                 };
 
                 registerHive(RegistryHive.CurrentUser);
@@ -192,6 +383,7 @@ namespace SWSpec.Launcher
             catch (Exception ex)
             {
                 message = "Ошибка регистрации плагина: " + ex.Message;
+                LauncherLogger.Error("Registry", "RegisterAddIn failed", ex);
                 return false;
             }
         }
@@ -225,6 +417,7 @@ namespace SWSpec.Launcher
             catch (Exception ex)
             {
                 message = "Ошибка удаления плагина: " + ex.Message;
+                LauncherLogger.Error("Registry", "UnregisterAddIn failed", ex);
                 return false;
             }
         }

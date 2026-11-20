@@ -10,6 +10,205 @@ using SolidWorks.Interop.swconst;
 
 namespace SWSpec.AddIn
 {
+    /// <summary>
+    /// Централизованный структурированный логгер для Add-In SolidWorks.
+    /// Ведет запись в %LOCALAPPDATA%\SWSpec\logs\addin.log и %PROGRAMDATA%\SWSpec\logs\addin.log
+    /// с автоматической ротацией (>5 МБ) и безопасным доступом к файлу при многопоточности.
+    /// </summary>
+    internal static class AddInLogger
+    {
+        private static readonly object _syncRoot = new object();
+        private const long MaxLogSizeBytes = 5 * 1024 * 1024; // 5 MB
+
+        private static string GetLocalDirectory()
+        {
+            try
+            {
+                string env = System.Environment.GetEnvironmentVariable("LOCALAPPDATA");
+                if (!string.IsNullOrEmpty(env) && Directory.Exists(env))
+                    return env;
+                string user = System.Environment.GetEnvironmentVariable("USERPROFILE");
+                if (!string.IsNullOrEmpty(user))
+                {
+                    string appdata = Path.Combine(user, "AppData", "Local");
+                    if (Directory.Exists(appdata)) return appdata;
+                }
+                return System.Environment.GetFolderPath(System.Environment.SpecialFolder.LocalApplicationData);
+            }
+            catch { return null; }
+        }
+
+        private static string GetProgramDataDirectory()
+        {
+            try
+            {
+                string pd = System.Environment.GetEnvironmentVariable("ProgramData");
+                if (!string.IsNullOrEmpty(pd) && Directory.Exists(pd))
+                    return pd;
+                return System.Environment.GetFolderPath(System.Environment.SpecialFolder.CommonApplicationData);
+            }
+            catch { return null; }
+        }
+
+        public static string PrimaryLogDirectory
+        {
+            get
+            {
+                try
+                {
+                    string local = GetLocalDirectory();
+                    if (!string.IsNullOrEmpty(local))
+                    {
+                        string dir = Path.Combine(local, "SWSpec", "logs");
+                        if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                        return dir;
+                    }
+                }
+                catch { }
+
+                try
+                {
+                    string pd = GetProgramDataDirectory();
+                    string dir = Path.Combine(pd, "SWSpec", "logs");
+                    if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+                    return dir;
+                }
+                catch { }
+
+                return null;
+            }
+        }
+
+        public static string PrimaryLogFile
+        {
+            get
+            {
+                string dir = PrimaryLogDirectory;
+                return !string.IsNullOrEmpty(dir) ? Path.Combine(dir, "addin.log") : null;
+            }
+        }
+
+        public static void Info(string category, string message)
+        {
+            Write("INFO ", category, message);
+        }
+
+        public static void Warn(string category, string message)
+        {
+            Write("WARN ", category, message);
+        }
+
+        public static void Error(string category, string message, Exception ex = null)
+        {
+            string full = (ex != null) ? message + System.Environment.NewLine + ex.ToString() : message;
+            Write("ERROR", category, full);
+        }
+
+        public static void Debug(string category, string message)
+        {
+            Write("DEBUG", category, message);
+        }
+
+        private static void Write(string level, string category, string message)
+        {
+            lock (_syncRoot)
+            {
+                try
+                {
+                    string timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
+                    int pid = 0;
+                    int tid = 0;
+                    try
+                    {
+                        pid = Process.GetCurrentProcess().Id;
+                        tid = System.Threading.Thread.CurrentThread.ManagedThreadId;
+                    }
+                    catch { }
+
+                    string formatted = string.Format("[{0}] [{1}] [P:{2}/T:{3}] [{4}] {5}{6}",
+                        timestamp, level, pid, tid, category, message, System.Environment.NewLine);
+
+                    // 1. Запись в LocalAppData
+                    try
+                    {
+                        string local = GetLocalDirectory();
+                        if (!string.IsNullOrEmpty(local))
+                        {
+                            WriteEntry(Path.Combine(local, "SWSpec", "logs"), "addin.log", formatted);
+                        }
+                    }
+                    catch { }
+
+                    // 2. Зеркалирование в ProgramData (доступно всем пользователям и службам)
+                    try
+                    {
+                        string pd = GetProgramDataDirectory();
+                        if (!string.IsNullOrEmpty(pd))
+                        {
+                            WriteEntry(Path.Combine(pd, "SWSpec", "logs"), "addin.log", formatted);
+                            // Для обратной совместимости также пишем в корень ProgramData\SWSpec
+                            WriteEntry(Path.Combine(pd, "SWSpec"), "addin.log", formatted);
+                        }
+                    }
+                    catch { }
+
+                    // 3. Каталог сборки (если доступен для записи)
+                    try
+                    {
+                        string asmLoc = typeof(SwAddin).Assembly.Location;
+                        if (!string.IsNullOrEmpty(asmLoc))
+                        {
+                            string asmDir = Path.GetDirectoryName(asmLoc);
+                            if (Directory.Exists(asmDir))
+                            {
+                                WriteEntry(Path.Combine(asmDir, "logs"), "addin.log", formatted);
+                            }
+                        }
+                    }
+                    catch { }
+                }
+                catch { }
+            }
+        }
+
+        private static void WriteEntry(string folder, string fileName, string text)
+        {
+            try
+            {
+                if (!Directory.Exists(folder))
+                {
+                    Directory.CreateDirectory(folder);
+                }
+
+                string fullPath = Path.Combine(folder, fileName);
+
+                // Автоматическая ротация при превышении лимита 5 МБ
+                if (File.Exists(fullPath))
+                {
+                    FileInfo fi = new FileInfo(fullPath);
+                    if (fi.Length > MaxLogSizeBytes)
+                    {
+                        string oldPath = Path.Combine(folder, Path.GetFileNameWithoutExtension(fileName) + ".old.log");
+                        try
+                        {
+                            if (File.Exists(oldPath)) File.Delete(oldPath);
+                            File.Move(fullPath, oldPath);
+                        }
+                        catch { }
+                    }
+                }
+
+                using (FileStream fs = new FileStream(fullPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite))
+                using (StreamWriter sw = new StreamWriter(fs, System.Text.Encoding.UTF8))
+                {
+                    sw.Write(text);
+                    sw.Flush();
+                }
+            }
+            catch { }
+        }
+    }
+
     [Guid("4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10")]
     [ComVisible(true)]
     [ClassInterface(ClassInterfaceType.AutoDispatch)]
@@ -23,42 +222,8 @@ namespace SWSpec.AddIn
 
         public SwAddin()
         {
-            Log("SwAddin COM instance created.");
-        }
-
-        private static void Log(string msg)
-        {
-            string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " [SWSpecAddIn] " + msg + System.Environment.NewLine;
-            // 1. Try assembly directory
-            try
-            {
-                string asmDir = Path.GetDirectoryName(typeof(SwAddin).Assembly.Location);
-                if (!string.IsNullOrEmpty(asmDir) && Directory.Exists(asmDir))
-                    File.AppendAllText(Path.Combine(asmDir, "addin.log"), line);
-            }
-            catch { }
-
-            // 2. Try ProgramData (всегда доступен всем процессам)
-            try
-            {
-                string pd = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.CommonApplicationData), "SWSpec");
-                if (!Directory.Exists(pd)) Directory.CreateDirectory(pd);
-                File.AppendAllText(Path.Combine(pd, "addin.log"), line);
-            }
-            catch { }
-
-            // 3. Try User Profile LocalAppData
-            try
-            {
-                string user = System.Environment.GetEnvironmentVariable("USERPROFILE");
-                if (!string.IsNullOrEmpty(user))
-                {
-                    string dir = Path.Combine(user, "AppData", "Local", "SWSpec");
-                    if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-                    File.AppendAllText(Path.Combine(dir, "addin.log"), line);
-                }
-            }
-            catch { }
+            AddInLogger.Info("AddIn", "SwAddin COM instance instantiated. Host Process: " +
+                Process.GetCurrentProcess().ProcessName + " (PID: " + Process.GetCurrentProcess().Id + ")");
         }
 
         [ComRegisterFunction]
@@ -67,6 +232,7 @@ namespace SWSpec.AddIn
             try
             {
                 string clsid = t.GUID.ToString("B");
+                AddInLogger.Info("Registry", "RegisterFunction invoked for CLSID: " + clsid);
 
                 // 1. SolidWorks CATID_SWAddins Implemented Category
                 using (RegistryKey catKey = Registry.ClassesRoot.CreateSubKey(@"CLSID\" + clsid + @"\Implemented Categories\{62C8FE65-4EBB-45e7-B440-6E39B2CDBF29}")) { }
@@ -84,7 +250,10 @@ namespace SWSpec.AddIn
                         }
                     }
                 }
-                catch { }
+                catch (Exception exHklm)
+                {
+                    AddInLogger.Warn("Registry", "Could not write HKLM AddIns key (non-elevated): " + exHklm.Message);
+                }
 
                 // 3. SolidWorks AddIns key in HKCU
                 try
@@ -106,9 +275,17 @@ namespace SWSpec.AddIn
                         }
                     }
                 }
-                catch { }
+                catch (Exception exHkcu)
+                {
+                    AddInLogger.Warn("Registry", "Could not write HKCU AddIns key: " + exHkcu.Message);
+                }
+
+                AddInLogger.Info("Registry", "RegisterFunction completed successfully.");
             }
-            catch { }
+            catch (Exception ex)
+            {
+                AddInLogger.Error("Registry", "FATAL error in RegisterFunction", ex);
+            }
         }
 
         [ComUnregisterFunction]
@@ -117,6 +294,7 @@ namespace SWSpec.AddIn
             try
             {
                 string clsid = t.GUID.ToString("B");
+                AddInLogger.Info("Registry", "UnregisterFunction invoked for CLSID: " + clsid);
                 try { Registry.ClassesRoot.DeleteSubKeyTree(@"CLSID\" + clsid, false); } catch { }
                 try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\SolidWorks\AddIns\" + clsid, false); } catch { }
                 try { Registry.CurrentUser.DeleteSubKeyTree(@"Software\SolidWorks\AddIns\" + clsid, false); } catch { }
@@ -128,69 +306,123 @@ namespace SWSpec.AddIn
                     }
                 }
                 catch { }
+                AddInLogger.Info("Registry", "UnregisterFunction completed successfully.");
             }
-            catch { }
+            catch (Exception ex)
+            {
+                AddInLogger.Error("Registry", "Error in UnregisterFunction", ex);
+            }
         }
 
         public bool ConnectToSW([MarshalAs(UnmanagedType.IDispatch)] object ThisSW, int Cookie)
         {
-            Log("ConnectToSW called: Cookie=" + Cookie + ", ThisSW=" + (ThisSW != null ? "Not-Null" : "NULL"));
+            AddInLogger.Info("AddIn", ">>> ConnectToSW called. Cookie=" + Cookie + ", ThisSW=" + (ThisSW != null ? "Valid (NonNull)" : "NULL"));
             _swApp = ThisSW as ISldWorks;
             _cookie = Cookie;
+
             if (_swApp == null)
             {
-                Log("ConnectToSW aborted: _swApp is null or not ISldWorks.");
+                AddInLogger.Error("AddIn", "ConnectToSW FAILED: ThisSW is null or cannot be cast to ISldWorks.");
                 return false;
             }
 
             try
             {
-                // 1. Регистрация интерфейса обратных вызовов (строго типизированный COM RCW)
+                // Диагностика SolidWorks
                 try
                 {
-                    bool cbRes = _swApp.SetAddinCallbackInfo2(0L, this, _cookie);
-                    Log("SetAddinCallbackInfo2 result: " + cbRes);
+                    string rev = _swApp.RevisionNumber();
+                    AddInLogger.Info("AddIn", "Connected to SolidWorks. RevisionNumber: " + rev);
+                }
+                catch (Exception exRev)
+                {
+                    AddInLogger.Warn("AddIn", "Could not query RevisionNumber: " + exRev.Message);
+                }
+
+                try
+                {
+                    ModelDoc2 doc = _swApp.IActiveDoc2;
+                    if (doc == null) doc = _swApp.ActiveDoc as ModelDoc2;
+                    if (doc != null)
+                    {
+                        AddInLogger.Info("AddIn", string.Format("Active document at connect: Type={0}, Title='{1}', Path='{2}'",
+                            doc.GetType(), doc.GetTitle(), doc.GetPathName()));
+                    }
+                    else
+                    {
+                        AddInLogger.Info("AddIn", "Active document at connect: None (no open document).");
+                    }
+                }
+                catch (Exception exDoc)
+                {
+                    AddInLogger.Warn("AddIn", "Could not query ActiveDoc: " + exDoc.Message);
+                }
+
+                // 1. Регистрация интерфейса обратных вызовов (строго типизированный NoPIA COM RCW)
+                bool cbSuccess = false;
+                try
+                {
+                    cbSuccess = _swApp.SetAddinCallbackInfo2(0L, this, _cookie);
+                    AddInLogger.Info("AddIn", "SetAddinCallbackInfo2 result: " + cbSuccess);
                 }
                 catch (Exception exCb2)
                 {
-                    Log("SetAddinCallbackInfo2 threw: " + exCb2.Message + ", trying SetAddinCallbackInfo...");
+                    AddInLogger.Warn("AddIn", "SetAddinCallbackInfo2 threw: " + exCb2.Message + ", falling back to SetAddinCallbackInfo(int)...");
                     try
                     {
-                        bool cbRes1 = _swApp.SetAddinCallbackInfo(0, this, _cookie);
-                        Log("SetAddinCallbackInfo result: " + cbRes1);
+                        cbSuccess = _swApp.SetAddinCallbackInfo(0, this, _cookie);
+                        AddInLogger.Info("AddIn", "SetAddinCallbackInfo result: " + cbSuccess);
                     }
                     catch (Exception exCb1)
                     {
-                        Log("SetAddinCallbackInfo threw: " + exCb1.Message);
+                        AddInLogger.Error("AddIn", "SetAddinCallbackInfo threw: " + exCb1.Message, exCb1);
                     }
                 }
 
                 // 2. Получение диспетчера команд
-                ICommandManager mgr = (ICommandManager)_swApp.GetCommandManager(_cookie);
-                _cmdMgr = mgr;
-                Log("GetCommandManager returned: " + (mgr != null ? "Valid" : "NULL"));
+                ICommandManager mgr = null;
+                try
+                {
+                    mgr = (ICommandManager)_swApp.GetCommandManager(_cookie);
+                    _cmdMgr = mgr;
+                    AddInLogger.Info("AddIn", "GetCommandManager returned: " + (mgr != null ? "Valid (NonNull)" : "NULL"));
+                }
+                catch (Exception exMgr)
+                {
+                    AddInLogger.Error("AddIn", "GetCommandManager threw: " + exMgr.Message, exMgr);
+                    return false;
+                }
 
                 if (mgr != null)
                 {
-                    // В SolidWorks API Title задается как "SW-Спецификация" (без префикса меню).
+                    // В SolidWorks API Title задается как "SW-Спецификация".
                     // Свойство HasMenu = true автоматически размещает подменю в системном меню "Инструменты".
                     int errors = 0;
-                    ICommandGroup cmdGroup = mgr.CreateCommandGroup2(
-                        CommandGroupId,
-                        "SW-Спецификация",
-                        "Редактор и генератор спецификаций",
-                        "Редактор и генератор спецификаций ГОСТ",
-                        -1,
-                        true,
-                        ref errors);
-
-                    Log("CreateCommandGroup2 returned: " + (cmdGroup != null ? "Valid" : "NULL") + ", errors=" + errors);
+                    ICommandGroup cmdGroup = null;
+                    try
+                    {
+                        cmdGroup = mgr.CreateCommandGroup2(
+                            CommandGroupId,
+                            "SW-Спецификация",
+                            "Редактор и генератор спецификаций",
+                            "Редактор и генератор спецификаций ГОСТ",
+                            -1,
+                            true,
+                            ref errors);
+                        AddInLogger.Info("AddIn", string.Format("CreateCommandGroup2 returned: {0}, errors={1}",
+                            cmdGroup != null ? "Valid" : "NULL", errors));
+                    }
+                    catch (Exception exGroup)
+                    {
+                        AddInLogger.Error("AddIn", "CreateCommandGroup2 threw: " + exGroup.Message, exGroup);
+                    }
 
                     if (cmdGroup != null)
                     {
                         cmdGroup.HasMenu = true;
                         cmdGroup.HasToolbar = false;
 
+                        // 1. Открыть спецификацию
                         int c1 = cmdGroup.AddCommandItem2(
                             "Открыть спецификацию...",
                             -1,
@@ -201,8 +433,9 @@ namespace SWSpec.AddIn
                             "", // Без EnableMethod для исключения CHECKS_ENABLE сбоев
                             1,
                             (int)swCommandItemType_e.swMenuItem);
-                        Log("AddCommandItem2(OpenSpecification) returned: " + c1);
+                        AddInLogger.Info("AddIn", "AddCommandItem2(OpenSpecification) returned: " + c1);
 
+                        // 2. Обновить позиции в чертеже
                         int c2 = cmdGroup.AddCommandItem2(
                             "Обновить позиции в чертеже",
                             -1,
@@ -213,42 +446,63 @@ namespace SWSpec.AddIn
                             "", // Без EnableMethod для исключения CHECKS_ENABLE сбоев
                             2,
                             (int)swCommandItemType_e.swMenuItem);
-                        Log("AddCommandItem2(UpdateBOMPositions) returned: " + c2);
+                        AddInLogger.Info("AddIn", "AddCommandItem2(UpdateBOMPositions) returned: " + c2);
+
+                        // 3. Журнал работы (логи)
+                        int c3 = cmdGroup.AddCommandItem2(
+                            "Журнал работы (логи)...",
+                            -1,
+                            "Открыть каталог и журнал работы надстройки для диагностики",
+                            "Журнал работы (логи)",
+                            -1,
+                            "OpenDiagnosticLogs",
+                            "",
+                            3,
+                            (int)swCommandItemType_e.swMenuItem);
+                        AddInLogger.Info("AddIn", "AddCommandItem2(OpenDiagnosticLogs) returned: " + c3);
 
                         bool act = cmdGroup.Activate();
-                        Log("cmdGroup.Activate returned: " + act);
+                        AddInLogger.Info("AddIn", "cmdGroup.Activate returned: " + act);
                     }
                 }
 
-                Log("ConnectToSW SUCCESS.");
+                AddInLogger.Info("AddIn", "<<< ConnectToSW completed successfully.");
                 return true;
             }
             catch (Exception ex)
             {
-                Log("EXCEPTION in ConnectToSW: " + ex.ToString());
+                AddInLogger.Error("AddIn", "FATAL EXCEPTION in ConnectToSW", ex);
                 return false;
             }
         }
 
         public bool DisconnectFromSW()
         {
-            Log("DisconnectFromSW called.");
+            AddInLogger.Info("AddIn", ">>> DisconnectFromSW called.");
             try
             {
                 if (_cmdMgr != null)
                 {
-                    _cmdMgr.RemoveCommandGroup2(CommandGroupId, true);
+                    try
+                    {
+                        _cmdMgr.RemoveCommandGroup2(CommandGroupId, true);
+                        AddInLogger.Info("AddIn", "RemoveCommandGroup2(2026) succeeded.");
+                    }
+                    catch (Exception exRm)
+                    {
+                        AddInLogger.Warn("AddIn", "RemoveCommandGroup2 threw: " + exRm.Message);
+                    }
                     _cmdMgr = null;
                 }
 
                 _swApp = null;
                 GC.Collect();
-                Log("DisconnectFromSW completed.");
+                AddInLogger.Info("AddIn", "<<< DisconnectFromSW completed successfully.");
                 return true;
             }
             catch (Exception ex)
             {
-                Log("EXCEPTION in DisconnectFromSW: " + ex.Message);
+                AddInLogger.Error("AddIn", "EXCEPTION in DisconnectFromSW", ex);
                 return false;
             }
         }
@@ -257,13 +511,47 @@ namespace SWSpec.AddIn
         {
             try
             {
+                AddInLogger.Info("AddIn", "OpenSpecification command invoked by user.");
+                string activeDocPath = "";
+                try
+                {
+                    if (_swApp != null)
+                    {
+                        ModelDoc2 doc = _swApp.IActiveDoc2;
+                        if (doc == null) doc = _swApp.ActiveDoc as ModelDoc2;
+                        if (doc != null)
+                        {
+                            activeDocPath = doc.GetPathName();
+                            AddInLogger.Info("AddIn", "ActiveDoc before launch: '" + activeDocPath + "' (Type=" + doc.GetType() + ")");
+                        }
+                    }
+                }
+                catch (Exception exDoc)
+                {
+                    AddInLogger.Warn("AddIn", "Error querying ActiveDoc before launch: " + exDoc.Message);
+                }
+
                 string exe = FindSWSpecExe();
+                AddInLogger.Info("AddIn", "SWSpec.exe path: " + (exe ?? "NOT FOUND"));
+
                 if (!string.IsNullOrEmpty(exe))
                 {
-                    Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe) });
+                    string args = "";
+                    if (!string.IsNullOrEmpty(activeDocPath))
+                    {
+                        args = "\"" + activeDocPath + "\"";
+                    }
+
+                    ProcessStartInfo psi = new ProcessStartInfo(exe, args)
+                    {
+                        WorkingDirectory = Path.GetDirectoryName(exe)
+                    };
+                    Process p = Process.Start(psi);
+                    AddInLogger.Info("AddIn", "Process started successfully. PID=" + (p != null ? p.Id : -1));
                 }
                 else
                 {
+                    AddInLogger.Error("AddIn", "SWSpec.exe not found on system.");
                     MessageBox.Show(
                         "Исполняемый файл SWSpec.exe не найден.\nПроверьте установку программы в C:\\Program Files\\SWSpec",
                         "SW-Спецификация",
@@ -273,6 +561,7 @@ namespace SWSpec.AddIn
             }
             catch (Exception ex)
             {
+                AddInLogger.Error("AddIn", "EXCEPTION in OpenSpecification", ex);
                 MessageBox.Show(
                     "Ошибка открытия спецификации: " + ex.Message,
                     "SW-Спецификация",
@@ -285,11 +574,27 @@ namespace SWSpec.AddIn
         {
             try
             {
-                if (_swApp == null) return;
-                dynamic sw = _swApp;
-                dynamic doc = sw.ActiveDoc;
-                if (doc == null || (int)doc.GetType() != 3) // swDocDRAWING = 3
+                AddInLogger.Info("AddIn", "UpdateBOMPositions command invoked by user.");
+                if (_swApp == null)
                 {
+                    AddInLogger.Warn("AddIn", "UpdateBOMPositions aborted: _swApp is null.");
+                    return;
+                }
+
+                ModelDoc2 doc = null;
+                try
+                {
+                    doc = _swApp.IActiveDoc2;
+                    if (doc == null) doc = _swApp.ActiveDoc as ModelDoc2;
+                }
+                catch (Exception exDoc)
+                {
+                    AddInLogger.Warn("AddIn", "Failed to get ActiveDoc: " + exDoc.Message);
+                }
+
+                if (doc == null || doc.GetType() != (int)swDocumentTypes_e.swDocDRAWING)
+                {
+                    AddInLogger.Info("AddIn", "ActiveDoc is not a drawing (.slddrw). Type=" + (doc != null ? doc.GetType().ToString() : "null"));
                     MessageBox.Show(
                         "Для расстановки позиций переключитесь на окно чертежа SolidWorks (.slddrw).",
                         "SW-Спецификация",
@@ -298,13 +603,24 @@ namespace SWSpec.AddIn
                     return;
                 }
 
+                string drawingPath = doc.GetPathName();
+                AddInLogger.Info("AddIn", "Target drawing for BOM positions: " + drawingPath);
+
                 string exe = FindSWSpecExe();
+                AddInLogger.Info("AddIn", "SWSpec.exe path: " + (exe ?? "NOT FOUND"));
+
                 if (!string.IsNullOrEmpty(exe))
                 {
-                    Process.Start(new ProcessStartInfo(exe, "--sync-drawing") { WorkingDirectory = Path.GetDirectoryName(exe) });
+                    ProcessStartInfo psi = new ProcessStartInfo(exe, "--sync-drawing")
+                    {
+                        WorkingDirectory = Path.GetDirectoryName(exe)
+                    };
+                    Process p = Process.Start(psi);
+                    AddInLogger.Info("AddIn", "Process started with --sync-drawing. PID=" + (p != null ? p.Id : -1));
                 }
                 else
                 {
+                    AddInLogger.Error("AddIn", "SWSpec.exe not found on system.");
                     MessageBox.Show(
                         "Исполняемый файл SWSpec.exe не найден.\nПроверьте установку программы в C:\\Program Files\\SWSpec",
                         "SW-Спецификация",
@@ -314,11 +630,47 @@ namespace SWSpec.AddIn
             }
             catch (Exception ex)
             {
+                AddInLogger.Error("AddIn", "EXCEPTION in UpdateBOMPositions", ex);
                 MessageBox.Show(
                     "Ошибка расстановки позиций: " + ex.Message,
                     "SW-Спецификация",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
+            }
+        }
+
+        public void OpenDiagnosticLogs()
+        {
+            try
+            {
+                AddInLogger.Info("AddIn", "OpenDiagnosticLogs clicked by user.");
+                string logFile = AddInLogger.PrimaryLogFile;
+                string logDir = AddInLogger.PrimaryLogDirectory;
+
+                // 1. Открытие файла журнала в блокноте
+                if (!string.IsNullOrEmpty(logFile) && File.Exists(logFile))
+                {
+                    Process.Start(new ProcessStartInfo("notepad.exe", "\"" + logFile + "\"") { UseShellExecute = true });
+                }
+                else
+                {
+                    string pdFile = Path.Combine(System.Environment.GetFolderPath(System.Environment.SpecialFolder.CommonApplicationData), "SWSpec", "logs", "addin.log");
+                    if (File.Exists(pdFile))
+                    {
+                        Process.Start(new ProcessStartInfo("notepad.exe", "\"" + pdFile + "\"") { UseShellExecute = true });
+                    }
+                }
+
+                // 2. Открытие каталога журналов в Проводнике
+                if (!string.IsNullOrEmpty(logDir) && Directory.Exists(logDir))
+                {
+                    Process.Start(new ProcessStartInfo("explorer.exe", "\"" + logDir + "\"") { UseShellExecute = true });
+                }
+            }
+            catch (Exception ex)
+            {
+                AddInLogger.Error("AddIn", "Failed to open diagnostic logs", ex);
+                MessageBox.Show("Не удалось открыть журнал работы: " + ex.Message, "SW-Спецификация", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 

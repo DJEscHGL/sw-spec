@@ -113,12 +113,14 @@ Write-Host "Populating installation payload..." -ForegroundColor Yellow
 Copy-Item -Path (Join-Path $rootDir "run_preview.ps1") -Destination (Join-Path $stageDir "run_preview.ps1") -Force
 Copy-Item -Path (Join-Path $rootDir "run_preview.bat") -Destination (Join-Path $stageDir "run_preview.bat") -Force
 
-# Add-In Management scripts (Quick remove / register)
+# Add-In Management scripts (Quick remove / register / logs)
 Copy-Item -Path (Join-Path $rootDir "unregister_addin.bat") -Destination (Join-Path $stageDir "unregister_addin.bat") -Force
 Copy-Item -Path (Join-Path $rootDir "unregister_addin.ps1") -Destination (Join-Path $stageDir "unregister_addin.ps1") -Force
 Copy-Item -Path (Join-Path $rootDir "unregister_addin.reg") -Destination (Join-Path $stageDir "unregister_addin.reg") -Force
 Copy-Item -Path (Join-Path $rootDir "register_addin.bat") -Destination (Join-Path $stageDir "register_addin.bat") -Force
 Copy-Item -Path (Join-Path $rootDir "register_addin.ps1") -Destination (Join-Path $stageDir "register_addin.ps1") -Force
+Copy-Item -Path (Join-Path $rootDir "open_logs.bat") -Destination (Join-Path $stageDir "open_logs.bat") -Force
+Copy-Item -Path (Join-Path $rootDir "open_logs.ps1") -Destination (Join-Path $stageDir "open_logs.ps1") -Force
 
 # Icon and Fonts
 Copy-Item -Path $icoPath -Destination (Join-Path $stageDir "SWSpec.ico") -Force

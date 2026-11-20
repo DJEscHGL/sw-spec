@@ -865,6 +865,23 @@ namespace SWSpec.Installer
 
                 registerHive(RegistryHive.CurrentUser);
                 registerHive(RegistryHive.LocalMachine);
+
+                // 3. Ensure ProgramData\SWSpec\logs directory exists and is writable for all users
+                try
+                {
+                    string pd = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SWSpec", "logs");
+                    if (!Directory.Exists(pd)) Directory.CreateDirectory(pd);
+                    ProcessStartInfo psiAcl = new ProcessStartInfo("icacls.exe", "\"" + Path.GetDirectoryName(pd) + "\" /grant *S-1-5-32-545:(OI)(CI)M /T /Q")
+                    {
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    };
+                    using (Process pAcl = Process.Start(psiAcl))
+                    {
+                        if (pAcl != null) pAcl.WaitForExit(5000);
+                    }
+                }
+                catch { }
             }
             catch { }
         }
@@ -903,6 +920,15 @@ namespace SWSpec.Installer
                     lnk.Description = "Редактор спецификаций";
                     if (File.Exists(icoPath)) lnk.IconLocation = icoPath + ",0";
                     lnk.Save();
+
+                    string logBat = Path.Combine(targetDir, "open_logs.bat");
+                    if (File.Exists(logBat))
+                    {
+                        dynamic lnkLog = shell.CreateShortcut(Path.Combine(menuDir, "Журнал работы (логи).lnk"));
+                        lnkLog.TargetPath = logBat;
+                        lnkLog.WorkingDirectory = targetDir;
+                        lnkLog.Save();
+                    }
 
                     dynamic lnkUn = shell.CreateShortcut(Path.Combine(menuDir, "Удалить " + AppTitle + ".lnk"));
                     lnkUn.TargetPath = Path.Combine(targetDir, "uninstall.exe");
