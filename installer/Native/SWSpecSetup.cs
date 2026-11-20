@@ -577,7 +577,14 @@ namespace SWSpec.Installer
                         string exePath = Path.Combine(txtPath.Text, "SWSpec.exe");
                         if (File.Exists(exePath))
                         {
-                            Process.Start(new ProcessStartInfo(exePath) { WorkingDirectory = txtPath.Text });
+                            try
+                            {
+                                Process.Start(new ProcessStartInfo("explorer.exe", "\"" + exePath + "\"") { UseShellExecute = true });
+                            }
+                            catch
+                            {
+                                Process.Start(new ProcessStartInfo(exePath) { WorkingDirectory = txtPath.Text });
+                            }
                         }
                     }
                     this.Close();
@@ -725,6 +732,7 @@ namespace SWSpec.Installer
             // Register Uninstaller
             if (statusCallback != null) statusCallback("Регистрация деинсталлятора...");
             RegisterUninstall(targetDir);
+            RegisterFileAssociation(targetDir);
 
             // Cleanup legacy prototype and redundant scripts
             string[] legacyFiles = new string[]
@@ -985,6 +993,46 @@ namespace SWSpec.Installer
                         key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
                     }
                 }
+            }
+            catch { }
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        private static extern void SHChangeNotify(uint wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
+
+        private static void RegisterFileAssociation(string targetDir)
+        {
+            try
+            {
+                string exePath = Path.Combine(targetDir, "SWSpec.exe");
+                string icoPath = Path.Combine(targetDir, "SWSpec.ico");
+
+                using (RegistryKey classes = Registry.CurrentUser.CreateSubKey(@"Software\Classes"))
+                {
+                    if (classes != null)
+                    {
+                        using (RegistryKey ext = classes.CreateSubKey(".swspec"))
+                        {
+                            if (ext != null) ext.SetValue("", "SWSpec.Document");
+                        }
+                        using (RegistryKey doc = classes.CreateSubKey("SWSpec.Document"))
+                        {
+                            if (doc != null)
+                            {
+                                doc.SetValue("", "Спецификация изделия (SW-Specification)");
+                                using (RegistryKey icon = doc.CreateSubKey("DefaultIcon"))
+                                {
+                                    if (icon != null) icon.SetValue("", icoPath + ",0");
+                                }
+                                using (RegistryKey cmd = doc.CreateSubKey(@"shell\open\command"))
+                                {
+                                    if (cmd != null) cmd.SetValue("", "\"" + exePath + "\" \"%1\"");
+                                }
+                            }
+                        }
+                    }
+                }
+                SHChangeNotify(0x08000000, 0x0000, IntPtr.Zero, IntPtr.Zero);
             }
             catch { }
         }

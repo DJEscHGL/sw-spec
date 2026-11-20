@@ -2675,12 +2675,14 @@ function Clone-DocMeta($m) {
 
 function Update-WindowTitle() {
     $star = if ($script:isDirty) { "*" } else { "" }
+    $desig = if ($script:docMeta -and $script:docMeta.designation) { [string]$script:docMeta.designation } else { "" }
+    $name  = if ($script:docMeta -and $script:docMeta.name) { [string]$script:docMeta.name } else { "" }
+    $docTitle = if ($desig -and $name) { "$desig $name" } elseif ($desig) { $desig } elseif ($name) { $name } else { "" }
     if ($script:currentFilePath) {
         $leaf = [System.IO.Path]::GetFileName($script:currentFilePath)
         $window.Title = "SW-Specification - [$leaf$star]"
-    } elseif ($script:docMeta -and -not [string]::IsNullOrWhiteSpace($script:docMeta.designation)) {
-        $desig = [string]$script:docMeta.designation
-        $window.Title = "SW-Specification - [$desig$star]"
+    } elseif ($docTitle) {
+        $window.Title = "SW-Specification - [$docTitle$star]"
     } else {
         $window.Title = "SW-Specification$star"
     }
@@ -3284,6 +3286,74 @@ function Confirm-DiscardChanges() {
     return $true
 }
 
+function Get-DefaultDocFileName([string]$extension) {
+    $desig = if ($script:docMeta -and $script:docMeta.designation) { [string]$script:docMeta.designation } else { "" }
+    $name  = if ($script:docMeta -and $script:docMeta.name) { [string]$script:docMeta.name } else { "" }
+    
+    $baseName = if ($desig -and $name) {
+        "сп_${desig}_${name}"
+    } elseif ($desig) {
+        "сп_${desig}"
+    } elseif ($name) {
+        "сп_${name}"
+    } else {
+        "сп_Спецификация"
+    }
+    $clean = ($baseName -replace '[\\/:*?"<>|]', '_').Trim()
+    return "$clean$extension"
+}
+
+function Get-AssemblyInitialDirectory() {
+    if ($script:currentFilePath -and (Test-Path $script:currentFilePath)) {
+        return [System.IO.Path]::GetDirectoryName($script:currentFilePath)
+    }
+    if ($script:docCadSource -and $script:docCadSource.assembly_path -and (Test-Path $script:docCadSource.assembly_path)) {
+        return [System.IO.Path]::GetDirectoryName($script:docCadSource.assembly_path)
+    }
+    if ($script:TargetAssemblyPath -and (Test-Path $script:TargetAssemblyPath)) {
+        return [System.IO.Path]::GetDirectoryName($script:TargetAssemblyPath)
+    }
+    return ""
+}
+
+$script:cachedPython = $null
+function Get-PythonExecutable() {
+    if ($script:cachedPython -and (Test-Path $script:cachedPython)) {
+        return $script:cachedPython
+    }
+    $localPyDir = Join-Path $env:LOCALAPPDATA "Programs\Python"
+    if (Test-Path $localPyDir) {
+        $found = Get-ChildItem -Path $localPyDir -Filter "python.exe" -Recurse -Depth 2 -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -notmatch "WindowsApps" } |
+            Sort-Object -Property LastWriteTime -Descending | Select-Object -First 1
+        if ($found) {
+            $script:cachedPython = $found.FullName
+            return $script:cachedPython
+        }
+    }
+    $cmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($cmd -and $cmd.Source -and (Test-Path $cmd.Source) -and $cmd.Source -notmatch "WindowsApps") {
+        $script:cachedPython = $cmd.Source
+        return $script:cachedPython
+    }
+    $pfCandidates = @(
+        "C:\Program Files\Python313\python.exe",
+        "C:\Program Files\Python312\python.exe",
+        "C:\Program Files\Python311\python.exe",
+        "C:\Program Files\Python310\python.exe",
+        "C:\Python313\python.exe",
+        "C:\Python312\python.exe",
+        "C:\Python311\python.exe"
+    )
+    foreach ($cand in $pfCandidates) {
+        if (Test-Path $cand) {
+            $script:cachedPython = $cand
+            return $script:cachedPython
+        }
+    }
+    return "python"
+}
+
 function Invoke-SaveDocument([bool]$forceDialog = $false) {
     Commit-GridEdits
     $targetPath = $script:currentFilePath
@@ -3291,8 +3361,9 @@ function Invoke-SaveDocument([bool]$forceDialog = $false) {
         $sfd = New-Object Microsoft.Win32.SaveFileDialog
         $sfd.Filter = "SW-Specification (*.swspec)|*.swspec|JSON (*.json)|*.json|All Files (*.*)|*.*"
         $sfd.DefaultExt = ".swspec"
-        $defaultDesig = if ($script:docMeta -and $script:docMeta.designation) { [string]$script:docMeta.designation } else { "specification" }
-        $sfd.FileName = if ($targetPath) { [System.IO.Path]::GetFileName($targetPath) } else { "$defaultDesig.swspec" }
+        $initDir = Get-AssemblyInitialDirectory
+        if ($initDir) { $sfd.InitialDirectory = $initDir }
+        $sfd.FileName = if ($targetPath) { [System.IO.Path]::GetFileName($targetPath) } else { Get-DefaultDocFileName ".swspec" }
         $sfd.Title = "Save Specification (.swspec)"
         if ($sfd.ShowDialog() -ne $true) { return $false }
         $targetPath = $sfd.FileName
@@ -3318,7 +3389,7 @@ function Start-PreviewDaemon() {
     if (-not (Test-Path $script:pyScript)) { return $false }
     try {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
-        $psi.FileName = "python"
+        $psi.FileName = Get-PythonExecutable
         $psi.Arguments = "`"$($script:pyScript)`" --daemon"
         $psi.UseShellExecute = $false
         $psi.CreateNoWindow = $true
@@ -5094,8 +5165,10 @@ function Invoke-FormatSpecification() {
     }
 
     # Step 3: Auto-wrap long Name / Designation into WrappedContinuation rows without breaking words
-    $maxNameChars  = 25
-    $maxDesigChars = 28
+    # Column "Наименование" has 70 mm width (~36-40 characters in GOST Type A).
+    # Using 36 characters prevents breaking standard hardware descriptions like "Гайка М10.096 ГОСТ 5915-70".
+    $maxNameChars  = 36
+    $maxDesigChars = 30
     $finalRows = New-Object System.Collections.ArrayList
     $wrappedCount = 0
 
@@ -5148,6 +5221,7 @@ function Invoke-FormatSpecification() {
     $script:allRows.Clear()
     foreach ($item in $finalRows) { $script:allRows.Add($item) | Out-Null }
     Sync-GridMetadata $true
+    Update-SheetView $true
     $st = if ($script:lang.PSObject.Properties["Status"]) { $script:lang.Status } else { $null }
     $txtCadStatus.Text = [string]::Format((Get-LocStr $st "FormattedFmt" "Formatted: pos. 1..{0}, wrapped: {1}"), ($posNum - 1), $wrappedCount)
 }
@@ -5889,6 +5963,7 @@ $window.Add_PreviewKeyDown({
     $shift = ($mods -band [System.Windows.Input.ModifierKeys]::Shift) -ne 0
     $alt = ($mods -band [System.Windows.Input.ModifierKeys]::Alt) -ne 0
     $k = if ($e.Key -eq [System.Windows.Input.Key]::System) { $e.SystemKey } else { $e.Key }
+    if ($k -eq [System.Windows.Input.Key]::Snapshot) { return }
 
     if ($ctrl -and $shift -and $k -eq [System.Windows.Input.Key]::S) {
         $e.Handled = $true; Invoke-SaveDocument $true | Out-Null
@@ -5958,8 +6033,9 @@ $btnPdf.Add_Click({
     $sfd = New-Object Microsoft.Win32.SaveFileDialog
     $sfd.Filter = "PDF Files (*.pdf)|*.pdf|All Files (*.*)|*.*"
     $sfd.DefaultExt = ".pdf"
-    $defaultDesig = if ($script:docMeta -and $script:docMeta.designation) { [string]$script:docMeta.designation } else { "ABVG.301182.001" }
-    $sfd.FileName = "$defaultDesig.pdf"
+    $initDir = Get-AssemblyInitialDirectory
+    if ($initDir) { $sfd.InitialDirectory = $initDir }
+    $sfd.FileName = Get-DefaultDocFileName ".pdf"
     $sfd.Title = "Save Specification as PDF"
     if ($sfd.ShowDialog() -eq $true) {
         $pdfPath = $sfd.FileName
@@ -5981,9 +6057,22 @@ $btnPdf.Add_Click({
                 lang = $script:currentLangCode
                 data = $liveJson
             }
+            $pErr = ""
             if (-not ($resp -and $resp.status -eq "ok") -or -not (Test-Path $tmpPdf)) {
-                $args = "`"$($script:pyScript)`" --out `"$tmpPdf`" --lang $($script:currentLangCode) --data `"$liveJson`""
-                Start-Process python -ArgumentList $args -WindowStyle Hidden -Wait | Out-Null
+                $pyExe = Get-PythonExecutable
+                Write-AppLog "INFO " "PDF" "Invoking fallback Python PDF export via: $pyExe"
+                $psiExport = New-Object System.Diagnostics.ProcessStartInfo
+                $psiExport.FileName = $pyExe
+                $psiExport.Arguments = "`"$($script:pyScript)`" --out `"$tmpPdf`" --lang $($script:currentLangCode) --data `"$liveJson`""
+                $psiExport.UseShellExecute = $false
+                $psiExport.CreateNoWindow = $true
+                $psiExport.RedirectStandardError = $true
+                $pExport = [System.Diagnostics.Process]::Start($psiExport)
+                $pErr = $pExport.StandardError.ReadToEnd()
+                $pExport.WaitForExit(30000)
+                if ($pErr) {
+                    Write-AppLog "WARN " "PDF" "Python export stderr: $pErr"
+                }
             }
 
             if (Test-Path $tmpPdf) {
@@ -5996,7 +6085,9 @@ $btnPdf.Add_Click({
                     [System.Windows.MessageBox]::Show("Cannot overwrite target PDF file (it may be open in another program). Close it or choose another filename.", "Export PDF", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
                 }
             } else {
-                [System.Windows.MessageBox]::Show("PDF generation failed.", "Export PDF", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
+                $errDetail = if ($pErr) { "`n`n" + $pErr.Trim() } else { "" }
+                Write-AppLog "ERROR" "PDF" "PDF generation failed for $pdfPath. $pErr"
+                [System.Windows.MessageBox]::Show("PDF generation failed.$errDetail", "Export PDF", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
             }
         } else {
             [System.Windows.MessageBox]::Show("export_pdf.py not found in: $($script:pyScript)", "Export PDF", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
@@ -6153,7 +6244,11 @@ $window.Add_Loaded({
                     } elseif ($ipcCmd.action -eq "read-assembly") {
                         Invoke-ReadFromSolidWorks $ipcCmd.targetPath
                     } elseif ($ipcCmd.action -eq "open-spec" -and $ipcCmd.targetPath -and (Test-Path $ipcCmd.targetPath)) {
-                        Open-SpecificationFile $ipcCmd.targetPath
+                        if ($ipcCmd.targetPath.EndsWith(".json", [System.StringComparison]::OrdinalIgnoreCase) -and ($ipcCmd.targetPath -match "cad_transfer" -or $ipcCmd.targetPath -match "transfer")) {
+                            Invoke-LoadCadTransfer $ipcCmd.targetPath
+                        } else {
+                            Invoke-OpenDocument $ipcCmd.targetPath
+                        }
                     }
                 }
             }

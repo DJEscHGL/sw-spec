@@ -241,7 +241,7 @@ namespace SWSpec.Launcher
                             action = "load-transfer";
                             if (i + 1 < args.Length && !args[i + 1].StartsWith("-") && !args[i + 1].StartsWith("/"))
                             {
-                                targetPath = args[i + 1];
+                                targetPath = args[++i];
                             }
                         }
                         else if (string.Equals(a, "--read-assembly", StringComparison.OrdinalIgnoreCase) ||
@@ -251,7 +251,7 @@ namespace SWSpec.Launcher
                             action = "read-assembly";
                             if (i + 1 < args.Length && !args[i + 1].StartsWith("-") && !args[i + 1].StartsWith("/"))
                             {
-                                targetPath = args[i + 1];
+                                targetPath = args[++i];
                             }
                         }
                         else if (a.EndsWith(".swspec", StringComparison.OrdinalIgnoreCase) ||
@@ -350,6 +350,8 @@ namespace SWSpec.Launcher
                 MessageBox.Show("Не найден рабочий скрипт приложения SWSpec.App.ps1:\n" + scriptPath, "SW-Specification", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
+
+            try { RegisterFileAssociation(baseDir); } catch { }
 
             string extraArgs = FormatCommandLineArguments(args);
             ProcessStartInfo psi = new ProcessStartInfo();
@@ -566,6 +568,53 @@ namespace SWSpec.Launcher
                 message = "Ошибка удаления плагина: " + ex.Message;
                 LauncherLogger.Error("Registry", "UnregisterAddIn failed", ex);
                 return false;
+            }
+        }
+
+        [DllImport("shell32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        private static extern void SHChangeNotify(uint wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
+
+        public static void RegisterFileAssociation(string baseDir)
+        {
+            try
+            {
+                string exePath = Path.Combine(baseDir, "SWSpec.exe");
+                string icoPath = Path.Combine(baseDir, "SWSpec.ico");
+                if (!File.Exists(icoPath))
+                {
+                    icoPath = Path.Combine(baseDir, "src\\SWSpec.UI\\Assets\\Icons\\SWSpec.ico");
+                }
+
+                using (RegistryKey classes = Registry.CurrentUser.CreateSubKey(@"Software\Classes"))
+                {
+                    if (classes != null)
+                    {
+                        using (RegistryKey ext = classes.CreateSubKey(".swspec"))
+                        {
+                            if (ext != null) ext.SetValue("", "SWSpec.Document");
+                        }
+                        using (RegistryKey doc = classes.CreateSubKey("SWSpec.Document"))
+                        {
+                            if (doc != null)
+                            {
+                                doc.SetValue("", "Спецификация изделия (SW-Specification)");
+                                using (RegistryKey icon = doc.CreateSubKey("DefaultIcon"))
+                                {
+                                    if (icon != null) icon.SetValue("", icoPath + ",0");
+                                }
+                                using (RegistryKey cmd = doc.CreateSubKey(@"shell\open\command"))
+                                {
+                                    if (cmd != null) cmd.SetValue("", "\"" + exePath + "\" \"%1\"");
+                                }
+                            }
+                        }
+                    }
+                }
+                SHChangeNotify(0x08000000, 0x0000, IntPtr.Zero, IntPtr.Zero);
+            }
+            catch (Exception ex)
+            {
+                LauncherLogger.Warn("Registry", "Failed to register .swspec file association: " + ex.Message);
             }
         }
 

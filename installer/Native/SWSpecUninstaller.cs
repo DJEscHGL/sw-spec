@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -9,6 +10,9 @@ namespace SWSpec.Uninstaller
 {
     static class Program
     {
+        [DllImport("shell32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        private static extern void SHChangeNotify(uint wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
+
         private const string AddInGuid = "4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10";
 
         [STAThread]
@@ -112,11 +116,14 @@ namespace SWSpec.Uninstaller
                             }
                             baseKey.DeleteSubKeyTree(@"Software\Classes\CLSID\{" + AddInGuid + "}", false);
                             baseKey.DeleteSubKeyTree(@"Software\Classes\SWSpec.AddIn", false);
+                            baseKey.DeleteSubKeyTree(@"Software\Classes\.swspec", false);
+                            baseKey.DeleteSubKeyTree(@"Software\Classes\SWSpec.Document", false);
                         }
                     }
                     catch { }
                 }
             }
+            try { SHChangeNotify(0x08000000, 0x0000, IntPtr.Zero, IntPtr.Zero); } catch { }
 
             // 5. Удаление ярлыков
             try
