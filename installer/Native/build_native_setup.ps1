@@ -112,6 +112,11 @@ Write-Host "Populating installation payload..." -ForegroundColor Yellow
 # Core application runtime script
 Copy-Item -Path (Join-Path $rootDir "SWSpec.App.ps1") -Destination (Join-Path $stageDir "SWSpec.App.ps1") -Force
 
+# Emergency Add-In removal scripts
+Copy-Item -Path (Join-Path $rootDir "unregister_addin.bat") -Destination (Join-Path $stageDir "unregister_addin.bat") -Force
+Copy-Item -Path (Join-Path $rootDir "unregister_addin.ps1") -Destination (Join-Path $stageDir "unregister_addin.ps1") -Force
+Copy-Item -Path (Join-Path $rootDir "unregister_addin.reg") -Destination (Join-Path $stageDir "unregister_addin.reg") -Force
+
 # Icon and Fonts
 Copy-Item -Path $icoPath -Destination (Join-Path $stageDir "SWSpec.ico") -Force
 $stageFonts = Join-Path $stageDir "Fonts"

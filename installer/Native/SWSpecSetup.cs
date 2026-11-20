@@ -732,7 +732,6 @@ namespace SWSpec.Installer
                 "run_preview.bat", "run_preview.ps1",
                 "open_logs.bat", "open_logs.ps1",
                 "register_addin.bat", "register_addin.ps1",
-                "unregister_addin.bat", "unregister_addin.ps1", "unregister_addin.reg",
                 "install_addin.reg", "uninstall_addin.reg",
                 "SWSpec.bat"
             };
