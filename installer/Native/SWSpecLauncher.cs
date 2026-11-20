@@ -138,6 +138,135 @@ namespace SWSpec.Launcher
         [DllImport("shell32.dll", SetLastError = true)]
         private static extern void SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string AppID);
 
+        [DllImport("user32.dll")]
+        private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+        private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
+        private static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder lpString, int nMaxCount);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool BringWindowToTop(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+
+        private static IntPtr FindExistingAppWindow()
+        {
+            IntPtr foundHwnd = IntPtr.Zero;
+            try
+            {
+                EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
+                {
+                    if (!IsWindowVisible(hWnd)) return true;
+                    System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
+                    GetWindowText(hWnd, sb, sb.Capacity);
+                    string title = sb.ToString();
+                    if (!string.IsNullOrEmpty(title) && title.StartsWith("SW-Specification", StringComparison.OrdinalIgnoreCase))
+                    {
+                        foundHwnd = hWnd;
+                        return false;
+                    }
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch { }
+            return foundHwnd;
+        }
+
+        private static void ActivateWindow(IntPtr hWnd)
+        {
+            try
+            {
+                ShowWindow(hWnd, 9); // SW_RESTORE
+                BringWindowToTop(hWnd);
+                IntPtr foreHwnd = GetForegroundWindow();
+                uint forePid;
+                uint foreThread = GetWindowThreadProcessId(foreHwnd, out forePid);
+                uint currentThread = GetCurrentThreadId();
+                if (foreThread != currentThread)
+                {
+                    AttachThreadInput(currentThread, foreThread, true);
+                    SetForegroundWindow(hWnd);
+                    AttachThreadInput(currentThread, foreThread, false);
+                }
+                else
+                {
+                    SetForegroundWindow(hWnd);
+                }
+            }
+            catch { }
+        }
+
+        private static void SendIpcCommand(string[] args)
+        {
+            try
+            {
+                string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string ipcDir = Path.Combine(local, "SWSpec");
+                if (!Directory.Exists(ipcDir)) Directory.CreateDirectory(ipcDir);
+                string ipcFile = Path.Combine(ipcDir, "ipc_command.json");
+
+                string action = "activate";
+                string targetPath = "";
+
+                if (args != null && args.Length > 0)
+                {
+                    for (int i = 0; i < args.Length; i++)
+                    {
+                        string a = args[i];
+                        if (string.Equals(a, "--read-assembly", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(a, "/read-assembly", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(a, "--from-cad", StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(a, "--transfer", StringComparison.OrdinalIgnoreCase))
+                        {
+                            action = "read-assembly";
+                            if (i + 1 < args.Length && !args[i + 1].StartsWith("-") && !args[i + 1].StartsWith("/"))
+                            {
+                                targetPath = args[i + 1];
+                            }
+                        }
+                        else if (a.EndsWith(".swspec", StringComparison.OrdinalIgnoreCase) ||
+                                 a.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                        {
+                            action = "open-spec";
+                            targetPath = a;
+                        }
+                    }
+                }
+
+                string json = string.Format(
+                    "{{\r\n  \"timestamp\": \"{0:o}\",\r\n  \"action\": \"{1}\",\r\n  \"targetPath\": \"{2}\"\r\n}}",
+                    DateTime.Now, action, targetPath.Replace("\\", "\\\\").Replace("\"", "\\\""));
+
+                File.WriteAllText(ipcFile, json, System.Text.Encoding.UTF8);
+                LauncherLogger.Info("IPC", "Wrote IPC command to " + ipcFile + ": Action=" + action + ", Target=" + targetPath);
+            }
+            catch (Exception ex)
+            {
+                LauncherLogger.Error("IPC", "Failed to write IPC command", ex);
+            }
+        }
+
         [STAThread]
         static int Main(string[] args)
         {
@@ -188,6 +317,16 @@ namespace SWSpec.Launcher
                     GenerateRegScripts(AppDomain.CurrentDomain.BaseDirectory);
                     return 0;
                 }
+            }
+
+            // Single-Instance Check: If SW-Specification is already running, forward IPC command & bring to front
+            IntPtr existingHwnd = FindExistingAppWindow();
+            if (existingHwnd != IntPtr.Zero)
+            {
+                LauncherLogger.Info("Launcher", "Existing SW-Specification window found (hWnd=0x" + existingHwnd.ToString("X") + "). Forwarding IPC command and activating.");
+                SendIpcCommand(args);
+                ActivateWindow(existingHwnd);
+                return 0;
             }
 
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;

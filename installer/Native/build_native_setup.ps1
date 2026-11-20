@@ -29,6 +29,11 @@ if (-not (Test-Path $fontPath)) {
     throw "Font not found at: $fontPath"
 }
 
+$manifestPath = Join-Path $scriptDir "app.manifest"
+if (-not (Test-Path $manifestPath)) {
+    throw "Application manifest not found at: $manifestPath"
+}
+
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host " Building SW-Specification Native GUI Installer           " -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
@@ -48,12 +53,15 @@ $cscArgs = @(
     "/optimize+",
     "/platform:x64",
     "/win32icon:$icoPath",
+    "/win32manifest:$manifestPath",
     "/out:$launcherOut",
     "/r:System.Windows.Forms.dll,System.Drawing.dll",
     "$launcherCs"
 )
 & $csc $cscArgs
 if ($LASTEXITCODE -ne 0) { throw "Compilation of SWSpec.exe failed!" }
+Copy-Item -Path $launcherOut -Destination (Join-Path $scriptDir "SWSpec.exe") -Force
+Copy-Item -Path $launcherOut -Destination (Join-Path $rootDir "SWSpec.exe") -Force
 
 # 3. Compile uninstall.exe (Uninstaller)
 Write-Host "Compiling uninstall.exe..." -ForegroundColor Yellow
@@ -64,12 +72,15 @@ $cscArgs = @(
     "/optimize+",
     "/platform:x64",
     "/win32icon:$icoPath",
+    "/win32manifest:$manifestPath",
     "/out:$uninstallerOut",
     "/r:System.Windows.Forms.dll,System.Drawing.dll",
     "$uninstallerCs"
 )
 & $csc $cscArgs
 if ($LASTEXITCODE -ne 0) { throw "Compilation of uninstall.exe failed!" }
+Copy-Item -Path $uninstallerOut -Destination (Join-Path $scriptDir "uninstall.exe") -Force
+Copy-Item -Path $uninstallerOut -Destination (Join-Path $rootDir "uninstall.exe") -Force
 
 # 4. Compile SWSpec.AddIn.dll (SolidWorks COM Add-In)
 Write-Host "Compiling SWSpec.AddIn.dll..." -ForegroundColor Yellow
@@ -101,6 +112,7 @@ $cscArgs = @(
 & $csc $cscArgs
 if ($LASTEXITCODE -ne 0) { throw "Compilation of SWSpec.AddIn.dll failed!" }
 Copy-Item -Path $addinOut -Destination (Join-Path $scriptDir "SWSpec.AddIn.dll") -Force
+Copy-Item -Path $addinOut -Destination (Join-Path $rootDir "SWSpec.AddIn.dll") -Force
 
 # 5. Generate Registry Scripts
 Write-Host "Generating Add-In registry scripts..." -ForegroundColor Yellow
@@ -156,6 +168,7 @@ $cscArgs = @(
     "/optimize+",
     "/platform:x64",
     "/win32icon:$icoPath",
+    "/win32manifest:$manifestPath",
     "/resource:$icoPath,AppIcon",
     "/resource:$zipPath,Payload",
     "/r:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationCore.dll",

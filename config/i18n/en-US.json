@@ -186,8 +186,8 @@
     ]
   },
   "Tabs": {
-    "Editor": "📊 Table Editor",
-    "Sheet": "📐 1:1 Specification Sheet"
+    "Editor": "Table Editor",
+    "Sheet": "1:1 Specification Sheet"
   },
   "Table": {
     "ColRowNum": "Row",
