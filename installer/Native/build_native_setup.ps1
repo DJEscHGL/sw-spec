@@ -109,20 +109,8 @@ Write-Host "Generating Add-In registry scripts..." -ForegroundColor Yellow
 # 6. Populate Payload
 Write-Host "Populating installation payload..." -ForegroundColor Yellow
 
-# Core application runtime scripts
+# Core application runtime script
 Copy-Item -Path (Join-Path $rootDir "SWSpec.App.ps1") -Destination (Join-Path $stageDir "SWSpec.App.ps1") -Force
-Copy-Item -Path (Join-Path $rootDir "SWSpec.bat") -Destination (Join-Path $stageDir "SWSpec.bat") -Force
-Copy-Item -Path (Join-Path $rootDir "run_preview.ps1") -Destination (Join-Path $stageDir "run_preview.ps1") -Force
-Copy-Item -Path (Join-Path $rootDir "run_preview.bat") -Destination (Join-Path $stageDir "run_preview.bat") -Force
-
-# Add-In Management scripts (Quick remove / register / logs)
-Copy-Item -Path (Join-Path $rootDir "unregister_addin.bat") -Destination (Join-Path $stageDir "unregister_addin.bat") -Force
-Copy-Item -Path (Join-Path $rootDir "unregister_addin.ps1") -Destination (Join-Path $stageDir "unregister_addin.ps1") -Force
-Copy-Item -Path (Join-Path $rootDir "unregister_addin.reg") -Destination (Join-Path $stageDir "unregister_addin.reg") -Force
-Copy-Item -Path (Join-Path $rootDir "register_addin.bat") -Destination (Join-Path $stageDir "register_addin.bat") -Force
-Copy-Item -Path (Join-Path $rootDir "register_addin.ps1") -Destination (Join-Path $stageDir "register_addin.ps1") -Force
-Copy-Item -Path (Join-Path $rootDir "open_logs.bat") -Destination (Join-Path $stageDir "open_logs.bat") -Force
-Copy-Item -Path (Join-Path $rootDir "open_logs.ps1") -Destination (Join-Path $stageDir "open_logs.ps1") -Force
 
 # Icon and Fonts
 Copy-Item -Path $icoPath -Destination (Join-Path $stageDir "SWSpec.ico") -Force
@@ -200,18 +188,15 @@ if (-not $SkipTest) {
         
         $requiredFiles = @(
             "SWSpec.exe",
+            "SWSpec.App.ps1",
             "SWSpec.AddIn.dll",
             "uninstall.exe",
-            "run_preview.ps1",
-            "run_preview.bat",
             "SWSpec.ico",
             "Fonts\GOST-TypeA.ttf",
             "config\settings.json",
             "config\i18n\ru-RU.json",
             "config\profiles\default.json",
-            "config\templates\gost_2_106_a4_vector.json",
-            "install_addin.reg",
-            "uninstall_addin.reg"
+            "config\templates\gost_2_106_a4_vector.json"
         )
         
         foreach ($rf in $requiredFiles) {

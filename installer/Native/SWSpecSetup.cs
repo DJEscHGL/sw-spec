@@ -725,6 +725,26 @@ namespace SWSpec.Installer
             // Register Uninstaller
             if (statusCallback != null) statusCallback("Регистрация деинсталлятора...");
             RegisterUninstall(targetDir);
+
+            // Cleanup legacy prototype and redundant scripts
+            string[] legacyFiles = new string[]
+            {
+                "run_preview.bat", "run_preview.ps1",
+                "open_logs.bat", "open_logs.ps1",
+                "register_addin.bat", "register_addin.ps1",
+                "unregister_addin.bat", "unregister_addin.ps1", "unregister_addin.reg",
+                "install_addin.reg", "uninstall_addin.reg",
+                "SWSpec.bat"
+            };
+            foreach (string lf in legacyFiles)
+            {
+                try
+                {
+                    string full = Path.Combine(targetDir, lf);
+                    if (File.Exists(full)) File.Delete(full);
+                }
+                catch { }
+            }
         }
 
         private static void InstallFont(string targetDir)
@@ -921,14 +941,13 @@ namespace SWSpec.Installer
                     if (File.Exists(icoPath)) lnk.IconLocation = icoPath + ",0";
                     lnk.Save();
 
-                    string logBat = Path.Combine(targetDir, "open_logs.bat");
-                    if (File.Exists(logBat))
-                    {
-                        dynamic lnkLog = shell.CreateShortcut(Path.Combine(menuDir, "Журнал работы (логи).lnk"));
-                        lnkLog.TargetPath = logBat;
-                        lnkLog.WorkingDirectory = targetDir;
-                        lnkLog.Save();
-                    }
+                    dynamic lnkLog = shell.CreateShortcut(Path.Combine(menuDir, "Журнал работы (логи).lnk"));
+                    lnkLog.TargetPath = exePath;
+                    lnkLog.Arguments = "--logs";
+                    lnkLog.WorkingDirectory = targetDir;
+                    lnkLog.Description = "Диагностические журналы SW-Specification";
+                    if (File.Exists(icoPath)) lnkLog.IconLocation = icoPath + ",0";
+                    lnkLog.Save();
 
                     dynamic lnkUn = shell.CreateShortcut(Path.Combine(menuDir, "Удалить " + AppTitle + ".lnk"));
                     lnkUn.TargetPath = Path.Combine(targetDir, "uninstall.exe");
