@@ -105,10 +105,11 @@ namespace SWSpec.Launcher
                 {
                     try
                     {
+                        string tlb = Path.ChangeExtension(dllPath, ".tlb");
                         ProcessStartInfo psi = new ProcessStartInfo
                         {
                             FileName = regasm,
-                            Arguments = "/codebase /silent \"" + dllPath + "\"",
+                            Arguments = "/codebase /tlb:\"" + tlb + "\" /silent \"" + dllPath + "\"",
                             UseShellExecute = false,
                             CreateNoWindow = true
                         };

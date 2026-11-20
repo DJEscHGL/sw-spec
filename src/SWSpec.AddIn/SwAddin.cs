@@ -19,7 +19,7 @@ namespace SWSpec.AddIn;
 /// </summary>
 [Guid(AddInRegistry.AddInGuid)]
 [ComVisible(true)]
-[ClassInterface(ClassInterfaceType.None)]
+[ClassInterface(ClassInterfaceType.AutoDispatch)]
 [DisplayName(AddInRegistry.DefaultTitle)]
 [Description(AddInRegistry.DefaultDescription)]
 public class SwAddin : ISwAddin
@@ -207,24 +207,9 @@ public class SwAddin : ISwAddin
 
     #region Enable Methods (Управление активностью пунктов меню)
 
-    public int EnableForAssemblyOrDrawing()
-    {
-        if (_iSwApp == null) return 0;
-        var doc = _iSwApp.ActiveDoc as IModelDoc2;
-        if (doc == null) return 0;
+    public int EnableForAssemblyOrDrawing() => 1;
 
-        var type = (swDocumentTypes_e)doc.GetType();
-        return (type == swDocumentTypes_e.swDocASSEMBLY || type == swDocumentTypes_e.swDocDRAWING) ? 1 : 0;
-    }
-
-    public int EnableForDrawing()
-    {
-        if (_iSwApp == null) return 0;
-        var doc = _iSwApp.ActiveDoc as IModelDoc2;
-        if (doc == null) return 0;
-
-        return doc.GetType() == (int)swDocumentTypes_e.swDocDRAWING ? 1 : 0;
-    }
+    public int EnableForDrawing() => 1;
 
     public int EnableAlways() => 1;
 
@@ -256,7 +241,7 @@ public class SwAddin : ISwAddin
             -1,
             "Открыть или создать спецификацию для активного документа",
             "Редактировать спецификацию",
-            0,
+            -1,
             nameof(EditSpecification),
             nameof(EnableForAssemblyOrDrawing),
             1,
@@ -267,7 +252,7 @@ public class SwAddin : ISwAddin
             -1,
             "Синхронизировать свойства компонентов сборки",
             "Синхронизировать свойства",
-            1,
+            -1,
             nameof(SyncProperties),
             nameof(EnableForAssemblyOrDrawing),
             2,
@@ -278,7 +263,7 @@ public class SwAddin : ISwAddin
             -1,
             "Расставить или обновить позиции в активном чертеже",
             "Расставить позиции в чертеже",
-            2,
+            -1,
             nameof(UpdateBOMTable),
             nameof(EnableForDrawing),
             3,
@@ -289,7 +274,7 @@ public class SwAddin : ISwAddin
             -1,
             "Настройки профилей и параметров спецификации",
             "Настройки",
-            3,
+            -1,
             nameof(OpenSettings),
             nameof(EnableAlways),
             4,

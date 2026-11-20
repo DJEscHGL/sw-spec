@@ -24,7 +24,7 @@ namespace SWSpec.AddIn
 
     [Guid("4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10")]
     [ComVisible(true)]
-    [ClassInterface(ClassInterfaceType.None)]
+    [ClassInterface(ClassInterfaceType.AutoDispatch)]
     [ProgId("SWSpec.AddIn")]
     public class SwAddin : ISwAddin
     {
@@ -158,7 +158,7 @@ namespace SWSpec.AddIn
                             -1,
                             "Открыть или создать спецификацию для активного документа",
                             "Открыть спецификацию",
-                            0,
+                            -1,
                             "OpenSpecification",
                             "EnableForAssemblyOrDrawing",
                             1,
@@ -169,7 +169,7 @@ namespace SWSpec.AddIn
                             -1,
                             "Расставить или обновить позиции в активном чертеже",
                             "Обновить позиции в чертеже",
-                            1,
+                            -1,
                             "UpdateBOMPositions",
                             "EnableForDrawing",
                             2,
@@ -178,47 +178,6 @@ namespace SWSpec.AddIn
                         cmdGroup.Activate();
                     }
                 }
-
-                // Регистрация выпадающего меню под «Инструменты -> SW-Спецификация»
-                try
-                {
-                    string lang = "russian";
-                    try { lang = (string)sw.GetCurrentLanguage(); } catch { }
-                    string toolsMenuName = (lang != null && lang.IndexOf("russ", StringComparison.OrdinalIgnoreCase) >= 0) ? "Инструменты" : "Tools";
-                    string menuPrefix = toolsMenuName + "/SW-Спецификация/";
-
-                    int[] docTypes = new int[] { 0, 1, 2, 3 };
-                    foreach (int dt in docTypes)
-                    {
-                        try
-                        {
-                            sw.AddMenuItem5(
-                                dt,
-                                _cookie,
-                                menuPrefix + "Открыть спецификацию...@Инструменты",
-                                -1,
-                                "OpenSpecification",
-                                "EnableForAssemblyOrDrawing",
-                                "Открыть или создать спецификацию",
-                                "");
-
-                            if (dt == 0 || dt == 3)
-                            {
-                                sw.AddMenuItem5(
-                                    dt,
-                                    _cookie,
-                                    menuPrefix + "Обновить позиции в чертеже@Инструменты",
-                                    -1,
-                                    "UpdateBOMPositions",
-                                    "EnableForDrawing",
-                                    "Обновить позиции в активном чертеже",
-                                    "");
-                            }
-                        }
-                        catch { }
-                    }
-                }
-                catch { }
 
                 return true;
             }
@@ -237,21 +196,6 @@ namespace SWSpec.AddIn
                     dynamic mgr = _cmdMgr;
                     mgr.RemoveCommandGroup2(CommandGroupId, true);
                     _cmdMgr = null;
-                }
-
-                if (_swApp != null)
-                {
-                    dynamic sw = _swApp;
-                    try
-                    {
-                        int[] docTypes = new int[] { 0, 1, 2, 3 };
-                        foreach (int dt in docTypes)
-                        {
-                            sw.RemoveMenuPopupItem2(dt, _cookie, "Инструменты/SW-Спецификация", "");
-                            sw.RemoveMenuPopupItem2(dt, _cookie, "Tools/SW-Спецификация", "");
-                        }
-                    }
-                    catch { }
                 }
 
                 _swApp = null;
@@ -335,29 +279,12 @@ namespace SWSpec.AddIn
 
         public int EnableForAssemblyOrDrawing()
         {
-            try
-            {
-                if (_swApp == null) return 1;
-                dynamic sw = _swApp;
-                dynamic doc = sw.ActiveDoc;
-                if (doc == null) return 1;
-                int t = (int)doc.GetType();
-                return (t == 1 || t == 2 || t == 3) ? 1 : 0;
-            }
-            catch { return 1; }
+            return 1;
         }
 
         public int EnableForDrawing()
         {
-            try
-            {
-                if (_swApp == null) return 0;
-                dynamic sw = _swApp;
-                dynamic doc = sw.ActiveDoc;
-                if (doc == null) return 0;
-                return ((int)doc.GetType() == 3) ? 1 : 0; // swDocDRAWING = 3
-            }
-            catch { return 0; }
+            return 1;
         }
 
         private static string FindSWSpecExe()
