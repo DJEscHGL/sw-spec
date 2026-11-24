@@ -399,6 +399,44 @@ public static class SWSpecCadHelper
         try
         {
             Type docType = doc.GetType();
+
+            // 1. Direct GetCustomInfoValue(config, prop)
+            if (!string.IsNullOrEmpty(configName))
+            {
+                try
+                {
+                    object v = docType.InvokeMember("GetCustomInfoValue",
+                        BindingFlags.InvokeMethod, null, doc, new object[] { configName, propName });
+                    if (v != null && !string.IsNullOrEmpty(v.ToString())) return v.ToString().Trim();
+                }
+                catch { }
+            }
+
+            // Global GetCustomInfoValue("", prop)
+            try
+            {
+                object g = docType.InvokeMember("GetCustomInfoValue",
+                    BindingFlags.InvokeMethod, null, doc, new object[] { "", propName });
+                if (g != null && !string.IsNullOrEmpty(g.ToString())) return g.ToString().Trim();
+            }
+            catch { }
+
+            // 2. CustomInfo2[config, prop] / CustomInfo[prop]
+            try
+            {
+                if (!string.IsNullOrEmpty(configName))
+                {
+                    object v = docType.InvokeMember("CustomInfo2",
+                        BindingFlags.GetProperty, null, doc, new object[] { configName, propName });
+                    if (v != null && !string.IsNullOrEmpty(v.ToString())) return v.ToString().Trim();
+                }
+                object g = docType.InvokeMember("CustomInfo",
+                    BindingFlags.GetProperty, null, doc, new object[] { propName });
+                if (g != null && !string.IsNullOrEmpty(g.ToString())) return g.ToString().Trim();
+            }
+            catch { }
+
+            // 3. Extension.CustomPropertyManager
             object ext = null;
             try
             {
@@ -416,20 +454,6 @@ public static class SWSpecCadHelper
                 string g = ReadPropFromExtension(ext, "", propName);
                 if (!string.IsNullOrEmpty(g)) return g;
             }
-
-            try
-            {
-                if (!string.IsNullOrEmpty(configName))
-                {
-                    object v = docType.InvokeMember("CustomInfo2",
-                        BindingFlags.GetProperty, null, doc, new object[] { configName, propName });
-                    if (v != null && !string.IsNullOrEmpty(v.ToString())) return v.ToString().Trim();
-                }
-                object g = docType.InvokeMember("CustomInfo",
-                    BindingFlags.GetProperty, null, doc, new object[] { propName });
-                if (g != null && !string.IsNullOrEmpty(g.ToString())) return g.ToString().Trim();
-            }
-            catch { }
         }
         catch { }
         return string.Empty;
@@ -504,6 +528,14 @@ public static class SWSpecCadHelper
     public static CadComponentDto[] ExtractAllComponentsInfo(object doc, CadProgressCallback onProgress)
     {
         if (doc == null) return new CadComponentDto[0];
+        try
+        {
+            Type docType = doc.GetType();
+            docType.InvokeMember("ResolveAllLightWeightComponents",
+                BindingFlags.InvokeMethod, null, doc, new object[] { true });
+        }
+        catch { }
+
         object[] rawComps = GetAssemblyComponents(doc);
         if (rawComps == null || rawComps.Length == 0) return new CadComponentDto[0];
 
@@ -586,11 +618,6 @@ public static class SWSpecCadHelper
                 try
                 {
                     cModel = compType.InvokeMember("GetModelDoc2", BindingFlags.InvokeMethod, null, comp, null);
-                    if (cModel == null)
-                    {
-                        compType.InvokeMember("SetSuppression2", BindingFlags.InvokeMethod, null, comp, new object[] { 2 });
-                        cModel = compType.InvokeMember("GetModelDoc2", BindingFlags.InvokeMethod, null, comp, null);
-                    }
                 }
                 catch { }
 
@@ -619,12 +646,44 @@ public static class SWSpecCadHelper
                     string lowPath = (cPath != null ? cPath : string.Empty).ToLowerInvariant();
                     isTb = (fastFlag == "1" || fastFlag == "yes" || fastFlag == "true" || fastFlag == "да" ||
                             !string.IsNullOrEmpty(tbType) || lowPath.Contains("toolbox") || lowPath.Contains("browser data"));
+                }
+                else
+                {
+                    string lowPath = (cPath != null ? cPath : string.Empty).ToLowerInvariant();
+                    isTb = (lowPath.Contains("toolbox") || lowPath.Contains("browser data"));
+                }
 
-                    if (string.IsNullOrEmpty(cSec))
+                if (string.IsNullOrEmpty(cSec))
+                {
+                    if (isTb) cSec = "Стандартные изделия";
+                    else if (!string.IsNullOrEmpty(cPath) && cPath.EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase)) cSec = "Сборочные единицы";
+                    else if (!string.IsNullOrEmpty(cPath) && cPath.EndsWith(".sldprt", StringComparison.OrdinalIgnoreCase)) cSec = "Детали";
+                }
+
+                // Умное извлечение Обозначения и Наименования из имени файла, если свойства пусты
+                if (string.IsNullOrEmpty(cDesig) && !string.IsNullOrEmpty(cFileNoExt))
+                {
+                    int spaceIdx = cFileNoExt.IndexOf(' ');
+                    if (spaceIdx > 0 && spaceIdx < cFileNoExt.Length - 1)
                     {
-                        if (isTb) cSec = "Стандартные изделия";
-                        else if (!string.IsNullOrEmpty(cPath) && cPath.EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase)) cSec = "Сборочные единицы";
-                        else if (!string.IsNullOrEmpty(cPath) && cPath.EndsWith(".sldprt", StringComparison.OrdinalIgnoreCase)) cSec = "Детали";
+                        string candDesig = cFileNoExt.Substring(0, spaceIdx).Trim();
+                        bool hasDigit = false;
+                        for (int ch = 0; ch < candDesig.Length; ch++)
+                        {
+                            if (char.IsDigit(candDesig[ch])) { hasDigit = true; break; }
+                        }
+                        if (hasDigit && (candDesig.IndexOf('.') >= 0 || candDesig.IndexOf('-') >= 0))
+                        {
+                            cDesig = candDesig;
+                            if (string.IsNullOrEmpty(cName))
+                            {
+                                cName = cFileNoExt.Substring(spaceIdx + 1).Trim();
+                            }
+                        }
+                    }
+                    if (string.IsNullOrEmpty(cName))
+                    {
+                        cName = cFileNoExt;
                     }
                 }
             }
@@ -5976,6 +6035,30 @@ function Read-LiveSolidWorksAssembly([string]$preferredPath = "") {
         if (-not $rootName) { $rootName = [SWSpecCadHelper]::GetCustomProperty($doc, $activeCfg, "Name") }
         $rootFormat = [SWSpecCadHelper]::GetCustomProperty($doc, $activeCfg, $script:SwPropFormat)
         if (-not $rootFormat) { $rootFormat = [SWSpecCadHelper]::GetCustomProperty($doc, $activeCfg, "Format") }
+
+        # Попытка уточнить формат по открытому или сопутствующему чертежу .slddrw
+        if ((-not $rootFormat -or $rootFormat -eq "A3") -and $asmPath) {
+            try {
+                $dir = [System.IO.Path]::GetDirectoryName($asmPath)
+                $fn = [System.IO.Path]::GetFileNameWithoutExtension($asmPath)
+                $candDrw = @(
+                    [System.IO.Path]::Combine($dir, "$fn.slddrw"),
+                    [System.IO.Path]::Combine($dir, "$fn СБ.slddrw"),
+                    [System.IO.Path]::Combine($dir, "${fn}СБ.slddrw")
+                )
+                foreach ($cd in $candDrw) {
+                    if (Test-Path $cd) {
+                        $drw = $null
+                        try { $drw = $swApp.GetOpenDocumentByName($cd) } catch {}
+                        if ($null -ne $drw) {
+                            $df = [SWSpecCadHelper]::GetCustomProperty($drw, "", $script:SwPropFormat)
+                            if (-not $df) { $df = [SWSpecCadHelper]::GetCustomProperty($drw, "", "Format") }
+                            if ($df) { $rootFormat = $df; break }
+                        }
+                    }
+                }
+            } catch {}
+        }
         if (-not $rootFormat) { $rootFormat = "A3" }
         if (-not $rootDesig) {
             $baseName = if ($asmPath) { [System.IO.Path]::GetFileNameWithoutExtension($asmPath) } elseif ($docTitle) { [System.IO.Path]::GetFileNameWithoutExtension($docTitle) } else { "" }
@@ -5992,6 +6075,10 @@ function Read-LiveSolidWorksAssembly([string]$preferredPath = "") {
             } else {
                 $rootDesig = "Сборка1"
             }
+        }
+        # Очищаем rootDesig от завершающего "СБ" / "SB", чтобы в спецификации было чистое обозначение изделия
+        if ($rootDesig) {
+            $rootDesig = ($rootDesig -replace '(?i)[\s_\.\-]СБ$|(?i)[\s_\.\-]SB$|(?i)СБ$|(?i)SB$', '').Trim()
         }
         if (-not $rootName) { $rootName = "Сборочный узел" }
 
@@ -6079,18 +6166,24 @@ function Invoke-ReadFromSolidWorks([string]$preferredPath = "") {
 
     if ($null -ne $btnReadSw) { $btnReadSw.IsEnabled = $false }
     try {
-        Update-CadProgress -1 "Подключение к SolidWorks..."
+        Update-CadProgress 5 "Подключение к SolidWorks..."
 
         # 1. Попытка запросить актуальный снимок сборки напрямую через работающий плагин SolidWorks в процессе SolidWorks
         try {
             $swApp = [SWSpecCadHelper]::GetSolidWorks()
             if ($null -ne $swApp) {
-                $addin = $swApp.GetAddInObject("SWSpec.AddIn")
-                if ($null -eq $addin) { $addin = $swApp.GetAddInObject("{4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10}") }
+                $addin = $null
+                try { $addin = $swApp.GetAddInObject("SWSpec.AddIn") } catch {}
+                if ($null -eq $addin) { try { $addin = $swApp.GetAddInObject("{4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10}") } catch {} }
+                if ($null -eq $addin) { try { $addin = $swApp.GetAddInObject("4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10") } catch {} }
+
                 if ($null -ne $addin) {
                     Write-AppLog "INFO " "CAD" "Requesting fresh assembly snapshot from SWSpec AddIn in-process..."
-                    Update-CadProgress -1 "Считывание структуры сборки через плагин SolidWorks..."
-                    $json = $addin.GetAssemblySnapshotJson()
+                    Update-CadProgress 15 "Считывание структуры сборки через надстройку SolidWorks..."
+
+                    # А. Проверяем GetAssemblySnapshotJson (прямой возврат строки JSON из памяти SolidWorks)
+                    $json = $null
+                    try { $json = $addin.GetAssemblySnapshotJson() } catch {}
                     if (-not [string]::IsNullOrWhiteSpace($json)) {
                         $snap = $json | ConvertFrom-Json
                         if ($null -ne $snap -and $snap.Components -and $snap.Components.Count -gt 0) {
@@ -6100,6 +6193,37 @@ function Invoke-ReadFromSolidWorks([string]$preferredPath = "") {
                             return
                         }
                     }
+
+                    # Б. Вызов TransferToSpecification(): плагин SolidWorks формирует cad_transfer.json в процессе SolidWorks за ~50 мс
+                    $transferFile = Join-Path $env:LOCALAPPDATA "SWSpec\cad_transfer.json"
+                    $prevTime = [DateTime]::MinValue
+                    try {
+                        if (Test-Path $transferFile) {
+                            $prevTime = (Get-Item $transferFile).LastWriteTimeUtc
+                        }
+                    } catch {}
+
+                    try {
+                        $addin.TransferToSpecification()
+                        for ($w = 0; $w -lt 40; $w++) {
+                            Start-Sleep -Milliseconds 50
+                            try {
+                                if (Test-Path $transferFile) {
+                                    $currTime = (Get-Item $transferFile).LastWriteTimeUtc
+                                    if ($currTime -gt $prevTime) { break }
+                                }
+                            } catch {}
+                        }
+
+                        if (Test-Path $transferFile) {
+                            Update-CadProgress 85 "Распределение компонентов по разделам ЕСКД..."
+                            Invoke-LoadCadTransfer $transferFile
+                            Update-CadProgress 100 "Готово"
+                            return
+                        }
+                    } catch {
+                        Write-AppLog "WARN " "CAD" "TransferToSpecification direct invocation failed: $_"
+                    }
                 }
             }
         } catch {
@@ -6107,7 +6231,7 @@ function Invoke-ReadFromSolidWorks([string]$preferredPath = "") {
         }
 
         # 2. Прямое чтение сборки через C# COM интерфейс с динамическим прогресс-баром
-        Update-CadProgress -1 "Поиск активной сборочной единицы..."
+        Update-CadProgress 30 "Поиск активной сборочной единицы..."
         $snap = Read-LiveSolidWorksAssembly $preferredPath
         if ($null -ne $snap -and $snap.Components -and $snap.Components.Count -gt 0) {
             Update-CadProgress 85 "Распределение компонентов по разделам ЕСКД..."
@@ -6152,7 +6276,9 @@ function Apply-AssemblySnapshot($snap) {
     Push-UndoSnapshot
 
     if ($null -eq $script:docMeta) { Init-DocMetaFromLang $script:lang }
-    $script:docMeta.designation = [string]$snap.Designation
+    $rawDesig = [string]$snap.Designation
+    # Очищаем docMeta.designation от завершающего СБ, чтобы в основной надписи спецификации было чистое обозначение
+    $script:docMeta.designation = ($rawDesig -replace '(?i)[\s_\.\-]СБ$|(?i)[\s_\.\-]SB$|(?i)СБ$|(?i)SB$', '').Trim()
     $script:docMeta.name        = [string]$snap.Name
     # Apply signers & organization from active Default Stamp Profile
     Apply-StampProfileToDocMeta $script:defaultStampProfile $true | Out-Null
@@ -6198,9 +6324,19 @@ function Apply-AssemblySnapshot($snap) {
     $unclMap = [ordered]@{}
     $isRu = ($script:currentLangCode -eq "ru-RU")
 
-    # Auto-add Documentation row: <RootDesig>SB / Assembly Drawing
+    # Auto-add Documentation row: <RootDesig> СБ / Сборочный чертеж
     $docDrwName = if ($isRu) { $script:SwRuAssemblyDrw } else { "Assembly Drawing" }
-    $docDrwDesig = if ($snap.Designation) { "$($snap.Designation)$($script:SwRuSbSuffix)" } else { $script:SwRuSbSuffix }
+    $cleanDesig = ([string]$snap.Designation).Trim()
+    if ($cleanDesig -match '(?i)[\s_\.\-]СБ$|(?i)[\s_\.\-]SB$') {
+        $docDrwDesig = ($cleanDesig -replace '(?i)[\s_\.\-]СБ$|(?i)[\s_\.\-]SB$', " $($script:SwRuSbSuffix)").Trim()
+    } elseif ($cleanDesig -match '(?i)СБ$|(?i)SB$') {
+        $docDrwDesig = ($cleanDesig -replace '(?i)СБ$|(?i)SB$', " $($script:SwRuSbSuffix)").Trim()
+    } elseif ($cleanDesig) {
+        $docDrwDesig = "$cleanDesig $($script:SwRuSbSuffix)"
+    } else {
+        $docDrwDesig = $script:SwRuSbSuffix
+    }
+
     $docDrwKey = "Documentation|$docDrwDesig|$docDrwName"
     $grouped[$docDrwKey] = [PSCustomObject]@{
         CadKey      = "cad:$docDrwKey"

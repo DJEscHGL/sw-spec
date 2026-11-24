@@ -769,8 +769,76 @@ namespace SWSpec.AddIn
             }
             if (string.IsNullOrEmpty(rootName)) rootName = "Сборочный узел";
 
+            if (!string.IsNullOrEmpty(rootDesig))
+            {
+                if (rootDesig.EndsWith(" СБ", StringComparison.OrdinalIgnoreCase))
+                    rootDesig = rootDesig.Substring(0, rootDesig.Length - 3).Trim();
+                else if (rootDesig.EndsWith("СБ", StringComparison.OrdinalIgnoreCase))
+                    rootDesig = rootDesig.Substring(0, rootDesig.Length - 2).Trim();
+                else if (rootDesig.EndsWith(" SB", StringComparison.OrdinalIgnoreCase))
+                    rootDesig = rootDesig.Substring(0, rootDesig.Length - 3).Trim();
+                else if (rootDesig.EndsWith("SB", StringComparison.OrdinalIgnoreCase))
+                    rootDesig = rootDesig.Substring(0, rootDesig.Length - 2).Trim();
+            }
+
             string rootFormat = GetPropVal(doc, activeCfg, "Формат");
             if (string.IsNullOrEmpty(rootFormat)) rootFormat = GetPropVal(doc, activeCfg, "Format");
+
+            // Попытка уточнить формат по открытому или сопутствующему чертежу .slddrw
+            if ((string.IsNullOrEmpty(rootFormat) || rootFormat == "A3") && !string.IsNullOrEmpty(asmPath))
+            {
+                try
+                {
+                    string dir = Path.GetDirectoryName(asmPath);
+                    string fn = Path.GetFileNameWithoutExtension(asmPath);
+                    string[] candDrw = new string[] {
+                        Path.Combine(dir, fn + ".slddrw"),
+                        Path.Combine(dir, fn + " СБ.slddrw"),
+                        Path.Combine(dir, fn + "СБ.slddrw")
+                    };
+                    for (int cd = 0; cd < candDrw.Length; cd++)
+                    {
+                        if (File.Exists(candDrw[cd]))
+                        {
+                            ModelDoc2 drw = null;
+                            try { drw = _swApp.GetOpenDocumentByName(candDrw[cd]) as ModelDoc2; } catch { }
+                            if (drw != null)
+                            {
+                                string df = GetPropVal(drw, "", "Формат");
+                                if (string.IsNullOrEmpty(df)) df = GetPropVal(drw, "", "Format");
+                                if (!string.IsNullOrEmpty(df)) { rootFormat = df; break; }
+                            }
+                        }
+                    }
+
+                    // Если через candDrw не найден, проверяем среди всех открытых чертежей в SolidWorks
+                    if ((string.IsNullOrEmpty(rootFormat) || rootFormat == "A3") && _swApp != null)
+                    {
+                        object[] openDocs = _swApp.GetDocuments() as object[];
+                        if (openDocs != null)
+                        {
+                            for (int od = 0; od < openDocs.Length; od++)
+                            {
+                                ModelDoc2 d = openDocs[od] as ModelDoc2;
+                                if (d != null && d.GetType() == 3) // swDocDRAWING = 3
+                                {
+                                    string dPath = d.GetPathName();
+                                    string dTitle = d.GetTitle();
+                                    if ((!string.IsNullOrEmpty(dPath) && dPath.IndexOf(fn, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                                        (!string.IsNullOrEmpty(dTitle) && dTitle.IndexOf(fn, StringComparison.OrdinalIgnoreCase) >= 0))
+                                    {
+                                        string df = GetPropVal(d, "", "Формат");
+                                        if (string.IsNullOrEmpty(df)) df = GetPropVal(d, "", "Format");
+                                        if (!string.IsNullOrEmpty(df)) { rootFormat = df; break; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
             if (string.IsNullOrEmpty(rootFormat)) rootFormat = "A3";
 
             string swVer = "";
