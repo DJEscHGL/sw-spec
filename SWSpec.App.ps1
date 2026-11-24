@@ -224,14 +224,72 @@ public static class SWSpecCadHelper
 
             try
             {
-                object testComps = doc.GetType().InvokeMember("GetComponents", 
-                    BindingFlags.InvokeMethod, null, doc, new object[] { true });
-                if (testComps != null) return true;
+                object testComps = GetAssemblyComponents(doc);
+                if (testComps != null && ((object[])testComps).Length > 0) return true;
             }
             catch { }
         }
         catch { }
         return false;
+    }
+
+    private static readonly Guid IID_IAssemblyDoc = new Guid("83A33D35-27C5-11CE-BFD4-00400513BB57");
+
+    public static object[] GetAssemblyComponents(object doc)
+    {
+        if (doc == null) return new object[0];
+
+        IntPtr pUnk = IntPtr.Zero;
+        IntPtr pAsm = IntPtr.Zero;
+        try
+        {
+            pUnk = Marshal.GetIUnknownForObject(doc);
+            if (pUnk != IntPtr.Zero)
+            {
+                Guid iid = IID_IAssemblyDoc;
+                int hr = Marshal.QueryInterface(pUnk, ref iid, out pAsm);
+                if (hr == 0 && pAsm != IntPtr.Zero)
+                {
+                    object asmDoc = Marshal.GetObjectForIUnknown(pAsm);
+                    if (asmDoc != null)
+                    {
+                        object res = asmDoc.GetType().InvokeMember("GetComponents",
+                            BindingFlags.InvokeMethod, null, asmDoc, new object[] { true });
+                        if (res is object[]) return (object[])res;
+                        if (res is Array)
+                        {
+                            Array arr = (Array)res;
+                            object[] outArr = new object[arr.Length];
+                            for (int i = 0; i < arr.Length; i++) outArr[i] = arr.GetValue(i);
+                            return outArr;
+                        }
+                    }
+                }
+            }
+        }
+        catch { }
+        finally
+        {
+            if (pAsm != IntPtr.Zero) Marshal.Release(pAsm);
+            if (pUnk != IntPtr.Zero) Marshal.Release(pUnk);
+        }
+
+        try
+        {
+            object res = doc.GetType().InvokeMember("GetComponents",
+                BindingFlags.InvokeMethod, null, doc, new object[] { true });
+            if (res is object[]) return (object[])res;
+            if (res is Array)
+            {
+                Array arr = (Array)res;
+                object[] outArr = new object[arr.Length];
+                for (int i = 0; i < arr.Length; i++) outArr[i] = arr.GetValue(i);
+                return outArr;
+            }
+        }
+        catch { }
+
+        return new object[0];
     }
 
     public static object GetActiveOrOpenAssembly(object swApp, string preferredPath)
@@ -656,7 +714,7 @@ public class SWSpecVectorSheetCanvas : FrameworkElement
         outWidthPt = tLenPt;
     }
 
-    private void DrawLeft(DrawingContext dc, string text, double colLeft, double colRight, double yBasePt, double sizePt, double padLeft, double padRight, double scale, double dpiX)
+    private void DrawLeft(DrawingContext dc, string text, double colLeft, double colRight, double yBasePt, double sizePt, double padLeft, double padRight, double scale, double dpiX, bool allowShrink = false)
     {
         if (string.IsNullOrEmpty(text)) return;
         double avail = (colRight - colLeft) - padLeft - padRight;
@@ -664,7 +722,7 @@ public class SWSpecVectorSheetCanvas : FrameworkElement
 
         FormattedText ft = CreateText(text, sz, scale, dpiX);
         double tLenPt = ft.WidthIncludingTrailingWhitespace / scale;
-        if ((tLenPt + sz * OverhangRatio) > avail && tLenPt > 0.001)
+        if (allowShrink && (tLenPt + sz * OverhangRatio) > avail && tLenPt > 0.001)
         {
             sz = Math.Max(7.5, sz * (avail / (tLenPt + sz * OverhangRatio)));
             ft = CreateText(text, sz, scale, dpiX);
@@ -811,15 +869,15 @@ public class SWSpecVectorSheetCanvas : FrameworkElement
                     DrawCentered(dc, Stamp.Organization, 434.9, 575.3, 805.0, SzStampComp, 3.0, scale, dpiX, out dx, out dw);
 
                 if (!string.IsNullOrEmpty(Stamp.Developer))
-                    DrawLeft(dc, Stamp.Developer, 103.8, 168.4, 762.84, SzStampSmall, 3.0, 2.0, scale, dpiX);
+                    DrawLeft(dc, Stamp.Developer, 103.8, 168.4, 762.84, SzStampSmall, 3.0, 2.0, scale, dpiX, true);
                 if (!string.IsNullOrEmpty(Stamp.Checker))
-                    DrawLeft(dc, Stamp.Checker, 103.8, 168.4, 776.88, SzStampSmall, 3.0, 2.0, scale, dpiX);
+                    DrawLeft(dc, Stamp.Checker, 103.8, 168.4, 776.88, SzStampSmall, 3.0, 2.0, scale, dpiX, true);
                 if (!string.IsNullOrEmpty(Stamp.TechChecker))
-                    DrawLeft(dc, Stamp.TechChecker, 103.8, 168.4, 790.98, SzStampSmall, 3.0, 2.0, scale, dpiX);
+                    DrawLeft(dc, Stamp.TechChecker, 103.8, 168.4, 790.98, SzStampSmall, 3.0, 2.0, scale, dpiX, true);
                 if (!string.IsNullOrEmpty(Stamp.NormControl))
-                    DrawLeft(dc, Stamp.NormControl, 103.8, 168.4, 805.08, SzStampSmall, 3.0, 2.0, scale, dpiX);
+                    DrawLeft(dc, Stamp.NormControl, 103.8, 168.4, 805.08, SzStampSmall, 3.0, 2.0, scale, dpiX, true);
                 if (!string.IsNullOrEmpty(Stamp.Approver))
-                    DrawLeft(dc, Stamp.Approver, 103.8, 168.4, 819.12, SzStampSmall, 3.0, 2.0, scale, dpiX);
+                    DrawLeft(dc, Stamp.Approver, 103.8, 168.4, 819.12, SzStampSmall, 3.0, 2.0, scale, dpiX, true);
 
                 if (!string.IsNullOrEmpty(Stamp.Letter1))
                     DrawCentered(dc, Stamp.Letter1, 434.9, 449.0, 776.88, SzStampSmall, 0.5, scale, dpiX, out dx, out dw);
@@ -5210,10 +5268,12 @@ function Invoke-FormatSpecification() {
     }
 
     # Step 3: Auto-wrap long Name / Designation into WrappedContinuation rows without breaking words
-    # Column "Наименование" has 63 mm width (~38-40 characters in GOST Type A).
-    # Using 38 characters prevents breaking standard hardware descriptions like "Гайка М10.096 ГОСТ 5915-70" (26 chars).
-    $maxNameChars  = 38
-    $maxDesigChars = 32
+    # Column "Наименование" has 63 mm width (comfortably fits ~28-30 characters in standard 3.5mm GOST font).
+    # Using 30 characters ensures:
+    # 1. Hardware like "Гайка М10.096 ГОСТ 5915-70" (26 chars) fits on a single line.
+    # 2. Longer descriptions wrap evenly across lines without causing font downscaling.
+    $maxNameChars  = 30
+    $maxDesigChars = 28
     $finalRows = New-Object System.Collections.ArrayList
     $wrappedCount = 0
 
@@ -5608,9 +5668,11 @@ function Read-LiveSolidWorksAssembly([string]$preferredPath = "") {
         }
         if (-not $rootName) { $rootName = "Сборочный узел" }
 
-        # STRICTLY 1st (top) level only: GetComponents($true)
+        # STRICTLY 1st (top) level only: GetComponents($true) via IAssemblyDoc COM QueryInterface
         $rawComps = $null
-        try { $rawComps = $doc.GetComponents($true) } catch {}
+        try { $rawComps = [SWSpecCadHelper]::GetAssemblyComponents($doc) } catch {
+            Write-AppLog "WARN " "CAD" "GetAssemblyComponents exception: $_"
+        }
         $compList = New-Object System.Collections.ArrayList
         if ($rawComps) {
             foreach ($comp in $rawComps) {
@@ -5630,6 +5692,13 @@ function Read-LiveSolidWorksAssembly([string]$preferredPath = "") {
 
                 $cModel = $null
                 try { $cModel = $comp.GetModelDoc2() } catch {}
+                if ($null -eq $cModel) {
+                    # For lightweight components, resolve to read custom properties
+                    try {
+                        $comp.SetSuppression2(2) | Out-Null
+                        $cModel = $comp.GetModelDoc2()
+                    } catch {}
+                }
 
                 $cFmt   = ""
                 $cDesig = ""
@@ -5719,20 +5788,43 @@ function Invoke-ReadFromSolidWorks([string]$preferredPath = "") {
     Update-CadStatus
     Commit-GridEdits
 
-    # 1. First check if a fresh cad_transfer.json exists (< 60 seconds old)
+    # 1. Попытка запросить актуальный снимок сборки напрямую через работающий плагин SolidWorks
+    try {
+        $swApp = [SWSpecCadHelper]::GetSolidWorks()
+        if ($null -ne $swApp) {
+            $addin = $swApp.GetAddInObject("{4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10}")
+            if ($null -ne $addin) {
+                Write-AppLog "INFO " "CAD" "Requesting fresh assembly snapshot from SWSpec AddIn..."
+                $addin.TransferToSpecification()
+                Start-Sleep -Milliseconds 200
+                $transferFile = Join-Path $env:LOCALAPPDATA "SWSpec\cad_transfer.json"
+                if (Test-Path $transferFile) {
+                    Invoke-LoadCadTransfer $transferFile
+                    return
+                }
+            }
+        }
+    } catch {
+        Write-AppLog "WARN " "CAD" "AddIn direct invocation attempt failed: $_"
+    }
+
+    # 2. Прямое чтение сборки через COM интерфейс
+    $snap = Read-LiveSolidWorksAssembly $preferredPath
+    if ($null -ne $snap -and $snap.Components -and $snap.Components.Count -gt 0) {
+        Apply-AssemblySnapshot $snap
+        return
+    }
+
+    # 3. Fallback: загрузка последнего известного cad_transfer.json, если он существует
     $transferFile = Join-Path $env:LOCALAPPDATA "SWSpec\cad_transfer.json"
     if (Test-Path $transferFile) {
         try {
-            $fi = Get-Item $transferFile
-            if (([DateTime]::Now - $fi.LastWriteTime).TotalSeconds -lt 60) {
-                Write-AppLog "INFO " "CAD" "Found fresh cad_transfer.json (modified $($fi.LastWriteTime)), applying..."
-                Invoke-LoadCadTransfer $transferFile
-                return
-            }
+            Write-AppLog "INFO " "CAD" "Fallback to existing cad_transfer.json snapshot..."
+            Invoke-LoadCadTransfer $transferFile
+            return
         } catch {}
     }
 
-    $snap = Read-LiveSolidWorksAssembly $preferredPath
     if ($null -eq $snap) {
         $msg = if ($script:currentLangCode -eq "ru-RU") {
             New-UnicodeString @(0x0412,0x0020,0x0053,0x006F,0x006C,0x0069,0x0064,0x0057,0x006F,0x0072,0x006B,0x0073,0x0020,0x043D,0x0435,0x0020,0x043E,0x0442,0x043A,0x0440,0x044B,0x0442,0x0430,0x0020,0x0441,0x0431,0x043E,0x0440,0x043A,0x0430,0x0020,0x0028,0x002E,0x0073,0x006C,0x0064,0x0061,0x0073,0x006D,0x0029)
