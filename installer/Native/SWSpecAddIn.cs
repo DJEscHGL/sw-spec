@@ -214,6 +214,7 @@ namespace SWSpec.AddIn
         bool IsLoaded();
         string GetVersion();
         void TransferToSpecification();
+        string GetAssemblySnapshotJson();
     }
 
     [Guid("4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10")]
@@ -230,6 +231,35 @@ namespace SWSpec.AddIn
         public bool IsLoaded() { return true; }
         public string GetVersion() { return "1.0.0"; }
         public void TransferToSpecification() { TransferDataToSpecification(); }
+
+        public string GetAssemblySnapshotJson()
+        {
+            try
+            {
+                if (_swApp == null) return string.Empty;
+                ModelDoc2 doc = _swApp.IActiveDoc2;
+                if (doc == null) doc = _swApp.ActiveDoc as ModelDoc2;
+                if (doc == null)
+                {
+                    object[] docs = _swApp.GetDocuments() as object[];
+                    if (docs != null)
+                    {
+                        foreach (object d in docs)
+                        {
+                            ModelDoc2 md = d as ModelDoc2;
+                            if (md != null && md.GetType() == 2) { doc = md; break; }
+                        }
+                    }
+                }
+                if (doc == null) return string.Empty;
+                return ExtractAssemblySnapshotJson(doc);
+            }
+            catch (Exception ex)
+            {
+                AddInLogger.Error("AddIn", "GetAssemblySnapshotJson failed: " + ex.Message, ex);
+                return string.Empty;
+            }
+        }
 
         public SwAddin()
         {
@@ -821,6 +851,13 @@ namespace SWSpec.AddIn
                             string lowPath = (cPath != null ? cPath : "").ToLowerInvariant();
                             isTb = (fastFlag == "1" || fastFlag == "yes" || fastFlag == "true" || fastFlag == "да" ||
                                     !string.IsNullOrEmpty(tbType) || lowPath.Contains("toolbox") || lowPath.Contains("browser data"));
+
+                            if (string.IsNullOrEmpty(cSec))
+                            {
+                                if (isTb) cSec = "Стандартные изделия";
+                                else if (!string.IsNullOrEmpty(cPath) && cPath.EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase)) cSec = "Сборочные единицы";
+                                else if (!string.IsNullOrEmpty(cPath) && cPath.EndsWith(".sldprt", StringComparison.OrdinalIgnoreCase)) cSec = "Детали";
+                            }
                         }
 
                         if (!firstComp) sb.Append(",\r\n");

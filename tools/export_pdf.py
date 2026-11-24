@@ -238,13 +238,13 @@ class CanonicalTemplateEngine:
         self._draw_italic(page, text, cx, y, sz)
         return cx, t_len, sz
 
-    def _draw_left(self, page, text, col_range, y, size=None, pad_left=3.1, pad_right=2.5):
+    def _draw_left(self, page, text, col_range, y, size=None, pad_left=3.1, pad_right=2.5, allow_shrink=False):
         if size is None:
             size = self.SZ_TABLE
         avail = (col_range[1] - col_range[0]) - pad_left - pad_right
         sz = size
         t_len = self.gost_font.text_length(text, fontsize=sz)
-        if (t_len + sz * self.overhang_ratio) > avail and t_len > 0:
+        if allow_shrink and (t_len + sz * self.overhang_ratio) > avail and t_len > 0:
             sz = max(8.5, sz * (avail / (t_len + sz * self.overhang_ratio)))
             t_len = self.gost_font.text_length(text, fontsize=sz)
         x = col_range[0] + pad_left
@@ -364,15 +364,15 @@ class CanonicalTemplateEngine:
             self._draw_centered(page1, doc_comp, (434.9, 575.3), 805.0, size=self.SZ_STAMP_COMP, pad=3.0)
 
         if doc_dev:
-            self._draw_left(page1, doc_dev, (103.8, 168.4), 762.84, size=self.SZ_STAMP_SMALL, pad_left=3.0)
+            self._draw_left(page1, doc_dev, (103.8, 168.4), 762.84, size=self.SZ_STAMP_SMALL, pad_left=3.0, allow_shrink=True)
         if doc_check:
-            self._draw_left(page1, doc_check, (103.8, 168.4), 776.88, size=self.SZ_STAMP_SMALL, pad_left=3.0)
+            self._draw_left(page1, doc_check, (103.8, 168.4), 776.88, size=self.SZ_STAMP_SMALL, pad_left=3.0, allow_shrink=True)
         if doc_tech:
-            self._draw_left(page1, doc_tech, (103.8, 168.4), 790.98, size=self.SZ_STAMP_SMALL, pad_left=3.0)
+            self._draw_left(page1, doc_tech, (103.8, 168.4), 790.98, size=self.SZ_STAMP_SMALL, pad_left=3.0, allow_shrink=True)
         if doc_norm:
-            self._draw_left(page1, doc_norm, (103.8, 168.4), 805.08, size=self.SZ_STAMP_SMALL, pad_left=3.0)
+            self._draw_left(page1, doc_norm, (103.8, 168.4), 805.08, size=self.SZ_STAMP_SMALL, pad_left=3.0, allow_shrink=True)
         if doc_appr:
-            self._draw_left(page1, doc_appr, (103.8, 168.4), 819.12, size=self.SZ_STAMP_SMALL, pad_left=3.0)
+            self._draw_left(page1, doc_appr, (103.8, 168.4), 819.12, size=self.SZ_STAMP_SMALL, pad_left=3.0, allow_shrink=True)
 
         if doc_lit1:
             self._draw_centered(page1, doc_lit1, (434.9, 449.0), 776.88, size=self.SZ_STAMP_SMALL, pad=0.5)
