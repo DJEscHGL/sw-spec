@@ -15,6 +15,26 @@ namespace SWSpec.Uninstaller
 
         private const string AddInGuid = "4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10";
 
+        private static string FormatCommandLineArgs(string[] args)
+        {
+            if (args == null || args.Length == 0) return "";
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (i > 0) sb.Append(" ");
+                string a = args[i];
+                if (a.Contains(" ") && !a.StartsWith("\"") && !a.EndsWith("\""))
+                {
+                    sb.Append("\"").Append(a).Append("\"");
+                }
+                else
+                {
+                    sb.Append(a);
+                }
+            }
+            return sb.ToString();
+        }
+
         [STAThread]
         static int Main(string[] args)
         {
@@ -36,7 +56,7 @@ namespace SWSpec.Uninstaller
                 {
                     ProcessStartInfo elevatePsi = new ProcessStartInfo();
                     elevatePsi.FileName = Application.ExecutablePath;
-                    elevatePsi.Arguments = (args != null && args.Length > 0) ? string.Join(" ", args) : "";
+                    elevatePsi.Arguments = FormatCommandLineArgs(args);
                     elevatePsi.Verb = "runas";
                     elevatePsi.UseShellExecute = true;
                     Process p = Process.Start(elevatePsi);
@@ -60,13 +80,38 @@ namespace SWSpec.Uninstaller
                 if (res != DialogResult.Yes) return 0;
             }
 
-            // 2. Закрытие запущенных процессов SWSpec перед удалением файлов
+            // 2. Закрытие запущенных процессов SWSpec и PowerShell host перед удалением файлов
             try
             {
                 foreach (Process proc in Process.GetProcessesByName("SWSpec"))
                 {
                     try { if (proc.Id != Process.GetCurrentProcess().Id) proc.Kill(); } catch { }
                 }
+                foreach (Process proc in Process.GetProcessesByName("powershell"))
+                {
+                    try
+                    {
+                        if (proc.MainWindowTitle.IndexOf("SW-Specification", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            proc.MainWindowTitle.IndexOf("Спецификация", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            proc.Kill();
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+
+            // 2.1 Очистка данных и журналов в AppData
+            try
+            {
+                string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string localSwSpec = Path.Combine(localApp, "SWSpec");
+                if (Directory.Exists(localSwSpec)) Directory.Delete(localSwSpec, true);
+
+                string progData = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+                string pdSwSpec = Path.Combine(progData, "SWSpec");
+                if (Directory.Exists(pdSwSpec)) Directory.Delete(pdSwSpec, true);
             }
             catch { }
 
@@ -217,9 +262,11 @@ namespace SWSpec.Uninstaller
                 string batContent = 
                     "@echo off\r\n" +
                     "set \"TARGET=" + baseDir + "\"\r\n" +
-                    "for /l %%i in (1,1,25) do (\r\n" +
+                    "for /l %%i in (1,1,40) do (\r\n" +
                     "    if exist \"%TARGET%\" (\r\n" +
-                    "        del /f /q \"%TARGET%\\*.*\" >nul 2>&1\r\n" +
+                    "        taskkill /f /im uninstall.exe >nul 2>&1\r\n" +
+                    "        del /f /q /a \"%TARGET%\\*.*\" >nul 2>&1\r\n" +
+                    "        for /d %%d in (\"%TARGET%\\*\") do rd /s /q \"%%d\" >nul 2>&1\r\n" +
                     "        rd /s /q \"%TARGET%\" >nul 2>&1\r\n" +
                     "        ping 127.0.0.1 -n 2 >nul\r\n" +
                     "    ) else (\r\n" +

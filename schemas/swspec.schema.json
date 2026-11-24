@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/DJEscHGL/sw-spec/schemas/swspec.schema.json",
+  "$id": "https://sw-spec.local/schemas/swspec.schema.json",
   "title": "SW-Specification Document (.swspec)",
   "description": "Открытый формат файла спецификации ЕСКД по ГОСТ 2.106-96 / ГОСТ 2.104-2006 для SW-Specification (версия схемы 2.0).",
   "type": "object",

@@ -45,6 +45,12 @@ public abstract class ViewModelBase : INotifyPropertyChanged
     }
 
     /// <summary>
+    /// Алиас для SetField.
+    /// </summary>
+    protected virtual bool SetProperty<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
+        => SetField(ref field, value, propertyName);
+
+    /// <summary>
     /// Устанавливает значение поля, вызывает действие при изменении и уведомляет подписчиков.
     /// </summary>
     /// <typeparam name="T">Тип поля.</typeparam>

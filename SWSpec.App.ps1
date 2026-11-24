@@ -474,6 +474,9 @@ public class SWSpecVectorSheetCanvas : FrameworkElement
     private int _sheetNumber = 1;
     private int _totalSheets = 1;
     private Typeface _gostTypeface;
+    private DrawingGroup _cachedTemplateDrawing;
+    private int _cachedTemplateSheet = -1;
+    private double _cachedTemplateZoom = -1;
 
     public SWSpecVectorSheetCanvas()
     {
@@ -728,19 +731,29 @@ public class SWSpecVectorSheetCanvas : FrameworkElement
 
         SWSpecVecPageTemplate tmpl = (_sheetNumber == 1) ? Page1Template : Page2Template;
 
-        // 1. Draw template vector lines (thin first, thick on top)
-        DrawLines(dc, tmpl.ThinLines, thinPen, thinPx, scale, dpiX, dpiY);
-        DrawLines(dc, tmpl.ThickLines, thickPen, thickPx, scale, dpiX, dpiY);
-
-        // 2. Draw static GOST template labels
-        if (tmpl.Labels != null)
+        // 1. Draw cached template vector lines and static labels
+        if (_cachedTemplateDrawing == null || _cachedTemplateSheet != _sheetNumber || Math.Abs(_cachedTemplateZoom - _zoom) > 0.001)
         {
-            for (int i = 0; i < tmpl.Labels.Count; i++)
+            DrawingGroup group = new DrawingGroup();
+            using (DrawingContext gdc = group.Open())
             {
-                SWSpecVecLabel lb = tmpl.Labels[i];
-                DrawItalicText(dc, lb.Text, lb.X, lb.Y, lb.Size, lb.Rotated, scale, dpiX);
+                DrawLines(gdc, tmpl.ThinLines, thinPen, thinPx, scale, dpiX, dpiY);
+                DrawLines(gdc, tmpl.ThickLines, thickPen, thickPx, scale, dpiX, dpiY);
+                if (tmpl.Labels != null)
+                {
+                    for (int i = 0; i < tmpl.Labels.Count; i++)
+                    {
+                        SWSpecVecLabel lb = tmpl.Labels[i];
+                        DrawItalicText(gdc, lb.Text, lb.X, lb.Y, lb.Size, lb.Rotated, scale, dpiX);
+                    }
+                }
             }
+            group.Freeze();
+            _cachedTemplateDrawing = group;
+            _cachedTemplateSheet = _sheetNumber;
+            _cachedTemplateZoom = _zoom;
         }
+        dc.DrawDrawing(_cachedTemplateDrawing);
 
         // 3. Draw specification rows
         int maxRows = (_sheetNumber == 1) ? 26 : 30;
@@ -2677,7 +2690,7 @@ function Update-WindowTitle() {
     $star = if ($script:isDirty) { "*" } else { "" }
     $desig = if ($script:docMeta -and $script:docMeta.designation) { [string]$script:docMeta.designation } else { "" }
     $name  = if ($script:docMeta -and $script:docMeta.name) { [string]$script:docMeta.name } else { "" }
-    $docTitle = if ($desig -and $name) { "$desig $name" } elseif ($desig) { $desig } elseif ($name) { $name } else { "" }
+    $docTitle = if ($desig -and $name) { "сп_${desig}_${name}" } elseif ($desig) { "сп_$desig" } elseif ($name) { "сп_$name" } else { "" }
     if ($script:currentFilePath) {
         $leaf = [System.IO.Path]::GetFileName($script:currentFilePath)
         $window.Title = "SW-Specification - [$leaf$star]"
@@ -2859,7 +2872,28 @@ function New-TreeStatusItemHeader([string]$label, [string]$dotBrushKey, [string]
     return $sp
 }
 
-function Rebuild-LiveDocumentTree() {
+$script:TreeDebounceTimer = New-Object System.Windows.Threading.DispatcherTimer
+$script:TreeDebounceTimer.Interval = [TimeSpan]::FromMilliseconds(250)
+$script:TreeDebounceTimer.Add_Tick({
+    $script:TreeDebounceTimer.Stop()
+    Invoke-RebuildLiveDocumentTreeInternal
+})
+
+function Rebuild-LiveDocumentTree([bool]$immediate = $false) {
+    if ($immediate -or $script:isLoadingDoc) {
+        if ($null -ne $script:TreeDebounceTimer) { $script:TreeDebounceTimer.Stop() }
+        Invoke-RebuildLiveDocumentTreeInternal
+    } else {
+        if ($null -ne $script:TreeDebounceTimer) {
+            $script:TreeDebounceTimer.Stop()
+            $script:TreeDebounceTimer.Start()
+        } else {
+            Invoke-RebuildLiveDocumentTreeInternal
+        }
+    }
+}
+
+function Invoke-RebuildLiveDocumentTreeInternal() {
     $treeSections.Items.Clear()
     $currentTi = $null
     $currentTitle = ""
@@ -3178,9 +3212,15 @@ function Export-LiveSpecJson([string]$jsonPath, [bool]$atomic = $false, [bool]$c
                 [System.IO.File]::Copy($jsonPath, "$jsonPath.bak", $true)
             }
             if (Test-Path $jsonPath) {
-                [System.IO.File]::Delete($jsonPath)
+                try {
+                    [System.IO.File]::Replace($tmpPath, $jsonPath, "$jsonPath.bak")
+                } catch {
+                    [System.IO.File]::Copy($tmpPath, $jsonPath, $true)
+                    Remove-Item $tmpPath -Force -ErrorAction SilentlyContinue
+                }
+            } else {
+                [System.IO.File]::Move($tmpPath, $jsonPath)
             }
-            [System.IO.File]::Move($tmpPath, $jsonPath)
         } catch {
             if (Test-Path $tmpPath) { Remove-Item $tmpPath -Force -ErrorAction SilentlyContinue }
             throw
@@ -4549,7 +4589,12 @@ function Check-ForUpdatesAsync([bool]$silent = $false) {
             $client.Timeout = [TimeSpan]::FromSeconds(3)
             $client.DefaultRequestHeaders.UserAgent.ParseAdd("SW-Specification-Updater/1.0")
 
-            $url = "https://api.github.com/repos/DJEscHGL/sw-spec/releases/latest"
+            $owner = if ($script:settings -and $script:settings.RepositoryOwner) { [string]$script:settings.RepositoryOwner } else { "" }
+            $repo  = if ($script:settings -and $script:settings.RepositoryName)  { [string]$script:settings.RepositoryName }  else { "" }
+            if (-not $owner -or -not $repo) {
+                return
+            }
+            $url = "https://api.github.com/repos/$owner/$repo/releases/latest"
             $resp = $client.GetAsync($url).GetAwaiter().GetResult()
             if ($resp.IsSuccessStatusCode) {
                 $json = $resp.Content.ReadAsStringAsync().GetAwaiter().GetResult()
@@ -5165,10 +5210,10 @@ function Invoke-FormatSpecification() {
     }
 
     # Step 3: Auto-wrap long Name / Designation into WrappedContinuation rows without breaking words
-    # Column "Наименование" has 70 mm width (~36-40 characters in GOST Type A).
-    # Using 36 characters prevents breaking standard hardware descriptions like "Гайка М10.096 ГОСТ 5915-70".
-    $maxNameChars  = 36
-    $maxDesigChars = 30
+    # Column "Наименование" has 63 mm width (~38-40 characters in GOST Type A).
+    # Using 38 characters prevents breaking standard hardware descriptions like "Гайка М10.096 ГОСТ 5915-70" (26 chars).
+    $maxNameChars  = 38
+    $maxDesigChars = 32
     $finalRows = New-Object System.Collections.ArrayList
     $wrappedCount = 0
 
@@ -5177,6 +5222,12 @@ function Invoke-FormatSpecification() {
         $outLines = New-Object System.Collections.ArrayList
         $trimmed = if ($text) { $text.Trim() } else { "" }
         if (-not $trimmed) { $outLines.Add("") | Out-Null; return $outLines }
+        # Если строка полностью умещается в ширину графы и не содержит принудительного разделителя '|',
+        # сохраняем её строго на одной строке без разбиения
+        if (-not $trimmed.Contains("|") -and $trimmed.Length -le $maxLen) {
+            $outLines.Add($trimmed) | Out-Null
+            return $outLines
+        }
         $segments = $trimmed.Split("|")
         foreach ($seg in $segments) {
             $words = $seg.Trim().Split(" ", [System.StringSplitOptions]::RemoveEmptyEntries)
@@ -5540,10 +5591,17 @@ function Read-LiveSolidWorksAssembly([string]$preferredPath = "") {
         $rootFormat = Get-SwPropertyConfigThenGlobal $doc $activeCfg $script:SwPropFormat
         if (-not $rootFormat) { $rootFormat = "A3" }
         if (-not $rootDesig) {
-            if ($asmPath) {
-                $rootDesig = [System.IO.Path]::GetFileNameWithoutExtension($asmPath)
-            } elseif ($docTitle) {
-                $rootDesig = [System.IO.Path]::GetFileNameWithoutExtension($docTitle)
+            $baseName = if ($asmPath) { [System.IO.Path]::GetFileNameWithoutExtension($asmPath) } elseif ($docTitle) { [System.IO.Path]::GetFileNameWithoutExtension($docTitle) } else { "" }
+            if ($baseName) {
+                # Если имя файла вида "145.01.01.000 Корпус", разделяем на обозначение и наименование
+                if ($baseName -match "^([A-Za-zА-Яа-я0-9\.\-_]+)\s+(.+)$") {
+                    $rootDesig = $matches[1]
+                    if (-not $rootName -or $rootName -eq "Сборочный узел") {
+                        $rootName = $matches[2]
+                    }
+                } else {
+                    $rootDesig = $baseName
+                }
             } else {
                 $rootDesig = "Сборка1"
             }
@@ -6247,7 +6305,12 @@ $window.Add_Loaded({
                         if ($ipcCmd.targetPath.EndsWith(".json", [System.StringComparison]::OrdinalIgnoreCase) -and ($ipcCmd.targetPath -match "cad_transfer" -or $ipcCmd.targetPath -match "transfer")) {
                             Invoke-LoadCadTransfer $ipcCmd.targetPath
                         } else {
-                            Invoke-OpenDocument $ipcCmd.targetPath
+                            try {
+                                Import-SwSpecFile $ipcCmd.targetPath
+                                if ($mainTabs.SelectedItem -eq $tabSheet) { Update-SheetView $true }
+                            } catch {
+                                Write-AppLog "ERROR" "IPC" "Failed to open spec file from IPC: $_"
+                            }
                         }
                     }
                 }

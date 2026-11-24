@@ -985,7 +985,6 @@ namespace SWSpec.Installer
                     {
                         key.SetValue("DisplayName", AppTitle, RegistryValueKind.String);
                         key.SetValue("DisplayVersion", AppVersion, RegistryValueKind.String);
-                        key.SetValue("Publisher", "Open Source Community", RegistryValueKind.String);
                         key.SetValue("InstallLocation", targetDir, RegistryValueKind.String);
                         key.SetValue("UninstallString", "\"" + unExe + "\"", RegistryValueKind.String);
                         if (File.Exists(ico)) key.SetValue("DisplayIcon", ico, RegistryValueKind.String);
@@ -1078,7 +1077,7 @@ namespace SWSpec.Installer
                     psi.FileName = Process.GetCurrentProcess().MainModule.FileName;
                     if (args != null && args.Length > 0)
                     {
-                        psi.Arguments = string.Join(" ", args);
+                        psi.Arguments = FormatCommandLineArgs(args);
                     }
                     psi.Verb = "runas";
                     psi.UseShellExecute = true;
@@ -1115,6 +1114,26 @@ namespace SWSpec.Installer
             ModernSetupWindow win = new ModernSetupWindow(customDir);
             app.Run(win);
             return 0;
+        }
+
+        private static string FormatCommandLineArgs(string[] args)
+        {
+            if (args == null || args.Length == 0) return "";
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (i > 0) sb.Append(" ");
+                string a = args[i];
+                if (a.Contains(" ") && !a.StartsWith("\"") && !a.EndsWith("\""))
+                {
+                    sb.Append("\"").Append(a).Append("\"");
+                }
+                else
+                {
+                    sb.Append(a);
+                }
+            }
+            return sb.ToString();
         }
 
         private static bool HasFlag(string[] args, string flag)

@@ -111,6 +111,8 @@ namespace SWSpec.AddIn
             Write("DEBUG", category, message);
         }
 
+        private static readonly int ProcessId = Process.GetCurrentProcess().Id;
+
         private static void Write(string level, string category, string message)
         {
             lock (_syncRoot)
@@ -118,14 +120,8 @@ namespace SWSpec.AddIn
                 try
                 {
                     string timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
-                    int pid = 0;
-                    int tid = 0;
-                    try
-                    {
-                        pid = Process.GetCurrentProcess().Id;
-                        tid = System.Threading.Thread.CurrentThread.ManagedThreadId;
-                    }
-                    catch { }
+                    int pid = ProcessId;
+                    int tid = System.Threading.Thread.CurrentThread.ManagedThreadId;
 
                     string formatted = string.Format("[{0}] [{1}] [P:{2}/T:{3}] [{4}] {5}{6}",
                         timestamp, level, pid, tid, category, message, System.Environment.NewLine);
@@ -704,8 +700,10 @@ namespace SWSpec.AddIn
         private string ExtractAssemblySnapshotJson(ModelDoc2 doc)
         {
             StringBuilder sb = new StringBuilder();
-            string asmPath = doc.GetPathName() ?? "";
-            string docTitle = doc.GetTitle() ?? "";
+            string rawAsmPath = doc.GetPathName();
+            string asmPath = (rawAsmPath != null ? rawAsmPath : "");
+            string rawTitle = doc.GetTitle();
+            string docTitle = (rawTitle != null ? rawTitle : "");
             string activeCfg = "";
             try { activeCfg = doc.ConfigurationManager.ActiveConfiguration.Name; } catch { }
 
@@ -717,12 +715,28 @@ namespace SWSpec.AddIn
             } catch { }
             if (cfgs.Count == 0 && !string.IsNullOrEmpty(activeCfg)) cfgs.Add(activeCfg);
 
-            string rootDesig = GetPropVal(doc, activeCfg, "Обозначение");
-            if (string.IsNullOrEmpty(rootDesig)) rootDesig = GetPropVal(doc, activeCfg, "Designation");
-            if (string.IsNullOrEmpty(rootDesig)) rootDesig = !string.IsNullOrEmpty(asmPath) ? Path.GetFileNameWithoutExtension(asmPath) : docTitle;
-
             string rootName = GetPropVal(doc, activeCfg, "Наименование");
             if (string.IsNullOrEmpty(rootName)) rootName = GetPropVal(doc, activeCfg, "Name");
+
+            string rootDesig = GetPropVal(doc, activeCfg, "Обозначение");
+            if (string.IsNullOrEmpty(rootDesig)) rootDesig = GetPropVal(doc, activeCfg, "Designation");
+            if (string.IsNullOrEmpty(rootDesig))
+            {
+                string baseName = !string.IsNullOrEmpty(asmPath) ? Path.GetFileNameWithoutExtension(asmPath) : docTitle;
+                if (!string.IsNullOrEmpty(baseName))
+                {
+                    int spaceIdx = baseName.IndexOf(' ');
+                    if (spaceIdx > 0 && spaceIdx < baseName.Length - 1)
+                    {
+                        rootDesig = baseName.Substring(0, spaceIdx).Trim();
+                        if (string.IsNullOrEmpty(rootName)) rootName = baseName.Substring(spaceIdx + 1).Trim();
+                    }
+                    else
+                    {
+                        rootDesig = baseName;
+                    }
+                }
+            }
             if (string.IsNullOrEmpty(rootName)) rootName = "Сборочный узел";
 
             string rootFormat = GetPropVal(doc, activeCfg, "Формат");
@@ -804,7 +818,7 @@ namespace SWSpec.AddIn
 
                             string fastFlag = GetPropVal(cModel, cCfg, "IsFastener").ToLowerInvariant();
                             string tbType = GetPropVal(cModel, cCfg, "SwToolboxPartType");
-                            string lowPath = (cPath ?? "").ToLowerInvariant();
+                            string lowPath = (cPath != null ? cPath : "").ToLowerInvariant();
                             isTb = (fastFlag == "1" || fastFlag == "yes" || fastFlag == "true" || fastFlag == "да" ||
                                     !string.IsNullOrEmpty(tbType) || lowPath.Contains("toolbox") || lowPath.Contains("browser data"));
                         }
@@ -861,7 +875,7 @@ namespace SWSpec.AddIn
                 }
 
                 string exe = FindSWSpecExe();
-                AddInLogger.Info("AddIn", "SWSpec.exe path: " + (exe ?? "NOT FOUND"));
+                AddInLogger.Info("AddIn", "SWSpec.exe path: " + (exe != null ? exe : "NOT FOUND"));
 
                 if (!string.IsNullOrEmpty(exe))
                 {
@@ -936,11 +950,12 @@ namespace SWSpec.AddIn
                 AddInLogger.Info("AddIn", "Target drawing for BOM positions: " + drawingPath);
 
                 string exe = FindSWSpecExe();
-                AddInLogger.Info("AddIn", "SWSpec.exe path: " + (exe ?? "NOT FOUND"));
+                AddInLogger.Info("AddIn", "SWSpec.exe path: " + (exe != null ? exe : "NOT FOUND"));
 
                 if (!string.IsNullOrEmpty(exe))
                 {
-                    ProcessStartInfo psi = new ProcessStartInfo(exe, "--sync-drawing")
+                    string args = !string.IsNullOrEmpty(drawingPath) ? "--sync-drawing \"" + drawingPath + "\"" : "--sync-drawing";
+                    ProcessStartInfo psi = new ProcessStartInfo(exe, args)
                     {
                         WorkingDirectory = Path.GetDirectoryName(exe)
                     };

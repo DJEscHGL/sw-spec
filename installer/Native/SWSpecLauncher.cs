@@ -58,6 +58,8 @@ namespace SWSpec.Launcher
             catch { return null; }
         }
 
+        private static readonly int ProcessId = Process.GetCurrentProcess().Id;
+
         private static void Write(string level, string category, string message)
         {
             lock (_syncRoot)
@@ -65,8 +67,7 @@ namespace SWSpec.Launcher
                 try
                 {
                     string timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff");
-                    int pid = 0;
-                    try { pid = Process.GetCurrentProcess().Id; } catch { }
+                    int pid = ProcessId;
                     string formatted = string.Format("[{0}] [{1}] [P:{2}] [{3}] {4}{5}",
                         timestamp, level, pid, category, message, Environment.NewLine);
 
@@ -413,7 +414,7 @@ namespace SWSpec.Launcher
             }
             else
             {
-                MessageBox.Show("Файлы журнала пока не созданы.\nОжидаемый каталог:\n" + (targetDir ?? localLogs), "SW-Спецификация", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("Файлы журнала пока не созданы.\nОжидаемый каталог:\n" + (targetDir != null ? targetDir : localLogs), "SW-Спецификация", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
         }
 
@@ -654,7 +655,8 @@ namespace SWSpec.Launcher
 
         public static void GenerateRegScripts(string outDir)
         {
-            string codebase = "file:///C:/Program Files/SWSpec/SWSpec.AddIn.dll";
+            string dllPath = Path.GetFullPath(Path.Combine(outDir, "SWSpec.AddIn.dll"));
+            string codebase = "file:///" + dllPath.Replace('\\', '/');
             string install = "Windows Registry Editor Version 5.00\r\n\r\n" +
                 "[HKEY_CURRENT_USER\\Software\\SolidWorks\\AddIns\\{" + AddInGuid + "}]\r\n" +
                 "@=dword:00000001\r\n" +

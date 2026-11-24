@@ -1044,6 +1044,8 @@ public class TableEditorViewModel : ViewModelBase
         OnPropertyChanged(nameof(TotalRowsCount));
     }
 
+    public void NotifyDocumentModified() => NotifyRowsChanged();
+
     private void NotifyRowsChanged()
     {
         UpdateRowNumbers();
