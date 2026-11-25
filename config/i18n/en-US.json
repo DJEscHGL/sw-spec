@@ -126,6 +126,26 @@
     "UnsavedTitle": "Unsaved Changes",
     "UnsavedPrompt": "The current specification has unsaved changes. Save before continuing?"
   },
+  "ConfigSelector": {
+    "Title": "Configurations & Executions",
+    "Header": "Assembly Configurations",
+    "Subtitle": "Select configurations to include in the specification:",
+    "ActiveOnly": "Active Only",
+    "SelectAll": "Select All",
+    "UnselectAll": "Unselect All",
+    "ActiveBadge": "Active",
+    "SelectAtLeastOne": "Please select at least one configuration",
+    "SummarySingle": "Type: Single specification (1 execution)",
+    "SummaryGroupFmt": "Type: Group specification ({0} executions)",
+    "Cancel": "Cancel",
+    "Apply": "Apply",
+    "Load": "Load",
+    "StatusSingleFmt": "Single specification active: {0}",
+    "StatusGroupFmt": "Group specification active ({0} executions)",
+    "VariableDataHeader": "Variable data for configurations",
+    "ExecutionPrefix": "Execution",
+    "Cancelled": "Configuration load cancelled"
+  },
   "Sidebar": {
     "Header": "DOCUMENT STRUCTURE",
     "ConfigLabel": "Assembly Configuration:",

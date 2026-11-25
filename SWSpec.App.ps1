@@ -68,9 +68,12 @@ if (-not ([System.Management.Automation.PSTypeName]"SWSpecCadHelper").Type) {
     Add-Type -TypeDefinition @"
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.IO.Pipes;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Text;
 
 public delegate void CadProgressCallback(int current, int total, string name);
 
@@ -90,6 +93,15 @@ public class CadComponentDto
     public bool IsExcludedFromBom;
     public bool IsToolbox;
     public bool FileNameAsProductName;
+}
+
+public class CadMetadataDto
+{
+    public string FilePath;
+    public string Title;
+    public string ActiveConfiguration;
+    public string SolidWorksVersion;
+    public string[] Configurations;
 }
 
 public static class SWSpecCadHelper
@@ -525,166 +537,332 @@ public static class SWSpecCadHelper
         return string.Empty;
     }
 
-    public static CadComponentDto[] ExtractAllComponentsInfo(object doc, CadProgressCallback onProgress)
+    public static string InvokeAddInPipe(string pipeName, string requestJson, int connectTimeoutMs)
     {
-        if (doc == null) return new CadComponentDto[0];
+        if (string.IsNullOrEmpty(pipeName) || string.IsNullOrEmpty(requestJson)) return string.Empty;
         try
         {
-            Type docType = doc.GetType();
-            docType.InvokeMember("ResolveAllLightWeightComponents",
-                BindingFlags.InvokeMethod, null, doc, new object[] { true });
+            using (NamedPipeClientStream pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut))
+            {
+                pipe.Connect(Math.Max(100, connectTimeoutMs));
+                UTF8Encoding utf8NoBom = new UTF8Encoding(false);
+                using (StreamWriter writer = new StreamWriter(pipe, utf8NoBom, 4096, true))
+                {
+                    writer.WriteLine(requestJson);
+                    writer.Flush();
+                }
+                using (StreamReader reader = new StreamReader(pipe, Encoding.UTF8, true, 4096, true))
+                {
+                    string resp = reader.ReadLine();
+                    return resp ?? string.Empty;
+                }
+            }
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    public static CadMetadataDto GetAssemblyMetadata(object swApp, object doc)
+    {
+        if (doc == null) return null;
+        CadMetadataDto meta = new CadMetadataDto();
+        meta.FilePath = GetDocPathName(doc);
+        meta.Title = GetDocTitle(doc);
+        meta.ActiveConfiguration = string.Empty;
+        meta.SolidWorksVersion = string.Empty;
+
+        if (swApp != null)
+        {
+            try
+            {
+                object rev = swApp.GetType().InvokeMember("RevisionNumber", BindingFlags.InvokeMethod, null, swApp, null);
+                if (rev != null) meta.SolidWorksVersion = rev.ToString();
+            }
+            catch { }
+        }
+
+        try
+        {
+            object cfgMgr = doc.GetType().InvokeMember("ConfigurationManager", BindingFlags.GetProperty, null, doc, null);
+            if (cfgMgr != null)
+            {
+                object actCfg = cfgMgr.GetType().InvokeMember("ActiveConfiguration", BindingFlags.GetProperty, null, cfgMgr, null);
+                if (actCfg != null)
+                {
+                    object nm = actCfg.GetType().InvokeMember("Name", BindingFlags.GetProperty, null, actCfg, null);
+                    if (nm != null) meta.ActiveConfiguration = nm.ToString();
+                }
+            }
         }
         catch { }
 
-        object[] rawComps = GetAssemblyComponents(doc);
-        if (rawComps == null || rawComps.Length == 0) return new CadComponentDto[0];
+        List<string> cfgList = new List<string>();
+        try
+        {
+            object rawCfgs = doc.GetType().InvokeMember("GetConfigurationNames", BindingFlags.InvokeMethod, null, doc, null);
+            Array arr = rawCfgs as Array;
+            if (arr != null)
+            {
+                for (int i = 0; i < arr.Length; i++)
+                {
+                    object v = arr.GetValue(i);
+                    if (v != null && !string.IsNullOrEmpty(v.ToString())) cfgList.Add(v.ToString());
+                }
+            }
+        }
+        catch { }
+        if (cfgList.Count == 0 && !string.IsNullOrEmpty(meta.ActiveConfiguration))
+        {
+            cfgList.Add(meta.ActiveConfiguration);
+        }
+        meta.Configurations = cfgList.ToArray();
+        return meta;
+    }
 
+    private sealed class CachedComProps
+    {
+        public string Format = string.Empty;
+        public string Designation = string.Empty;
+        public string Name = string.Empty;
+        public string Note = string.Empty;
+        public string SectionRaw = string.Empty;
+        public bool FileNameAsProductName;
+        public bool IsToolbox;
+    }
+
+    private static string ReadCpmGet4(object cpm, string propName)
+    {
+        if (cpm == null || string.IsNullOrEmpty(propName)) return string.Empty;
+        Type cpmType = cpm.GetType();
+        try
+        {
+            object[] args4 = new object[] { propName, false, string.Empty, string.Empty };
+            ParameterModifier pm = new ParameterModifier(4);
+            pm[2] = true;
+            pm[3] = true;
+            cpmType.InvokeMember("Get4", BindingFlags.InvokeMethod, null, cpm, args4, new ParameterModifier[] { pm }, null, null);
+            string res = args4[3] as string;
+            if (!string.IsNullOrEmpty(res)) return res.Trim();
+            string val = args4[2] as string;
+            if (!string.IsNullOrEmpty(val)) return val.Trim();
+            return string.Empty;
+        }
+        catch { }
+        try
+        {
+            object[] args2 = new object[] { propName, string.Empty, string.Empty };
+            ParameterModifier pm = new ParameterModifier(3);
+            pm[1] = true;
+            pm[2] = true;
+            cpmType.InvokeMember("Get2", BindingFlags.InvokeMethod, null, cpm, args2, new ParameterModifier[] { pm }, null, null);
+            string res = args2[2] as string;
+            if (!string.IsNullOrEmpty(res)) return res.Trim();
+            string val = args2[1] as string;
+            if (!string.IsNullOrEmpty(val)) return val.Trim();
+        }
+        catch { }
+        return string.Empty;
+    }
+
+    private static object GetCpmSafe(object ext, string cfg)
+    {
+        if (ext == null) return null;
+        Type extType = ext.GetType();
+        try
+        {
+            return extType.InvokeMember("CustomPropertyManager", BindingFlags.GetProperty, null, ext, new object[] { cfg });
+        }
+        catch
+        {
+            try
+            {
+                return extType.InvokeMember("get_CustomPropertyManager", BindingFlags.InvokeMethod, null, ext, new object[] { cfg });
+            }
+            catch { return null; }
+        }
+    }
+
+    private static string ReadFastProp(object cpmCfg, object cpmGlobal, string propRu, string propEn)
+    {
+        string v = string.Empty;
+        if (cpmCfg != null)
+        {
+            if (!string.IsNullOrEmpty(propRu)) v = ReadCpmGet4(cpmCfg, propRu);
+            if (string.IsNullOrEmpty(v) && !string.IsNullOrEmpty(propEn)) v = ReadCpmGet4(cpmCfg, propEn);
+            if (!string.IsNullOrEmpty(v)) return v;
+        }
+        if (cpmGlobal != null)
+        {
+            if (!string.IsNullOrEmpty(propRu)) v = ReadCpmGet4(cpmGlobal, propRu);
+            if (string.IsNullOrEmpty(v) && !string.IsNullOrEmpty(propEn)) v = ReadCpmGet4(cpmGlobal, propEn);
+        }
+        return v;
+    }
+
+    private static CachedComProps ReadModelPropsFast(object cModel, string cPath, string cFileNoExt, string cCfg)
+    {
+        CachedComProps p = new CachedComProps();
+        string lowPath = (cPath != null ? cPath : string.Empty).ToLowerInvariant();
+        p.IsToolbox = (lowPath.Contains("toolbox") || lowPath.Contains("browser data"));
+
+        if (cModel != null)
+        {
+            object ext = null;
+            try { ext = cModel.GetType().InvokeMember("Extension", BindingFlags.GetProperty, null, cModel, null); } catch { }
+            object cpmCfg = (!string.IsNullOrEmpty(cCfg)) ? GetCpmSafe(ext, cCfg) : null;
+            object cpmGlobal = GetCpmSafe(ext, string.Empty);
+
+            p.Format      = ReadFastProp(cpmCfg, cpmGlobal, "\u0424\u043E\u0440\u043C\u0430\u0442", "Format");
+            p.Designation = ReadFastProp(cpmCfg, cpmGlobal, "\u041E\u0431\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u0438\u0435", "Designation");
+            p.Name        = ReadFastProp(cpmCfg, cpmGlobal, "\u041D\u0430\u0438\u043C\u0435\u043D\u043E\u0432\u0430\u043D\u0438\u0435", "Name");
+            p.Note        = ReadFastProp(cpmCfg, cpmGlobal, "\u041F\u0440\u0438\u043C\u0435\u0447\u0430\u043D\u0438\u0435", "Note");
+            p.SectionRaw  = ReadFastProp(cpmCfg, cpmGlobal, "\u0420\u0430\u0437\u0434\u0435\u043B", "Section");
+
+            string fnFlag = ReadFastProp(cpmCfg, cpmGlobal, "file_name_as_product_name", "").ToLowerInvariant();
+            p.FileNameAsProductName = (fnFlag == "\u0434\u0430" || fnFlag == "yes" || fnFlag == "true" || fnFlag == "1");
+
+            string fastFlag = ReadFastProp(cpmCfg, cpmGlobal, "IsFastener", "").ToLowerInvariant();
+            string tbType = ReadFastProp(cpmCfg, cpmGlobal, "SwToolboxPartType", "");
+            p.IsToolbox = p.IsToolbox || (fastFlag == "1" || fastFlag == "yes" || fastFlag == "true" || fastFlag == "\u0434\u0430" || !string.IsNullOrEmpty(tbType));
+        }
+
+        if (string.IsNullOrEmpty(p.SectionRaw))
+        {
+            if (p.IsToolbox) p.SectionRaw = "\u0421\u0442\u0430\u043D\u0434\u0430\u0440\u0442\u043D\u044B\u0435 \u0438\u0437\u0434\u0435\u043B\u0438\u044F";
+            else if (!string.IsNullOrEmpty(cPath) && cPath.EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase)) p.SectionRaw = "\u0421\u0431\u043E\u0440\u043E\u0447\u043D\u044B\u0435 \u0435\u0434\u0438\u043D\u0438\u0446\u044B";
+            else if (!string.IsNullOrEmpty(cPath) && cPath.EndsWith(".sldprt", StringComparison.OrdinalIgnoreCase)) p.SectionRaw = "\u0414\u0435\u0442\u0430\u043B\u0438";
+        }
+
+        if (string.IsNullOrEmpty(p.Designation) && !string.IsNullOrEmpty(cFileNoExt))
+        {
+            int spaceIdx = cFileNoExt.IndexOf(' ');
+            if (spaceIdx > 0 && spaceIdx < cFileNoExt.Length - 1)
+            {
+                string candDesig = cFileNoExt.Substring(0, spaceIdx).Trim();
+                bool hasDigit = false;
+                for (int ch = 0; ch < candDesig.Length; ch++)
+                {
+                    if (char.IsDigit(candDesig[ch])) { hasDigit = true; break; }
+                }
+                if (hasDigit && (candDesig.IndexOf('.') >= 0 || candDesig.IndexOf('-') >= 0))
+                {
+                    p.Designation = candDesig;
+                    if (string.IsNullOrEmpty(p.Name))
+                    {
+                        p.Name = cFileNoExt.Substring(spaceIdx + 1).Trim();
+                    }
+                }
+            }
+            if (string.IsNullOrEmpty(p.Name))
+            {
+                p.Name = cFileNoExt;
+            }
+        }
+        return p;
+    }
+
+    private static bool GetExcludeFromBomSafe(object comp, Type compType, string cfgName, bool isActiveConfig)
+    {
+        if (!isActiveConfig && !string.IsNullOrEmpty(cfgName))
+        {
+            try
+            {
+                object res = compType.InvokeMember("GetExcludeFromBOM2", BindingFlags.InvokeMethod, null, comp, new object[] { 1, new string[] { cfgName } });
+                Array arr = res as Array;
+                if (arr != null && arr.Length > 0) return Convert.ToBoolean(arr.GetValue(0));
+            }
+            catch { }
+        }
+        try
+        {
+            object excl = compType.InvokeMember("ExcludeFromBOM", BindingFlags.GetProperty, null, comp, null);
+            if (excl != null) return Convert.ToBoolean(excl);
+        }
+        catch { }
+        return false;
+    }
+
+    private static CadComponentDto[] AggregateCompsFast(object swApp, object[] rawComps, string cfgName, bool isActiveConfig, Dictionary<string, CachedComProps> propCache, CadProgressCallback onProgress)
+    {
+        if (rawComps == null || rawComps.Length == 0) return new CadComponentDto[0];
         List<CadComponentDto> list = new List<CadComponentDto>(rawComps.Length);
+        Dictionary<string, int> idxMap = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         int total = rawComps.Length;
 
         for (int i = 0; i < total; i++)
         {
             object comp = rawComps[i];
             if (comp == null) continue;
-
             Type compType = comp.GetType();
+
+            bool isEnv = false;
+            try { object env = compType.InvokeMember("IsEnvelope", BindingFlags.InvokeMethod, null, comp, null); if (env != null) isEnv = Convert.ToBoolean(env); } catch { }
+            if (isEnv) continue;
+
+            bool isSupp = false;
+            try { object supp = compType.InvokeMember("GetSuppression2", BindingFlags.InvokeMethod, null, comp, null); if (supp != null) isSupp = (Convert.ToInt32(supp) == 0); } catch { }
+            if (isSupp) continue;
+
+            bool isExcl = GetExcludeFromBomSafe(comp, compType, cfgName, isActiveConfig);
+            if (isExcl) continue;
+
             string cPath = string.Empty;
-            try
-            {
-                object p = compType.InvokeMember("GetPathName", BindingFlags.InvokeMethod, null, comp, null);
-                if (p != null) cPath = p.ToString();
-            }
-            catch { }
-
+            try { object p = compType.InvokeMember("GetPathName", BindingFlags.InvokeMethod, null, comp, null); if (p != null) cPath = p.ToString(); } catch { }
+            string cCfg = string.Empty;
+            try { object cfg = compType.InvokeMember("ReferencedConfiguration", BindingFlags.GetProperty, null, comp, null); if (cfg != null) cCfg = cfg.ToString(); } catch { }
             string cName2 = string.Empty;
-            try
+            try { object n2 = compType.InvokeMember("Name2", BindingFlags.GetProperty, null, comp, null); if (n2 != null) cName2 = n2.ToString(); } catch { }
+
+            string cFileNoExt = !string.IsNullOrEmpty(cPath) ? Path.GetFileNameWithoutExtension(cPath) : cName2;
+            string identity = !string.IsNullOrEmpty(cPath) ? cPath : cFileNoExt;
+            string aggKey = identity + "||" + cCfg;
+
+            int existingIdx;
+            if (idxMap.TryGetValue(aggKey, out existingIdx))
             {
-                object n2 = compType.InvokeMember("Name2", BindingFlags.GetProperty, null, comp, null);
-                if (n2 != null) cName2 = n2.ToString();
+                list[existingIdx].Quantity++;
+                continue;
             }
-            catch { }
 
-            string cFileNoExt = !string.IsNullOrEmpty(cPath) ? 
-                System.IO.Path.GetFileNameWithoutExtension(cPath) : cName2;
-
-            if (onProgress != null)
+            if (onProgress != null && (i == 0 || i == total - 1 || (i % 5) == 0))
             {
                 try { onProgress(i + 1, total, cFileNoExt); } catch { }
             }
 
-            bool isEnv = false;
-            try
-            {
-                object env = compType.InvokeMember("IsEnvelope", BindingFlags.InvokeMethod, null, comp, null);
-                if (env != null) isEnv = Convert.ToBoolean(env);
-            }
-            catch { }
-
-            bool isSupp = false;
-            try
-            {
-                object supp = compType.InvokeMember("GetSuppression2", BindingFlags.InvokeMethod, null, comp, null);
-                if (supp != null) isSupp = (Convert.ToInt32(supp) == 0);
-            }
-            catch { }
-
-            bool isExcl = false;
-            try
-            {
-                object excl = compType.InvokeMember("ExcludeFromBOM", BindingFlags.GetProperty, null, comp, null);
-                if (excl != null) isExcl = Convert.ToBoolean(excl);
-            }
-            catch { }
-
-            string cCfg = string.Empty;
-            try
-            {
-                object cfg = compType.InvokeMember("ReferencedConfiguration", BindingFlags.GetProperty, null, comp, null);
-                if (cfg != null) cCfg = cfg.ToString();
-            }
-            catch { }
-
-            string cFmt = string.Empty;
-            string cDesig = string.Empty;
-            string cName = string.Empty;
-            string cNote = string.Empty;
-            string cSec = string.Empty;
-            bool fnAsName = false;
-            bool isTb = false;
-
-            if (!isEnv && !isSupp && !isExcl)
+            CachedComProps props;
+            if (!propCache.TryGetValue(aggKey, out props))
             {
                 object cModel = null;
-                try
+                try { cModel = compType.InvokeMember("GetModelDoc2", BindingFlags.InvokeMethod, null, comp, null); } catch { }
+                if (cModel == null && !string.IsNullOrEmpty(cPath) && swApp != null)
                 {
-                    cModel = compType.InvokeMember("GetModelDoc2", BindingFlags.InvokeMethod, null, comp, null);
-                }
-                catch { }
-
-                if (cModel != null)
-                {
-                    cFmt = GetCustomProperty(cModel, cCfg, "Формат");
-                    if (string.IsNullOrEmpty(cFmt)) cFmt = GetCustomProperty(cModel, cCfg, "Format");
-
-                    cDesig = GetCustomProperty(cModel, cCfg, "Обозначение");
-                    if (string.IsNullOrEmpty(cDesig)) cDesig = GetCustomProperty(cModel, cCfg, "Designation");
-
-                    cName = GetCustomProperty(cModel, cCfg, "Наименование");
-                    if (string.IsNullOrEmpty(cName)) cName = GetCustomProperty(cModel, cCfg, "Name");
-
-                    cNote = GetCustomProperty(cModel, cCfg, "Примечание");
-                    if (string.IsNullOrEmpty(cNote)) cNote = GetCustomProperty(cModel, cCfg, "Note");
-
-                    cSec = GetCustomProperty(cModel, cCfg, "Раздел");
-                    if (string.IsNullOrEmpty(cSec)) cSec = GetCustomProperty(cModel, cCfg, "Section");
-
-                    string fnFlag = GetCustomProperty(cModel, cCfg, "file_name_as_product_name").ToLowerInvariant();
-                    fnAsName = (fnFlag == "да" || fnFlag == "yes" || fnFlag == "true" || fnFlag == "1");
-
-                    string fastFlag = GetCustomProperty(cModel, cCfg, "IsFastener").ToLowerInvariant();
-                    string tbType = GetCustomProperty(cModel, cCfg, "SwToolboxPartType");
-                    string lowPath = (cPath != null ? cPath : string.Empty).ToLowerInvariant();
-                    isTb = (fastFlag == "1" || fastFlag == "yes" || fastFlag == "true" || fastFlag == "да" ||
-                            !string.IsNullOrEmpty(tbType) || lowPath.Contains("toolbox") || lowPath.Contains("browser data"));
-                }
-                else
-                {
-                    string lowPath = (cPath != null ? cPath : string.Empty).ToLowerInvariant();
-                    isTb = (lowPath.Contains("toolbox") || lowPath.Contains("browser data"));
+                    try { cModel = swApp.GetType().InvokeMember("GetOpenDocumentByName", BindingFlags.InvokeMethod, null, swApp, new object[] { cPath }); } catch { }
                 }
 
-                if (string.IsNullOrEmpty(cSec))
+                bool openedTemp = false;
+                if (cModel == null && !string.IsNullOrEmpty(cPath) && File.Exists(cPath) && swApp != null)
                 {
-                    if (isTb) cSec = "Стандартные изделия";
-                    else if (!string.IsNullOrEmpty(cPath) && cPath.EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase)) cSec = "Сборочные единицы";
-                    else if (!string.IsNullOrEmpty(cPath) && cPath.EndsWith(".sldprt", StringComparison.OrdinalIgnoreCase)) cSec = "Детали";
-                }
-
-                // Умное извлечение Обозначения и Наименования из имени файла, если свойства пусты
-                if (string.IsNullOrEmpty(cDesig) && !string.IsNullOrEmpty(cFileNoExt))
-                {
-                    int spaceIdx = cFileNoExt.IndexOf(' ');
-                    if (spaceIdx > 0 && spaceIdx < cFileNoExt.Length - 1)
+                    try
                     {
-                        string candDesig = cFileNoExt.Substring(0, spaceIdx).Trim();
-                        bool hasDigit = false;
-                        for (int ch = 0; ch < candDesig.Length; ch++)
-                        {
-                            if (char.IsDigit(candDesig[ch])) { hasDigit = true; break; }
-                        }
-                        if (hasDigit && (candDesig.IndexOf('.') >= 0 || candDesig.IndexOf('-') >= 0))
-                        {
-                            cDesig = candDesig;
-                            if (string.IsNullOrEmpty(cName))
-                            {
-                                cName = cFileNoExt.Substring(spaceIdx + 1).Trim();
-                            }
-                        }
+                        int docType = cPath.EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase) ? 2 : 1;
+                        object[] openArgs = new object[] { cPath, docType, 3, cCfg, 0, 0 };
+                        ParameterModifier pm = new ParameterModifier(6);
+                        pm[4] = true;
+                        pm[5] = true;
+                        cModel = swApp.GetType().InvokeMember("OpenDoc6", BindingFlags.InvokeMethod, null, swApp, openArgs, new ParameterModifier[] { pm }, null, null);
+                        if (cModel != null) openedTemp = true;
                     }
-                    if (string.IsNullOrEmpty(cName))
-                    {
-                        cName = cFileNoExt;
-                    }
+                    catch { }
+                }
+
+                props = ReadModelPropsFast(cModel, cPath, cFileNoExt, cCfg);
+                propCache[aggKey] = props;
+
+                if (openedTemp && swApp != null)
+                {
+                    try { swApp.GetType().InvokeMember("CloseDoc", BindingFlags.InvokeMethod, null, swApp, new object[] { cPath }); } catch { }
                 }
             }
 
@@ -692,21 +870,113 @@ public static class SWSpecCadHelper
             dto.FilePath = cPath;
             dto.FileNameWithoutExt = cFileNoExt;
             dto.Configuration = cCfg;
-            dto.Format = cFmt;
-            dto.Designation = cDesig;
-            dto.Name = cName;
-            dto.Note = cNote;
-            dto.SectionRaw = cSec;
+            dto.Format = props.Format;
+            dto.Designation = props.Designation;
+            dto.Name = props.Name;
+            dto.Note = props.Note;
+            dto.SectionRaw = props.SectionRaw;
             dto.Quantity = 1;
-            dto.IsEnvelope = isEnv;
-            dto.IsSuppressed = isSupp;
-            dto.IsExcludedFromBom = isExcl;
-            dto.IsToolbox = isTb;
-            dto.FileNameAsProductName = fnAsName;
+            dto.IsEnvelope = false;
+            dto.IsSuppressed = false;
+            dto.IsExcludedFromBom = false;
+            dto.IsToolbox = props.IsToolbox;
+            dto.FileNameAsProductName = props.FileNameAsProductName;
+
+            idxMap[aggKey] = list.Count;
             list.Add(dto);
         }
 
         return list.ToArray();
+    }
+
+    public static CadComponentDto[] ExtractAllComponentsInfo(object doc, CadProgressCallback onProgress)
+    {
+        return ExtractComponentsForConfig(null, doc, string.Empty, string.Empty, onProgress);
+    }
+
+    public static CadComponentDto[] ExtractComponentsForConfig(object swApp, object doc, string targetConfig, string activeConfig, CadProgressCallback onProgress)
+    {
+        if (doc == null) return new CadComponentDto[0];
+        Dictionary<string, CachedComProps> propCache = new Dictionary<string, CachedComProps>(StringComparer.OrdinalIgnoreCase);
+        bool isActive = string.IsNullOrEmpty(targetConfig) || string.Equals(targetConfig, activeConfig, StringComparison.OrdinalIgnoreCase);
+
+        if (isActive)
+        {
+            object[] rawComps = GetAssemblyComponents(doc);
+            return AggregateCompsFast(swApp, rawComps, targetConfig, true, propCache, onProgress);
+        }
+
+        // Fast non-switching traversal via Configuration.GetRootComponent3(true)
+        object[] children = null;
+        try
+        {
+            object cfgObj = doc.GetType().InvokeMember("GetConfigurationByName", BindingFlags.InvokeMethod, null, doc, new object[] { targetConfig });
+            if (cfgObj != null)
+            {
+                object rootComp = cfgObj.GetType().InvokeMember("GetRootComponent3", BindingFlags.InvokeMethod, null, cfgObj, new object[] { true });
+                if (rootComp != null)
+                {
+                    object rawCh = rootComp.GetType().InvokeMember("GetChildren", BindingFlags.InvokeMethod, null, rootComp, null);
+                    Array arr = rawCh as Array;
+                    if (arr != null)
+                    {
+                        children = new object[arr.Length];
+                        for (int i = 0; i < arr.Length; i++) children[i] = arr.GetValue(i);
+                    }
+                }
+            }
+        }
+        catch { }
+
+        if (children != null && children.Length > 0)
+        {
+            return AggregateCompsFast(swApp, children, targetConfig, false, propCache, onProgress);
+        }
+
+        // Graphics-suppressed fallback ShowConfiguration2
+        object mv = null;
+        bool prevGraphics = true;
+        try
+        {
+            try
+            {
+                mv = doc.GetType().InvokeMember("ActiveView", BindingFlags.GetProperty, null, doc, null);
+                if (mv != null)
+                {
+                    object pg = mv.GetType().InvokeMember("EnableGraphicsUpdate", BindingFlags.GetProperty, null, mv, null);
+                    if (pg != null) prevGraphics = Convert.ToBoolean(pg);
+                    mv.GetType().InvokeMember("EnableGraphicsUpdate", BindingFlags.SetProperty, null, mv, new object[] { false });
+                }
+            }
+            catch { }
+
+            bool switched = false;
+            try
+            {
+                object swRes = doc.GetType().InvokeMember("ShowConfiguration2", BindingFlags.InvokeMethod, null, doc, new object[] { targetConfig });
+                if (swRes != null) switched = Convert.ToBoolean(swRes);
+            }
+            catch { }
+
+            if (switched)
+            {
+                object[] switchedComps = GetAssemblyComponents(doc);
+                return AggregateCompsFast(swApp, switchedComps, targetConfig, true, propCache, onProgress);
+            }
+        }
+        finally
+        {
+            if (!string.IsNullOrEmpty(activeConfig))
+            {
+                try { doc.GetType().InvokeMember("ShowConfiguration2", BindingFlags.InvokeMethod, null, doc, new object[] { activeConfig }); } catch { }
+            }
+            if (mv != null)
+            {
+                try { mv.GetType().InvokeMember("EnableGraphicsUpdate", BindingFlags.SetProperty, null, mv, new object[] { prevGraphics }); } catch { }
+            }
+        }
+
+        return new CadComponentDto[0];
     }
 }
 "@
@@ -845,6 +1115,7 @@ public class SWSpecVectorSheetCanvas : FrameworkElement
 {
     private const double PtToDipBase = 96.0 / 72.0;
     private const double ItalicAngleDeg = -15.0;
+    private const double WrapSafetyMarginPt = 4.5;
     private static readonly double OverhangRatio = 0.64 * Math.Tan(15.0 * Math.PI / 180.0);
 
     public double PageWidthPt = 595.22;
@@ -991,6 +1262,18 @@ public class SWSpecVectorSheetCanvas : FrameworkElement
             null,
             TextFormattingMode.Ideal,
             dpiX);
+    }
+
+    public double MeasureTableTextPt(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return 0.0;
+        return CreateText(text, SzTable, 1.0, 1.0).WidthIncludingTrailingWhitespace;
+    }
+
+    public double GetEffectiveWrapWidthPt(double colLeft, double colRight, double padLeft, double padRight)
+    {
+        double avail = (colRight - colLeft) - padLeft - padRight - (SzTable * OverhangRatio) - WrapSafetyMarginPt;
+        return Math.Max(12.0, avail);
     }
 
     private void DrawItalicText(DrawingContext dc, string text, double xPt, double yBasePt, double sizePt, bool rotated, double scale, double dpiX)
@@ -1292,6 +1575,9 @@ $docMeta              = $null
 $docLayout            = $null
 $docCadSource         = $null
 $docConfigs           = $null
+$lastCadSnapshot      = $null
+$selectedAssemblyConfigs = @()
+$isSyncingConfigCombo = $false
 $undoStack            = New-Object System.Collections.Generic.List[object]
 $redoStack            = New-Object System.Collections.Generic.List[object]
 $allRows              = New-Object System.Collections.ObjectModel.ObservableCollection[object]
@@ -4126,15 +4412,23 @@ function Apply-Language($l, [bool]$deferRender = $false) {
     $txtSidebarHeader.Text = Get-LocStr $l.Sidebar "Header" "DOCUMENT STRUCTURE"
     $txtConfLabel.Text     = Get-LocStr $l.Sidebar "ConfigLabel" "Configuration:"
 
-    $prevCfgIdx = if ($cmbConfig.SelectedIndex -ge 0) { $cmbConfig.SelectedIndex } else { 0 }
-    $cmbConfig.Items.Clear()
-    if ($l.Sidebar.Configs) {
-        foreach ($cfg in $l.Sidebar.Configs) {
-            $cmbConfig.Items.Add($cfg) | Out-Null
+    $hasLoadedCadConfigs = ($null -ne $script:docCadSource -and -not [string]::IsNullOrWhiteSpace([string]$script:docCadSource.assembly_path) -and $cmbConfig.Items.Count -gt 0)
+    if (-not $hasLoadedCadConfigs) {
+        $script:isSyncingConfigCombo = $true
+        try {
+            $prevCfgIdx = if ($cmbConfig.SelectedIndex -ge 0) { $cmbConfig.SelectedIndex } else { 0 }
+            $cmbConfig.Items.Clear()
+            if ($l.Sidebar.Configs) {
+                foreach ($cfg in $l.Sidebar.Configs) {
+                    $cmbConfig.Items.Add($cfg) | Out-Null
+                }
+            }
+            if ($cmbConfig.Items.Count -gt 0) {
+                $cmbConfig.SelectedIndex = [math]::Min($prevCfgIdx, $cmbConfig.Items.Count - 1)
+            }
+        } finally {
+            $script:isSyncingConfigCombo = $false
         }
-    }
-    if ($cmbConfig.Items.Count -gt 0) {
-        $cmbConfig.SelectedIndex = [math]::Min($prevCfgIdx, $cmbConfig.Items.Count - 1)
     }
 
     $txtCardTitle.Text  = Get-LocStr $l.Sidebar "CardTitle"  (Get-LocStr $l.Sidebar "DocCardTitle"  "Document")
@@ -4572,14 +4866,78 @@ function Show-SettingsDialog() {
     $settingsWin.ShowDialog() | Out-Null
 }
 
-# 12A. Configuration / Execution Selector Modal Window
-function Show-ConfigurationSelectorDialog() {
+# 12A. Configuration / Execution Selector Modal Window (Localized + Icon + Returns Selected Configs)
+function Show-ConfigurationSelectorDialog(
+    [string[]]$Configurations = $null,
+    [string]$ActiveConfiguration = "",
+    [string[]]$PreselectedConfigurations = $null,
+    [bool]$IsLoadPrompt = $false
+) {
+    $isRu = ($script:currentLangCode -eq "ru-RU")
+    $cs = if ($script:lang -and $script:lang.PSObject.Properties["ConfigSelector"]) { $script:lang.ConfigSelector } else { $null }
+
+    $fbTitle = if ($isRu) {
+        New-UnicodeString @(0x041A,0x043E,0x043D,0x0444,0x0438,0x0433,0x0443,0x0440,0x0430,0x0446,0x0438,0x0438,0x0020,0x0438,0x0020,0x0438,0x0441,0x043F,0x043E,0x043B,0x043D,0x0435,0x043D,0x0438,0x044F)
+    } else { "Configurations & Executions" }
+    $fbHeader = if ($isRu) {
+        New-UnicodeString @(0x041A,0x043E,0x043D,0x0444,0x0438,0x0433,0x0443,0x0440,0x0430,0x0446,0x0438,0x0438,0x0020,0x0441,0x0431,0x043E,0x0440,0x043A,0x0438)
+    } else { "Assembly Configurations" }
+    $fbSubtitle = if ($isRu) {
+        New-UnicodeString @(0x0412,0x044B,0x0431,0x0435,0x0440,0x0438,0x0442,0x0435,0x0020,0x043A,0x043E,0x043D,0x0444,0x0438,0x0433,0x0443,0x0440,0x0430,0x0446,0x0438,0x0438,0x0020,0x0434,0x043B,0x044F,0x0020,0x0432,0x043A,0x043B,0x044E,0x0447,0x0435,0x043D,0x0438,0x044F,0x0020,0x0432,0x0020,0x0441,0x043F,0x0435,0x0446,0x0438,0x0444,0x0438,0x043A,0x0430,0x0446,0x0438,0x044E,0x003A)
+    } else { "Select configurations to include in the specification:" }
+    $fbActiveOnly = if ($isRu) {
+        New-UnicodeString @(0x0422,0x043E,0x043B,0x044C,0x043A,0x043E,0x0020,0x0430,0x043A,0x0442,0x0438,0x0432,0x043D,0x0430,0x044F)
+    } else { "Active Only" }
+    $fbSelectAll = if ($isRu) {
+        New-UnicodeString @(0x0412,0x044B,0x0431,0x0440,0x0430,0x0442,0x044C,0x0020,0x0432,0x0441,0x0435)
+    } else { "Select All" }
+    $fbUnselectAll = if ($isRu) {
+        New-UnicodeString @(0x0421,0x043D,0x044F,0x0442,0x044C,0x0020,0x0432,0x0441,0x0435)
+    } else { "Unselect All" }
+    $fbActiveBadge = if ($isRu) {
+        New-UnicodeString @(0x0410,0x043A,0x0442,0x0438,0x0432,0x043D,0x0430,0x044F)
+    } else { "Active" }
+    $fbSelectOne = if ($isRu) {
+        New-UnicodeString @(0x0412,0x044B,0x0431,0x0435,0x0440,0x0438,0x0442,0x0435,0x0020,0x0445,0x043E,0x0442,0x044F,0x0020,0x0431,0x044B,0x0020,0x043E,0x0434,0x043D,0x0443,0x0020,0x043A,0x043E,0x043D,0x0444,0x0438,0x0433,0x0443,0x0440,0x0430,0x0446,0x0438,0x044E)
+    } else { "Please select at least one configuration" }
+    $fbSingle = if ($isRu) {
+        New-UnicodeString @(0x0422,0x0438,0x043F,0x003A,0x0020,0x0415,0x0434,0x0438,0x043D,0x0438,0x0447,0x043D,0x0430,0x044F,0x0020,0x0441,0x043F,0x0435,0x0446,0x0438,0x0444,0x0438,0x043A,0x0430,0x0446,0x0438,0x044F,0x0020,0x0028,0x0031,0x0020,0x0438,0x0441,0x043F,0x043E,0x043B,0x043D,0x0435,0x043D,0x0438,0x0435,0x0029)
+    } else { "Type: Single specification (1 execution)" }
+    $fbGroupFmt = if ($isRu) {
+        (New-UnicodeString @(0x0422,0x0438,0x043F,0x003A,0x0020,0x0413,0x0440,0x0443,0x043F,0x043F,0x043E,0x0432,0x0430,0x044F,0x0020,0x0441,0x043F,0x0435,0x0446,0x0438,0x0444,0x0438,0x043A,0x0430,0x0446,0x0438,0x044F,0x0020,0x0028,0x0438,0x0441,0x043F,0x043E,0x043B,0x043D,0x0435,0x043D,0x0438,0x0439,0x003A,0x0020)) + "{0})"
+    } else { "Type: Group specification ({0} executions)" }
+    $fbCancel = if ($isRu) {
+        New-UnicodeString @(0x041E,0x0442,0x043C,0x0435,0x043D,0x0430)
+    } else { "Cancel" }
+    $fbApply = if ($isRu) {
+        New-UnicodeString @(0x041F,0x0440,0x0438,0x043C,0x0435,0x043D,0x0438,0x0442,0x044C)
+    } else { "Apply" }
+    $fbLoad = if ($isRu) {
+        New-UnicodeString @(0x0417,0x0430,0x0433,0x0440,0x0443,0x0437,0x0438,0x0442,0x044C)
+    } else { "Load" }
+    $fbDefaultCfg = if ($isRu) {
+        New-UnicodeString @(0x041F,0x043E,0x0020,0x0443,0x043C,0x043E,0x043B,0x0447,0x0430,0x043D,0x0438,0x044E)
+    } else { "Default" }
+
+    $strTitle       = Get-LocStr $cs "Title"            $fbTitle
+    $strHeader      = Get-LocStr $cs "Header"           $fbHeader
+    $strSubtitle    = Get-LocStr $cs "Subtitle"         $fbSubtitle
+    $strActiveOnly  = Get-LocStr $cs "ActiveOnly"       $fbActiveOnly
+    $strSelectAll   = Get-LocStr $cs "SelectAll"        $fbSelectAll
+    $strUnselectAll = Get-LocStr $cs "UnselectAll"      $fbUnselectAll
+    $strActiveBadge = Get-LocStr $cs "ActiveBadge"      $fbActiveBadge
+    $strSelectOne   = Get-LocStr $cs "SelectAtLeastOne" $fbSelectOne
+    $strSingle      = Get-LocStr $cs "SummarySingle"    $fbSingle
+    $strGroupFmt    = Get-LocStr $cs "SummaryGroupFmt"  $fbGroupFmt
+    $strCancel      = Get-LocStr $cs "Cancel"           $fbCancel
+    $strConfirm     = if ($IsLoadPrompt) { Get-LocStr $cs "Load" $fbLoad } else { Get-LocStr $cs "Apply" $fbApply }
+
     [xml]$configXaml = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Configurations &amp; Executions"
-        Width="480" Height="440"
-        MinWidth="420" MinHeight="360"
+        Title="Configurations"
+        Width="490" Height="445"
+        MinWidth="430" MinHeight="360"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         Background="{DynamicResource BrushWindowBg}"
@@ -4594,14 +4952,14 @@ function Show-ConfigurationSelectorDialog() {
         </Grid.RowDefinitions>
 
         <StackPanel Grid.Row="0" Margin="0,0,0,12">
-            <TextBlock x:Name="TxtDlgTitle" Text="Assembly Configurations" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
-            <TextBlock x:Name="TxtDlgSubtitle" Text="Select configurations to include in the specification:" FontSize="11" Foreground="{DynamicResource BrushTextSecondary}" Margin="0,3,0,0" />
+            <TextBlock x:Name="TxtDlgTitle" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
+            <TextBlock x:Name="TxtDlgSubtitle" FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
         </StackPanel>
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
-            <Button x:Name="BtnDlgActiveOnly" Content="Active Only" Style="{DynamicResource SecondaryBtnStyle}" Padding="10,4" FontSize="11" Margin="0,0,6,0" />
-            <Button x:Name="BtnDlgSelectAll" Content="Select All" Style="{DynamicResource SecondaryBtnStyle}" Padding="10,4" FontSize="11" Margin="0,0,6,0" />
-            <Button x:Name="BtnDlgUnselectAll" Content="Unselect All" Style="{DynamicResource SecondaryBtnStyle}" Padding="10,4" FontSize="11" />
+            <Button x:Name="BtnDlgActiveOnly" Style="{DynamicResource SecondaryBtnStyle}" Padding="10,4" FontSize="11.5" Margin="0,0,6,0" />
+            <Button x:Name="BtnDlgSelectAll" Style="{DynamicResource SecondaryBtnStyle}" Padding="10,4" FontSize="11.5" Margin="0,0,6,0" />
+            <Button x:Name="BtnDlgUnselectAll" Style="{DynamicResource SecondaryBtnStyle}" Padding="10,4" FontSize="11.5" />
         </StackPanel>
 
         <Border Grid.Row="2" Background="{DynamicResource BrushSurfaceBg}" BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1" CornerRadius="6" Padding="6">
@@ -4611,12 +4969,12 @@ function Show-ConfigurationSelectorDialog() {
         </Border>
 
         <Border Grid.Row="3" Background="{DynamicResource BrushSurfaceBg}" BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,10,0,12">
-            <TextBlock x:Name="TxtDlgSummary" Text="Type: Single specification" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
+            <TextBlock x:Name="TxtDlgSummary" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
         </Border>
 
         <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button x:Name="BtnDlgCancel" Content="Cancel" Style="{DynamicResource SecondaryBtnStyle}" Width="85" Height="30" Margin="0,0,8,0" IsCancel="True" />
-            <Button x:Name="BtnDlgConfirm" Content="Apply" Style="{DynamicResource AccentBtnStyle}" Width="95" Height="30" IsDefault="True" />
+            <Button x:Name="BtnDlgCancel" Style="{DynamicResource SecondaryBtnStyle}" MinWidth="92" Padding="14,5" Height="30" Margin="0,0,8,0" IsCancel="True" />
+            <Button x:Name="BtnDlgConfirm" Style="{DynamicResource AccentBtnStyle}" MinWidth="105" Padding="14,5" Height="30" IsDefault="True" />
         </StackPanel>
     </Grid>
 </Window>
@@ -4625,8 +4983,19 @@ function Show-ConfigurationSelectorDialog() {
     $configNodeReader = New-Object System.Xml.XmlNodeReader $configXaml
     $configWin = [System.Windows.Markup.XamlReader]::Load($configNodeReader)
     $configWin.Owner = $window
+    if ($null -ne $window.Icon) {
+        $configWin.Icon = $window.Icon
+    } elseif ($script:icoPath -and (Test-Path $script:icoPath)) {
+        try {
+            $uri = New-Object System.Uri(([System.IO.Path]::GetFullPath($script:icoPath)), [System.UriKind]::Absolute)
+            $configWin.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create($uri)
+        } catch {}
+    }
     $configWin.Resources.MergedDictionaries.Add($window.Resources)
+    $configWin.Title = $strTitle
 
+    $txtDlgTitle    = $configWin.FindName("TxtDlgTitle")
+    $txtDlgSubtitle = $configWin.FindName("TxtDlgSubtitle")
     $itemsPanel     = $configWin.FindName("ConfigItemsPanel")
     $txtSummary     = $configWin.FindName("TxtDlgSummary")
     $btnActiveOnly  = $configWin.FindName("BtnDlgActiveOnly")
@@ -4634,6 +5003,14 @@ function Show-ConfigurationSelectorDialog() {
     $btnUnselectAll = $configWin.FindName("BtnDlgUnselectAll")
     $btnConfirm     = $configWin.FindName("BtnDlgConfirm")
     $btnCancel      = $configWin.FindName("BtnDlgCancel")
+
+    $txtDlgTitle.Text       = $strHeader
+    $txtDlgSubtitle.Text    = $strSubtitle
+    $btnActiveOnly.Content  = $strActiveOnly
+    $btnSelectAll.Content   = $strSelectAll
+    $btnUnselectAll.Content = $strUnselectAll
+    $btnCancel.Content      = $strCancel
+    $btnConfirm.Content     = $strConfirm
 
     $cbList = New-Object System.Collections.ArrayList
 
@@ -4643,29 +5020,56 @@ function Show-ConfigurationSelectorDialog() {
             if ($cb.IsChecked) { $selCount++ }
         }
         if ($selCount -eq 0) {
-            $txtSummary.Text = "Please select at least one configuration"
+            $txtSummary.Text = $strSelectOne
             $btnConfirm.IsEnabled = $false
         } elseif ($selCount -eq 1) {
-            $txtSummary.Text = "Type: Single specification (1 execution)"
+            $txtSummary.Text = $strSingle
             $btnConfirm.IsEnabled = $true
         } else {
-            $txtSummary.Text = [string]::Format("Type: Group specification ({0} executions)", $selCount)
+            $txtSummary.Text = [string]::Format($strGroupFmt, $selCount)
             $btnConfirm.IsEnabled = $true
         }
     }
 
     # Populate configurations
-    $availableConfigs = if ($cmbConfig.Items.Count -gt 0) {
-        $cmbConfig.Items
-    } else {
-        @("00 (Default - Base)", "01 (Variant 1)", "02 (Variant 2)")
+    $availableConfigs = New-Object System.Collections.ArrayList
+    if ($null -ne $Configurations -and $Configurations.Count -gt 0) {
+        foreach ($c in $Configurations) {
+            $s = ([string]$c).Trim()
+            if ($s -and -not $availableConfigs.Contains($s)) { [void]$availableConfigs.Add($s) }
+        }
+    } elseif ($cmbConfig.Items.Count -gt 0) {
+        foreach ($c in $cmbConfig.Items) {
+            $s = ([string]$c).Trim()
+            if ($s -and -not $availableConfigs.Contains($s)) { [void]$availableConfigs.Add($s) }
+        }
+    }
+    if ($availableConfigs.Count -eq 0) {
+        [void]$availableConfigs.Add($fbDefaultCfg)
     }
 
-    $activeItem = if ($cmbConfig.SelectedItem) { [string]$cmbConfig.SelectedItem } else { [string]$availableConfigs[0] }
+    $activeItem = if (-not [string]::IsNullOrWhiteSpace($ActiveConfiguration) -and $availableConfigs.Contains($ActiveConfiguration)) {
+        $ActiveConfiguration
+    } elseif ($cmbConfig.SelectedItem -and $availableConfigs.Contains([string]$cmbConfig.SelectedItem)) {
+        [string]$cmbConfig.SelectedItem
+    } else {
+        [string]$availableConfigs[0]
+    }
+
+    $preselectedSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    if ($null -ne $PreselectedConfigurations -and $PreselectedConfigurations.Count -gt 0) {
+        foreach ($pc in $PreselectedConfigurations) {
+            if (-not [string]::IsNullOrWhiteSpace($pc)) { [void]$preselectedSet.Add($pc) }
+        }
+    }
+    if ($preselectedSet.Count -eq 0) {
+        [void]$preselectedSet.Add($activeItem)
+    }
 
     foreach ($cfg in $availableConfigs) {
         $cfgStr = [string]$cfg
-        $isActive = ($cfgStr -eq $activeItem)
+        $isActive = [string]::Equals($cfgStr, $activeItem, [System.StringComparison]::OrdinalIgnoreCase)
+        $isCheckedInit = $preselectedSet.Contains($cfgStr)
 
         $rowGrid = New-Object System.Windows.Controls.Grid
         $rowGrid.Margin = New-Object System.Windows.Thickness(6, 4, 6, 4)
@@ -4682,7 +5086,7 @@ function Show-ConfigurationSelectorDialog() {
         $rowGrid.ColumnDefinitions.Add($col3) | Out-Null
 
         $chk = New-Object System.Windows.Controls.CheckBox
-        $chk.IsChecked = $isActive
+        $chk.IsChecked = $isCheckedInit
         $chk.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
         $chk.Margin = New-Object System.Windows.Thickness(0, 0, 10, 0)
         [System.Windows.Controls.Grid]::SetColumn($chk, 0)
@@ -4706,7 +5110,7 @@ function Show-ConfigurationSelectorDialog() {
             $badgeBorder.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
 
             $badgeTxt = New-Object System.Windows.Controls.TextBlock
-            $badgeTxt.Text = "Active"
+            $badgeTxt.Text = $strActiveBadge
             $badgeTxt.FontSize = 10
             $badgeTxt.FontWeight = [System.Windows.FontWeights]::SemiBold
             $badgeTxt.Foreground = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.Color]::FromArgb(255, 147, 197, 253))
@@ -4726,7 +5130,7 @@ function Show-ConfigurationSelectorDialog() {
 
     $btnActiveOnly.Add_Click({
         for ($i = 0; $i -lt $cbList.Count; $i++) {
-            $isCurActive = ([string]$availableConfigs[$i] -eq $activeItem)
+            $isCurActive = [string]::Equals([string]$availableConfigs[$i], $activeItem, [System.StringComparison]::OrdinalIgnoreCase)
             $cbList[$i].IsChecked = $isCurActive
         }
         & $updateSummary
@@ -4742,7 +5146,10 @@ function Show-ConfigurationSelectorDialog() {
         & $updateSummary
     })
 
+    $dlgResult = [PSCustomObject]@{ Confirmed = $false; Selected = $null }
+
     $btnCancel.Add_Click({
+        $dlgResult.Confirmed = $false
         $configWin.Close()
     })
 
@@ -4753,22 +5160,32 @@ function Show-ConfigurationSelectorDialog() {
                 $selConfigs.Add([string]$availableConfigs[$i]) | Out-Null
             }
         }
-
-        if ($selConfigs.Count -gt 1) {
-            $txtCadStatus.Text = [string]::Format("Group specification active ({0} executions)", $selConfigs.Count)
-        } elseif ($selConfigs.Count -eq 1) {
-            $cmbConfig.SelectedItem = $selConfigs[0]
-            $txtCadStatus.Text = [string]::Format("Single specification active: {0}", $selConfigs[0])
+        if ($selConfigs.Count -gt 0) {
+            $dlgResult.Confirmed = $true
+            $dlgResult.Selected = @($selConfigs.ToArray())
+            $configWin.Close()
         }
-
-        $configWin.Close()
     })
 
     $configWin.Add_SourceInitialized({
         Set-NativeTitleBarTheme $configWin $script:isDark
+        try {
+            $hwndCfg = (New-Object System.Windows.Interop.WindowInteropHelper($configWin)).Handle
+            if ($hwndCfg -ne [IntPtr]::Zero -and $script:icoPath -and (Test-Path $script:icoPath)) {
+                $fullIco = [System.IO.Path]::GetFullPath($script:icoPath)
+                $icoBig = New-Object System.Drawing.Icon($fullIco, 32, 32)
+                $icoSmall = New-Object System.Drawing.Icon($fullIco, 16, 16)
+                [SWSpecDwmHelper]::SendMessage($hwndCfg, 0x0080, [IntPtr]1, $icoBig.Handle)
+                [SWSpecDwmHelper]::SendMessage($hwndCfg, 0x0080, [IntPtr]0, $icoSmall.Handle)
+            }
+        } catch {}
     })
 
     $configWin.ShowDialog() | Out-Null
+    if ($dlgResult.Confirmed -and $null -ne $dlgResult.Selected -and $dlgResult.Selected.Count -gt 0) {
+        return @($dlgResult.Selected)
+    }
+    return $null
 }
 
 # 12B. Update Available Modal Window (Release Notes & Version Diff)
@@ -5539,9 +5956,169 @@ function Get-NaturalSortKey([string]$s) {
     })
 }
 
+function Measure-SpecTableTextPt([string]$text) {
+    if ([string]::IsNullOrEmpty($text)) { return 0.0 }
+    if ($null -ne $script:vectorSheetCanvas) {
+        try { return $script:vectorSheetCanvas.MeasureTableTextPt($text) } catch {}
+    }
+    return ([double]$text.Length * 6.3)
+}
+
+function Get-SpecWrapWidthPt([string]$columnKey) {
+    if ($null -ne $script:vectorSheetCanvas) {
+        try {
+            if ($columnKey -eq "Designation") { return $script:vectorSheetCanvas.GetEffectiveWrapWidthPt(112.2, 308.7, 3.1, 2.5) }
+            if ($columnKey -eq "Note")        { return $script:vectorSheetCanvas.GetEffectiveWrapWidthPt(513.5, 575.3, 2.5, 2.5) }
+            return $script:vectorSheetCanvas.GetEffectiveWrapWidthPt(308.7, 485.5, 3.1, 2.5)
+        } catch {}
+    }
+    if ($columnKey -eq "Designation") { return 184.08 }
+    if ($columnKey -eq "Note")        { return 49.98 }
+    return 164.38
+}
+
+function Split-OversizedWordByMetric([string]$word, [double]$maxWidthPt, [System.Collections.ArrayList]$output) {
+    $start = 0
+    $tail = ""
+    while ($start -lt $word.Length) {
+        $remaining = $word.Substring($start)
+        if ((Measure-SpecTableTextPt $remaining) -le $maxWidthPt) {
+            $tail = $remaining
+            break
+        }
+        $lo = 1
+        $hi = $remaining.Length
+        $best = 1
+        while ($lo -le $hi) {
+            $mid = [int][math]::Floor(($lo + $hi) / 2)
+            $sub = $remaining.Substring(0, $mid)
+            if ((Measure-SpecTableTextPt $sub) -le $maxWidthPt) {
+                $best = $mid
+                $lo = $mid + 1
+            } else {
+                $hi = $mid - 1
+            }
+        }
+        $fitLen = [math]::Max(1, $best)
+        $splitIdx = -1
+        for ($idx = $fitLen - 1; $idx -gt 0; $idx--) {
+            $ch = $remaining[$idx]
+            if ($ch -eq '-' -or $ch -eq '/' -or $ch -eq '\' -or $ch -eq '.') {
+                $splitIdx = $idx + 1
+                break
+            }
+        }
+        $take = if ($splitIdx -gt 0) { $splitIdx } else { $fitLen }
+        [void]$output.Add($remaining.Substring(0, $take))
+        $start += $take
+    }
+    return $tail
+}
+
+function Split-TextToColumnLines([string]$text, [string]$columnKey) {
+    $outLines = New-Object System.Collections.ArrayList
+    $raw = if ($null -ne $text) { [string]$text } else { "" }
+    if ($raw -eq "") {
+        [void]$outLines.Add("")
+        return @($outLines.ToArray())
+    }
+
+    $maxWidthPt = Get-SpecWrapWidthPt $columnKey
+    $normalized = $raw.Replace("`r`n", "`n").Replace("`r", "`n")
+    $litHash = [string][char]0xE001
+    $nbsp    = [string][char]0x00A0
+    $processed = $normalized.Replace("##", $litHash).Replace("#", $nbsp)
+    $forcedSegments = $processed.Replace("|", "`n").Split(@("`n"), [System.StringSplitOptions]::None)
+
+    foreach ($seg in $forcedSegments) {
+        $trimmed = $seg.Trim()
+        if ($trimmed -eq "") {
+            if ($forcedSegments.Length -gt 1) { [void]$outLines.Add("") }
+            continue
+        }
+        $words = $trimmed.Split(@(' '), [System.StringSplitOptions]::RemoveEmptyEntries)
+        $cur = ""
+        foreach ($w in $words) {
+            if ($cur -eq "") {
+                if ((Measure-SpecTableTextPt $w) -le $maxWidthPt) {
+                    $cur = $w
+                } else {
+                    $cur = Split-OversizedWordByMetric $w $maxWidthPt $outLines
+                }
+            } else {
+                $cand = "$cur $w"
+                if ((Measure-SpecTableTextPt $cand) -le $maxWidthPt) {
+                    $cur = $cand
+                } else {
+                    [void]$outLines.Add($cur)
+                    if ((Measure-SpecTableTextPt $w) -le $maxWidthPt) {
+                        $cur = $w
+                    } else {
+                        $cur = Split-OversizedWordByMetric $w $maxWidthPt $outLines
+                    }
+                }
+            }
+        }
+        if ($cur -ne "") { [void]$outLines.Add($cur) }
+    }
+
+    if ($outLines.Count -eq 0) {
+        [void]$outLines.Add("")
+    }
+
+    $final = New-Object System.Collections.ArrayList
+    foreach ($ln in $outLines) {
+        [void]$final.Add(([string]$ln).Replace($nbsp, " ").Replace($litHash, "#"))
+    }
+    return @($final.ToArray())
+}
+
+function Invoke-WrapRowsInList([System.Collections.IList]$sourceRows) {
+    $finalRows = New-Object System.Collections.ArrayList
+    $wrappedCount = 0
+
+    foreach ($r in $sourceRows) {
+        if ((Test-IsSectionRow $r) -or (Test-IsEmptyRow $r) -or ($r.Kind -eq "ConfigurationHeader")) {
+            [void]$finalRows.Add($r)
+            continue
+        }
+        $desigLines = @(Split-TextToColumnLines ([string]$r.Designation) "Designation")
+        $nameLines  = @(Split-TextToColumnLines ([string]$r.Name)        "Name")
+        $noteLines  = @(Split-TextToColumnLines ([string]$r.Note)        "Note")
+        $lineCount  = [math]::Max($nameLines.Count, [math]::Max($desigLines.Count, $noteLines.Count))
+
+        if ($lineCount -le 1) {
+            $r.Designation = [string]$desigLines[0]
+            $r.Name        = [string]$nameLines[0]
+            $r.Note        = [string]$noteLines[0]
+            [void]$finalRows.Add($r)
+            continue
+        }
+
+        $r.Designation = [string]$desigLines[0]
+        $r.Name        = [string]$nameLines[0]
+        $r.Note        = [string]$noteLines[0]
+        [void]$finalRows.Add($r)
+
+        for ($li = 1; $li -lt $lineCount; $li++) {
+            $cDesig = if ($li -lt $desigLines.Count) { [string]$desigLines[$li] } else { "" }
+            $cName  = if ($li -lt $nameLines.Count)  { [string]$nameLines[$li] }  else { "" }
+            $cNote  = if ($li -lt $noteLines.Count)  { [string]$noteLines[$li] }  else { "" }
+            $cont = New-SpecRow "" "" "" $cDesig $cName "" $cNote 0 "WrappedContinuation" ([string]$r.Section)
+            [void]$finalRows.Add($cont)
+        }
+        $wrappedCount++
+    }
+
+    return [PSCustomObject]@{
+        Rows         = $finalRows
+        WrappedCount = $wrappedCount
+    }
+}
+
 # Unified One-Click Format Pipeline:
 # 0) Unwrap continuations -> 1) Remove extra unlocked blanks (keep locked blanks & reserves)
-# -> 2) Sort by Designation -> 3) Renumber -> 4) Auto-Wrap Long Names
+# -> 2) Sort by Designation -> 3) Renumber -> 4) Auto-Wrap Long Names/Designations/Notes
 function Invoke-FormatSpecification() {
     Commit-GridEdits
     Push-UndoSnapshot
@@ -5571,7 +6148,6 @@ function Invoke-FormatSpecification() {
         $r = $unwrapped[$i]
         $isLocked = ($r.PSObject.Properties["IsRowLocked"] -and [bool]$r.IsRowLocked)
         if ((Test-IsEmptyRow $r) -and $r.Kind -ne "Reserve" -and -not $isLocked) {
-            # Drop extra/unlocked blank rows; canonical section blanks are re-inserted cleanly below
             continue
         }
 
@@ -5617,7 +6193,7 @@ function Invoke-FormatSpecification() {
     }
     & $flushSorted
 
-    # Step 2: Sequential Position Renumbering (skip Documentation, honor Reserve, #, |N, Locked)
+    # Step 2b: Sequential Position Renumbering (skip Documentation, honor Reserve, #, |N, Locked)
     $posNum = 1
     $currentSec = "Documentation"
     foreach ($r in $sorted) {
@@ -5650,67 +6226,10 @@ function Invoke-FormatSpecification() {
         $posNum++
     }
 
-    # Step 3: Auto-wrap long Name / Designation into WrappedContinuation rows without breaking words
-    # Column "Наименование" has 63 mm width (comfortably fits ~28-30 characters in standard 3.5mm GOST font).
-    # Using 30 characters ensures:
-    # 1. Hardware like "Гайка М10.096 ГОСТ 5915-70" (26 chars) fits on a single line.
-    # 2. Longer descriptions wrap evenly across lines without causing font downscaling.
-    $maxNameChars  = 30
-    $maxDesigChars = 28
-    $finalRows = New-Object System.Collections.ArrayList
-    $wrappedCount = 0
-
-    $splitToLines = {
-        param([string]$text, [int]$maxLen)
-        $outLines = New-Object System.Collections.ArrayList
-        $trimmed = if ($text) { $text.Trim() } else { "" }
-        if (-not $trimmed) { $outLines.Add("") | Out-Null; return $outLines }
-        # Если строка полностью умещается в ширину графы и не содержит принудительного разделителя '|',
-        # сохраняем её строго на одной строке без разбиения
-        if (-not $trimmed.Contains("|") -and $trimmed.Length -le $maxLen) {
-            $outLines.Add($trimmed) | Out-Null
-            return $outLines
-        }
-        $segments = $trimmed.Split("|")
-        foreach ($seg in $segments) {
-            $words = $seg.Trim().Split(" ", [System.StringSplitOptions]::RemoveEmptyEntries)
-            $cur = ""
-            foreach ($w in $words) {
-                if ($cur -eq "") { $cur = $w }
-                elseif (($cur.Length + 1 + $w.Length) -le $maxLen) { $cur = "$cur $w" }
-                else { $outLines.Add($cur) | Out-Null; $cur = $w }
-            }
-            if ($cur -ne "") { $outLines.Add($cur) | Out-Null }
-        }
-        if ($outLines.Count -eq 0) { $outLines.Add("") | Out-Null }
-        return $outLines
-    }
-
-    foreach ($r in $sorted) {
-        if ((Test-IsSectionRow $r) -or (Test-IsEmptyRow $r)) {
-            $finalRows.Add($r) | Out-Null
-            continue
-        }
-        $nameLines  = @(& $splitToLines ([string]$r.Name) $maxNameChars)
-        $desigLines = @(& $splitToLines ([string]$r.Designation) $maxDesigChars)
-        $lineCount  = [math]::Max($nameLines.Count, $desigLines.Count)
-
-        if ($lineCount -le 1) {
-            $finalRows.Add($r) | Out-Null
-            continue
-        }
-
-        $r.Name        = [string]$nameLines[0]
-        $r.Designation = [string]$desigLines[0]
-        $finalRows.Add($r) | Out-Null
-        for ($li = 1; $li -lt $lineCount; $li++) {
-            $cDesig = if ($li -lt $desigLines.Count) { [string]$desigLines[$li] } else { "" }
-            $cName  = if ($li -lt $nameLines.Count)  { [string]$nameLines[$li] }  else { "" }
-            $cont = New-SpecRow "" "" "" $cDesig $cName "" "" 0 "WrappedContinuation" ([string]$r.Section)
-            $finalRows.Add($cont) | Out-Null
-        }
-        $wrappedCount++
-    }
+    # Step 3: Exact GOST metric auto-wrap across Designation, Name, and Note
+    $wrapRes = Invoke-WrapRowsInList $sorted
+    $finalRows = $wrapRes.Rows
+    $wrappedCount = $wrapRes.WrappedCount
 
     $script:allRows.Clear()
     foreach ($item in $finalRows) { $script:allRows.Add($item) | Out-Null }
@@ -5965,7 +6484,173 @@ function Get-SwPropertyConfigThenGlobal($modelDoc, [string]$cfgName, [string]$pr
     return (& $readFromMgr "")
 }
 
-function Read-LiveSolidWorksAssembly([string]$preferredPath = "") {
+function Get-SwSpecPipeName() {
+    try {
+        $regPath = "HKCU:\Software\SolidWorks\AddIns\{4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10}"
+        if (Test-Path $regPath) {
+            $props = Get-ItemProperty -Path $regPath -ErrorAction SilentlyContinue
+            if ($props -and $props.RuntimeActive -eq 1 -and $props.RuntimePipe) {
+                $pidOk = $true
+                if ($props.RuntimePid) {
+                    $proc = Get-Process -Id ([int]$props.RuntimePid) -ErrorAction SilentlyContinue
+                    if (-not $proc -or $proc.ProcessName -notlike "*sldworks*") { $pidOk = $false }
+                }
+                if ($pidOk) { return [string]$props.RuntimePipe }
+            }
+        }
+    } catch {}
+    return "SWSpec_AddIn_Pipe"
+}
+
+function Invoke-AddInPipeRequest([hashtable]$payload, [int]$timeoutMs = 1500) {
+    $pipeName = Get-SwSpecPipeName
+    if (-not $pipeName) { return $null }
+    try {
+        $reqJson = ($payload | ConvertTo-Json -Compress -Depth 6)
+        $respJson = [SWSpecCadHelper]::InvokeAddInPipe($pipeName, $reqJson, $timeoutMs)
+        if (-not [string]::IsNullOrWhiteSpace($respJson)) {
+            return ($respJson | ConvertFrom-Json)
+        }
+    } catch {
+        Write-AppLog "WARN " "CAD" "Pipe request failed ($($payload.cmd)): $_"
+    }
+    return $null
+}
+
+function Get-SwAddInComObject($swApp) {
+    if ($null -eq $swApp) { return $null }
+    foreach ($id in @("{4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10}", "4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10", "SWSpec.AddIn")) {
+        try {
+            $obj = $swApp.GetAddInObject($id)
+            if ($null -ne $obj) { return $obj }
+        } catch {}
+    }
+    return $null
+}
+
+function Get-SwRootHeaderCom($swApp, $doc, [string]$cfgName, [string]$asmPath, [string]$docTitle) {
+    $rootDesig  = [SWSpecCadHelper]::GetCustomProperty($doc, $cfgName, $script:SwPropDesignation)
+    if (-not $rootDesig) { $rootDesig = [SWSpecCadHelper]::GetCustomProperty($doc, $cfgName, "Designation") }
+    $rootName   = [SWSpecCadHelper]::GetCustomProperty($doc, $cfgName, $script:SwPropName)
+    if (-not $rootName) { $rootName = [SWSpecCadHelper]::GetCustomProperty($doc, $cfgName, "Name") }
+    $rootFormat = [SWSpecCadHelper]::GetCustomProperty($doc, $cfgName, $script:SwPropFormat)
+    if (-not $rootFormat) { $rootFormat = [SWSpecCadHelper]::GetCustomProperty($doc, $cfgName, "Format") }
+
+    if ((-not $rootFormat -or $rootFormat -eq "A3") -and $asmPath -and $null -ne $swApp) {
+        try {
+            $dir = [System.IO.Path]::GetDirectoryName($asmPath)
+            $fn = [System.IO.Path]::GetFileNameWithoutExtension($asmPath)
+            $candDrw = @(
+                [System.IO.Path]::Combine($dir, "$fn.slddrw"),
+                [System.IO.Path]::Combine($dir, "$fn $($script:SwRuSbSuffix).slddrw"),
+                [System.IO.Path]::Combine($dir, "${fn}$($script:SwRuSbSuffix).slddrw")
+            )
+            foreach ($cd in $candDrw) {
+                if (Test-Path $cd) {
+                    $drw = $null
+                    try { $drw = $swApp.GetOpenDocumentByName($cd) } catch {}
+                    if ($null -ne $drw) {
+                        $df = [SWSpecCadHelper]::GetCustomProperty($drw, "", $script:SwPropFormat)
+                        if (-not $df) { $df = [SWSpecCadHelper]::GetCustomProperty($drw, "", "Format") }
+                        if ($df) { $rootFormat = $df; break }
+                    }
+                }
+            }
+        } catch {}
+    }
+    if (-not $rootFormat) { $rootFormat = "A3" }
+    if (-not $rootDesig) {
+        $baseName = if ($asmPath) { [System.IO.Path]::GetFileNameWithoutExtension($asmPath) } elseif ($docTitle) { [System.IO.Path]::GetFileNameWithoutExtension($docTitle) } else { "" }
+        if ($baseName) {
+            $m = [regex]::Match($baseName, "^([^\s]+)\s+(.+)$")
+            if ($m.Success) {
+                $rootDesig = $m.Groups[1].Value
+                if (-not $rootName) { $rootName = $m.Groups[2].Value }
+            } else {
+                $rootDesig = $baseName
+            }
+        } else {
+            $rootDesig = "Assembly1"
+        }
+    }
+    if ($rootDesig) {
+        $sbPat = "(?i)[\s_\.\-]$($script:SwRuSbSuffix)$|(?i)[\s_\.\-]SB$|(?i)$($script:SwRuSbSuffix)$|(?i)SB$"
+        $rootDesig = ($rootDesig -replace $sbPat, '').Trim()
+    }
+    if (-not $rootName) {
+        $rootName = New-UnicodeString @(0x0421,0x0431,0x043E,0x0440,0x043E,0x0447,0x043D,0x044B,0x0439,0x0020,0x0443,0x0437,0x0435,0x043B)
+    }
+    return [PSCustomObject]@{
+        Designation = $rootDesig
+        Name        = $rootName
+        Format      = $rootFormat
+    }
+}
+
+function Get-AssemblyMetadataFast([string]$preferredPath = "") {
+    if (-not $preferredPath -and $script:TargetAssemblyPath) {
+        $preferredPath = $script:TargetAssemblyPath
+    }
+
+    # 1. Fast Named Pipe request (~5 ms)
+    $pipeResp = Invoke-AddInPipeRequest @{ cmd = "GET_METADATA"; preferredPath = $preferredPath } 1200
+    if ($null -ne $pipeResp) {
+        if ($pipeResp.PSObject.Properties["Ok"] -and [bool]$pipeResp.Ok) {
+            Write-AppLog "INFO " "CAD" "Metadata loaded via Named Pipe: '$($pipeResp.FilePath)', Configs=$($pipeResp.Configurations.Count)"
+            return $pipeResp
+        }
+        $errCode = if ($pipeResp.PSObject.Properties["Error"]) { [string]$pipeResp.Error } else { "" }
+        if ($errCode -eq "NO_ACTIVE_ASSEMBLY" -or $errCode -eq "NOT_AN_ASSEMBLY") {
+            Write-AppLog "WARN " "CAD" "Pipe metadata reported: $errCode"
+            return $pipeResp
+        }
+    }
+
+    # 2. Secondary in-proc COM AddIn attempt
+    try {
+        $swApp = [SWSpecCadHelper]::GetSolidWorks()
+        if ($null -ne $swApp) {
+            $addin = Get-SwAddInComObject $swApp
+            if ($null -ne $addin) {
+                $mJson = ""
+                try { $mJson = $addin.GetAssemblyMetadataJson() } catch {}
+                if (-not [string]::IsNullOrWhiteSpace($mJson)) {
+                    $mObj = $mJson | ConvertFrom-Json
+                    if ($null -ne $mObj -and $mObj.Ok) {
+                        Write-AppLog "INFO " "CAD" "Metadata loaded via AddIn COM: '$($mObj.FilePath)'"
+                        return $mObj
+                    }
+                }
+            }
+
+            # 3. Direct COM metadata fallback
+            $doc = [SWSpecCadHelper]::GetActiveOrOpenAssembly($swApp, $preferredPath)
+            if ($null -eq $doc -and $preferredPath -and (Test-Path $preferredPath)) {
+                try {
+                    $docErrors = 0; $docWarnings = 0
+                    $doc = $swApp.OpenDoc6($preferredPath, 2, 3, "", [ref]$docErrors, [ref]$docWarnings)
+                } catch {}
+            }
+            if ($null -ne $doc -and [SWSpecCadHelper]::IsAssemblyDoc($doc)) {
+                $metaDto = [SWSpecCadHelper]::GetAssemblyMetadata($swApp, $doc)
+                if ($null -ne $metaDto) {
+                    return [PSCustomObject]@{
+                        Ok                  = $true
+                        FilePath            = $metaDto.FilePath
+                        ActiveConfiguration = $metaDto.ActiveConfiguration
+                        SolidWorksVersion   = $metaDto.SolidWorksVersion
+                        Configurations      = @($metaDto.Configurations)
+                    }
+                }
+            }
+        }
+    } catch {
+        Write-AppLog "WARN " "CAD" "Get-AssemblyMetadataFast COM fallback failed: $_"
+    }
+    return $null
+}
+
+function Read-LiveSolidWorksAssembly([string]$preferredPath = "", [string[]]$selectedConfigs = $null) {
     try {
         if (-not $preferredPath -and $script:TargetAssemblyPath) {
             $preferredPath = $script:TargetAssemblyPath
@@ -5980,17 +6665,13 @@ function Read-LiveSolidWorksAssembly([string]$preferredPath = "") {
         }
 
         $doc = [SWSpecCadHelper]::GetActiveOrOpenAssembly($swApp, $preferredPath)
-
-        # Если документ не найден среди открытых окон, но preferredPath указывает на существующий файл .sldasm:
         if ($null -eq $doc -and $preferredPath -and (Test-Path $preferredPath)) {
             Write-AppLog "INFO " "CAD" "Assembly document not active; attempting OpenDoc6 for '$preferredPath'..."
             try {
                 $docErrors = 0
                 $docWarnings = 0
                 $opened = $swApp.OpenDoc6($preferredPath, 2, 3, "", [ref]$docErrors, [ref]$docWarnings)
-                if ($null -ne $opened) {
-                    $doc = $opened
-                }
+                if ($null -ne $opened) { $doc = $opened }
             } catch {
                 Write-AppLog "WARN " "CAD" "OpenDoc6 attempt failed: $_"
             }
@@ -6001,129 +6682,94 @@ function Read-LiveSolidWorksAssembly([string]$preferredPath = "") {
             return $null
         }
 
-        # Надежное определение типа документа через C# COM InvokeMember и эвристики
-        $docType = [SWSpecCadHelper]::GetDocType($doc)
+        $docType  = [SWSpecCadHelper]::GetDocType($doc)
         $docTitle = [SWSpecCadHelper]::GetDocTitle($doc)
-        $asmPath = [SWSpecCadHelper]::GetDocPathName($doc)
+        $asmPath  = [SWSpecCadHelper]::GetDocPathName($doc)
         if (-not $asmPath -and $preferredPath) { $asmPath = $preferredPath }
-        
+
         Write-AppLog "INFO " "CAD" "Examining ActiveDoc: Type=$docType, Title='$docTitle', Path='$asmPath'"
 
-        # swDocASSEMBLY == 2
-        $isAsm = [SWSpecCadHelper]::IsAssemblyDoc($doc)
-        if (-not $isAsm) {
+        if (-not ([SWSpecCadHelper]::IsAssemblyDoc($doc))) {
             Write-AppLog "WARN " "CAD" "ActiveDoc is not an assembly (DocType=$docType, Title='$docTitle', Path='$asmPath')"
             return $null
         }
 
-        $swVer = ""
-        try { $swVer = [string]$swApp.RevisionNumber() } catch {}
-
-        $activeCfg = ""
-        try { $activeCfg = [string]$doc.ConfigurationManager.ActiveConfiguration.Name } catch {}
-        $allCfgs = @()
-        try {
-            $rawCfgs = $doc.GetConfigurationNames()
-            if ($rawCfgs) { $allCfgs = @($rawCfgs | ForEach-Object { [string]$_ }) }
-        } catch {}
+        $metaDto = [SWSpecCadHelper]::GetAssemblyMetadata($swApp, $doc)
+        $swVer = if ($metaDto) { [string]$metaDto.SolidWorksVersion } else { "" }
+        $activeCfg = if ($metaDto) { [string]$metaDto.ActiveConfiguration } else { "" }
+        $allCfgs = if ($metaDto -and $metaDto.Configurations) { @($metaDto.Configurations) } else { @() }
         if ($allCfgs.Count -eq 0 -and $activeCfg) { $allCfgs = @($activeCfg) }
 
-        # Root assembly properties (Config -> Global) via C# SWSpecCadHelper
-        $rootDesig  = [SWSpecCadHelper]::GetCustomProperty($doc, $activeCfg, $script:SwPropDesignation)
-        if (-not $rootDesig) { $rootDesig = [SWSpecCadHelper]::GetCustomProperty($doc, $activeCfg, "Designation") }
-        $rootName   = [SWSpecCadHelper]::GetCustomProperty($doc, $activeCfg, $script:SwPropName)
-        if (-not $rootName) { $rootName = [SWSpecCadHelper]::GetCustomProperty($doc, $activeCfg, "Name") }
-        $rootFormat = [SWSpecCadHelper]::GetCustomProperty($doc, $activeCfg, $script:SwPropFormat)
-        if (-not $rootFormat) { $rootFormat = [SWSpecCadHelper]::GetCustomProperty($doc, $activeCfg, "Format") }
-
-        # Попытка уточнить формат по открытому или сопутствующему чертежу .slddrw
-        if ((-not $rootFormat -or $rootFormat -eq "A3") -and $asmPath) {
-            try {
-                $dir = [System.IO.Path]::GetDirectoryName($asmPath)
-                $fn = [System.IO.Path]::GetFileNameWithoutExtension($asmPath)
-                $candDrw = @(
-                    [System.IO.Path]::Combine($dir, "$fn.slddrw"),
-                    [System.IO.Path]::Combine($dir, "$fn СБ.slddrw"),
-                    [System.IO.Path]::Combine($dir, "${fn}СБ.slddrw")
-                )
-                foreach ($cd in $candDrw) {
-                    if (Test-Path $cd) {
-                        $drw = $null
-                        try { $drw = $swApp.GetOpenDocumentByName($cd) } catch {}
-                        if ($null -ne $drw) {
-                            $df = [SWSpecCadHelper]::GetCustomProperty($drw, "", $script:SwPropFormat)
-                            if (-not $df) { $df = [SWSpecCadHelper]::GetCustomProperty($drw, "", "Format") }
-                            if ($df) { $rootFormat = $df; break }
-                        }
-                    }
-                }
-            } catch {}
-        }
-        if (-not $rootFormat) { $rootFormat = "A3" }
-        if (-not $rootDesig) {
-            $baseName = if ($asmPath) { [System.IO.Path]::GetFileNameWithoutExtension($asmPath) } elseif ($docTitle) { [System.IO.Path]::GetFileNameWithoutExtension($docTitle) } else { "" }
-            if ($baseName) {
-                # Если имя файла вида "145.01.01.000 Корпус", разделяем на обозначение и наименование
-                if ($baseName -match "^([A-Za-zА-Яа-я0-9\.\-_]+)\s+(.+)$") {
-                    $rootDesig = $matches[1]
-                    if (-not $rootName -or $rootName -eq "Сборочный узел") {
-                        $rootName = $matches[2]
-                    }
-                } else {
-                    $rootDesig = $baseName
-                }
-            } else {
-                $rootDesig = "Сборка1"
+        $targetConfigs = New-Object System.Collections.ArrayList
+        if ($null -ne $selectedConfigs -and $selectedConfigs.Count -gt 0) {
+            foreach ($sc in $selectedConfigs) {
+                $s = ([string]$sc).Trim()
+                if ($s -and -not $targetConfigs.Contains($s)) { [void]$targetConfigs.Add($s) }
             }
         }
-        # Очищаем rootDesig от завершающего "СБ" / "SB", чтобы в спецификации было чистое обозначение изделия
-        if ($rootDesig) {
-            $rootDesig = ($rootDesig -replace '(?i)[\s_\.\-]СБ$|(?i)[\s_\.\-]SB$|(?i)СБ$|(?i)SB$', '').Trim()
+        if ($targetConfigs.Count -eq 0) {
+            if ($activeCfg) { [void]$targetConfigs.Add($activeCfg) }
+            elseif ($allCfgs.Count -gt 0) { [void]$targetConfigs.Add($allCfgs[0]) }
+            else { [void]$targetConfigs.Add("") }
         }
-        if (-not $rootName) { $rootName = "Сборочный узел" }
 
-        # STRICTLY 1st (top) level only: ExtractAllComponentsInfo via C# COM Helper with real-time progress callback
+        $headersByConfig = @{}
+        $compsByConfig = @{}
+
         $cb = [CadProgressCallback]{
             param($cur, $tot, $compName)
             $pct = if ($tot -gt 0) { [math]::Round(($cur / $tot) * 75.0, 1) } else { 0 }
-            Update-CadProgress $pct "Чтение компонентов: $cur из $tot ($compName)..."
+            $progTxt = New-UnicodeString @(0x0427,0x0442,0x0435,0x043D,0x0438,0x0435,0x0020,0x043A,0x043E,0x043C,0x043F,0x043E,0x043D,0x0435,0x043D,0x0442,0x043E,0x0432,0x003A)
+            Update-CadProgress $pct "$progTxt $cur / $tot ($compName)..."
         }
 
-        $rawComps = [SWSpecCadHelper]::ExtractAllComponentsInfo($doc, $cb)
-        $compList = New-Object System.Collections.ArrayList
-        if ($rawComps) {
-            foreach ($dto in $rawComps) {
-                if ($null -eq $dto) { continue }
-                [void]$compList.Add([PSCustomObject]@{
-                    FilePath              = $dto.FilePath
-                    FileNameWithoutExt    = $dto.FileNameWithoutExt
-                    Configuration         = $dto.Configuration
-                    Format                = $dto.Format
-                    Designation           = $dto.Designation
-                    Name                  = $dto.Name
-                    Note                  = $dto.Note
-                    SectionRaw            = $dto.SectionRaw
-                    Quantity              = $dto.Quantity
-                    IsEnvelope            = $dto.IsEnvelope
-                    IsSuppressed          = $dto.IsSuppressed
-                    IsExcludedFromBom     = $dto.IsExcludedFromBom
-                    IsToolbox             = $dto.IsToolbox
-                    FileNameAsProductName = $dto.FileNameAsProductName
-                })
+        foreach ($cfgName in $targetConfigs) {
+            $headersByConfig[$cfgName] = Get-SwRootHeaderCom $swApp $doc $cfgName $asmPath $docTitle
+            $rawComps = [SWSpecCadHelper]::ExtractComponentsForConfig($swApp, $doc, $cfgName, $activeCfg, $cb)
+            $cList = New-Object System.Collections.ArrayList
+            if ($rawComps) {
+                foreach ($dto in $rawComps) {
+                    if ($null -eq $dto) { continue }
+                    [void]$cList.Add([PSCustomObject]@{
+                        FilePath              = $dto.FilePath
+                        FileNameWithoutExt    = $dto.FileNameWithoutExt
+                        Configuration         = $dto.Configuration
+                        Format                = $dto.Format
+                        Designation           = $dto.Designation
+                        Name                  = $dto.Name
+                        Note                  = $dto.Note
+                        SectionRaw            = $dto.SectionRaw
+                        Quantity              = $dto.Quantity
+                        IsEnvelope            = $dto.IsEnvelope
+                        IsSuppressed          = $dto.IsSuppressed
+                        IsExcludedFromBom     = $dto.IsExcludedFromBom
+                        IsToolbox             = $dto.IsToolbox
+                        FileNameAsProductName = $dto.FileNameAsProductName
+                    })
+                }
             }
+            $compsByConfig[$cfgName] = @($cList.ToArray())
         }
 
-        Write-AppLog "INFO " "CAD" "Read assembly successfully: '$asmPath', ActiveConfig: '$activeCfg', Components: $($compList.Count)"
+        $primaryCfg = if ($activeCfg -and $headersByConfig.ContainsKey($activeCfg)) { $activeCfg } else { [string]$targetConfigs[0] }
+        $rootHdr = $headersByConfig[$primaryCfg]
+        $primaryComps = $compsByConfig[$primaryCfg]
+
+        Write-AppLog "INFO " "CAD" "Read assembly via COM: '$asmPath', Configs=$($targetConfigs.Count), PrimaryComps=$($primaryComps.Count)"
         return [PSCustomObject]@{
-            IsLive              = $true
-            FilePath            = $asmPath
-            ActiveConfiguration = $activeCfg
-            Configurations      = $allCfgs
-            SolidWorksVersion   = $swVer
-            Designation         = $rootDesig
-            Name                = $rootName
-            Format              = $rootFormat
-            Components          = @($compList.ToArray())
+            Ok                     = $true
+            IsLive                 = $true
+            FilePath               = $asmPath
+            ActiveConfiguration    = $activeCfg
+            Configurations         = $allCfgs
+            SelectedConfigurations = @($targetConfigs.ToArray())
+            SolidWorksVersion      = $swVer
+            Designation            = $rootHdr.Designation
+            Name                   = $rootHdr.Name
+            Format                 = $rootHdr.Format
+            Components             = $primaryComps
+            HeadersByConfig        = [PSCustomObject]$headersByConfig
+            ComponentsByConfig     = [PSCustomObject]$compsByConfig
         }
     } catch {
         Write-AppLog "ERROR" "CAD" "Exception in Read-LiveSolidWorksAssembly: $_"
@@ -6131,6 +6777,65 @@ function Read-LiveSolidWorksAssembly([string]$preferredPath = "") {
     }
 }
 
+function Get-AssemblySnapshotForConfigs([string]$preferredPath = "", [string[]]$selectedConfigs = $null) {
+    # 1. Fast Named Pipe GET_SNAPSHOT (~15-50 ms)
+    $pipeReq = @{
+        cmd           = "GET_SNAPSHOT"
+        preferredPath = $preferredPath
+        configs       = if ($selectedConfigs) { @($selectedConfigs) } else { @() }
+    }
+    $pipeSnap = Invoke-AddInPipeRequest $pipeReq 2000
+    if ($null -ne $pipeSnap -and $pipeSnap.PSObject.Properties["Ok"] -and [bool]$pipeSnap.Ok) {
+        Write-AppLog "INFO " "CAD" "Snapshot loaded via Named Pipe in-proc ($($pipeSnap.SelectedConfigurations.Count) configs)"
+        return $pipeSnap
+    }
+
+    # 2. Secondary in-proc COM AddIn attempt (non-spawning)
+    try {
+        $swApp = [SWSpecCadHelper]::GetSolidWorks()
+        if ($null -ne $swApp) {
+            $addin = Get-SwAddInComObject $swApp
+            if ($null -ne $addin) {
+                $json = ""
+                $csv = if ($selectedConfigs) { ($selectedConfigs -join ",") } else { "" }
+                try { $json = $addin.GetAssemblySnapshotForConfigsJson($csv) } catch {}
+                if ([string]::IsNullOrWhiteSpace($json)) {
+                    try { $json = $addin.GetAssemblySnapshotJson() } catch {}
+                }
+                if (-not [string]::IsNullOrWhiteSpace($json)) {
+                    $snap = $json | ConvertFrom-Json
+                    if ($null -ne $snap) {
+                        Write-AppLog "INFO " "CAD" "Snapshot loaded via AddIn COM"
+                        return $snap
+                    }
+                }
+            }
+        }
+    } catch {
+        Write-AppLog "WARN " "CAD" "AddIn COM snapshot failed: $_"
+    }
+
+    # 3. Fast deduplicated COM fallback
+    return (Read-LiveSolidWorksAssembly $preferredPath $selectedConfigs)
+}
+
+function Test-SnapshotHasAllConfigs($snap, [string[]]$selectedConfigs) {
+    if ($null -eq $snap -or $null -eq $selectedConfigs -or $selectedConfigs.Count -eq 0) { return $false }
+    if ($snap.PSObject.Properties["ComponentsByConfig"] -and $null -ne $snap.ComponentsByConfig) {
+        $hasAll = $true
+        foreach ($cfg in $selectedConfigs) {
+            if (-not ($snap.ComponentsByConfig.PSObject.Properties[$cfg])) {
+                $hasAll = $false
+                break
+            }
+        }
+        if ($hasAll) { return $true }
+    }
+    if ($selectedConfigs.Count -eq 1 -and ([string]$selectedConfigs[0] -eq [string]$snap.ActiveConfiguration)) {
+        return $true
+    }
+    return $false
+}
 
 function Invoke-LoadCadTransfer([string]$transferPath = "") {
     if (-not $transferPath) {
@@ -6142,20 +6847,43 @@ function Invoke-LoadCadTransfer([string]$transferPath = "") {
     }
 
     try {
-        Update-CadProgress 30 "Загрузка переданных данных CAD..."
+        Update-CadProgress 20 (New-UnicodeString @(0x0417,0x0430,0x0433,0x0440,0x0443,0x0437,0x043A,0x0430,0x0020,0x0434,0x0430,0x043D,0x043D,0x044B,0x0445,0x0020,0x0043,0x0041,0x0044,0x002E,0x002E,0x002E))
         $raw = [System.IO.File]::ReadAllText($transferPath, [System.Text.Encoding]::UTF8)
         if (-not $raw) { return }
         $snap = $raw | ConvertFrom-Json
         if ($null -eq $snap) { return }
 
-        Write-AppLog "INFO " "CAD" "Successfully loaded CAD transfer snapshot: $($snap.FilePath)"
-        Update-CadProgress 80 "Распределение компонентов по разделам ЕСКД..."
-        Apply-AssemblySnapshot $snap
-        Update-CadProgress 100 "Готово"
+        Write-AppLog "INFO " "CAD" "Loaded CAD transfer snapshot: $($snap.FilePath)"
+
+        $allCfgs = @()
+        if ($snap.PSObject.Properties["Configurations"] -and $snap.Configurations) {
+            $allCfgs = @($snap.Configurations | ForEach-Object { [string]$_ })
+        }
+        $activeCfg = if ($snap.PSObject.Properties["ActiveConfiguration"]) { [string]$snap.ActiveConfiguration } else { "" }
+        if ($allCfgs.Count -eq 0 -and $activeCfg) { $allCfgs = @($activeCfg) }
+
+        Hide-CadProgress
+        $chosenConfigs = Show-ConfigurationSelectorDialog -Configurations $allCfgs -ActiveConfiguration $activeCfg -PreselectedConfigurations @($activeCfg) -IsLoadPrompt $true
+        if ($null -eq $chosenConfigs) {
+            $cs = if ($script:lang -and $script:lang.PSObject.Properties["ConfigSelector"]) { $script:lang.ConfigSelector } else { $null }
+            $txtCadStatus.Text = Get-LocStr $cs "Cancelled" "Configuration load cancelled"
+            return
+        }
+
+        $targetSnap = $snap
+        if (-not (Test-SnapshotHasAllConfigs $snap $chosenConfigs)) {
+            Update-CadProgress 50 (New-UnicodeString @(0x0427,0x0442,0x0435,0x043D,0x0438,0x0435,0x0020,0x0432,0x044B,0x0431,0x0440,0x0430,0x043D,0x043D,0x044B,0x0445,0x0020,0x043A,0x043E,0x043D,0x0444,0x0438,0x0433,0x0443,0x0440,0x0430,0x0446,0x0438,0x0439,0x002E,0x002E,0x002E))
+            $fetched = Get-AssemblySnapshotForConfigs ([string]$snap.FilePath) $chosenConfigs
+            if ($null -ne $fetched) { $targetSnap = $fetched }
+        }
+
+        Update-CadProgress 80 (New-UnicodeString @(0x0420,0x0430,0x0441,0x043F,0x0440,0x0435,0x0434,0x0435,0x043B,0x0435,0x043D,0x0438,0x0435,0x0020,0x043A,0x043E,0x043C,0x043F,0x043E,0x043D,0x0435,0x043D,0x0442,0x043E,0x0432,0x002E,0x002E,0x002E))
+        Apply-AssemblySnapshot $targetSnap $chosenConfigs
+        Update-CadProgress 100 "OK"
     } catch {
         Write-AppLog "ERROR" "CAD" "Failed to load CAD transfer JSON: $_"
     } finally {
-        Start-Sleep -Milliseconds 150
+        Start-Sleep -Milliseconds 120
         Hide-CadProgress
     }
 }
@@ -6166,93 +6894,11 @@ function Invoke-ReadFromSolidWorks([string]$preferredPath = "") {
 
     if ($null -ne $btnReadSw) { $btnReadSw.IsEnabled = $false }
     try {
-        Update-CadProgress 5 "Подключение к SolidWorks..."
+        Update-CadProgress 10 (New-UnicodeString @(0x041F,0x043E,0x0434,0x043A,0x043B,0x044E,0x0447,0x0435,0x043D,0x0438,0x0435,0x0020,0x043A,0x0020,0x0053,0x006F,0x006C,0x0069,0x0064,0x0057,0x006F,0x0072,0x006B,0x0073,0x002E,0x002E,0x002E))
 
-        # 1. Попытка запросить актуальный снимок сборки напрямую через работающий плагин SolidWorks в процессе SolidWorks
-        try {
-            $swApp = [SWSpecCadHelper]::GetSolidWorks()
-            if ($null -ne $swApp) {
-                $addin = $null
-                try { $addin = $swApp.GetAddInObject("SWSpec.AddIn") } catch {}
-                if ($null -eq $addin) { try { $addin = $swApp.GetAddInObject("{4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10}") } catch {} }
-                if ($null -eq $addin) { try { $addin = $swApp.GetAddInObject("4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10") } catch {} }
-
-                if ($null -ne $addin) {
-                    Write-AppLog "INFO " "CAD" "Requesting fresh assembly snapshot from SWSpec AddIn in-process..."
-                    Update-CadProgress 15 "Считывание структуры сборки через надстройку SolidWorks..."
-
-                    # А. Проверяем GetAssemblySnapshotJson (прямой возврат строки JSON из памяти SolidWorks)
-                    $json = $null
-                    try { $json = $addin.GetAssemblySnapshotJson() } catch {}
-                    if (-not [string]::IsNullOrWhiteSpace($json)) {
-                        $snap = $json | ConvertFrom-Json
-                        if ($null -ne $snap -and $snap.Components -and $snap.Components.Count -gt 0) {
-                            Update-CadProgress 85 "Распределение компонентов по разделам ЕСКД..."
-                            Apply-AssemblySnapshot $snap
-                            Update-CadProgress 100 "Готово"
-                            return
-                        }
-                    }
-
-                    # Б. Вызов TransferToSpecification(): плагин SolidWorks формирует cad_transfer.json в процессе SolidWorks за ~50 мс
-                    $transferFile = Join-Path $env:LOCALAPPDATA "SWSpec\cad_transfer.json"
-                    $prevTime = [DateTime]::MinValue
-                    try {
-                        if (Test-Path $transferFile) {
-                            $prevTime = (Get-Item $transferFile).LastWriteTimeUtc
-                        }
-                    } catch {}
-
-                    try {
-                        $addin.TransferToSpecification()
-                        for ($w = 0; $w -lt 40; $w++) {
-                            Start-Sleep -Milliseconds 50
-                            try {
-                                if (Test-Path $transferFile) {
-                                    $currTime = (Get-Item $transferFile).LastWriteTimeUtc
-                                    if ($currTime -gt $prevTime) { break }
-                                }
-                            } catch {}
-                        }
-
-                        if (Test-Path $transferFile) {
-                            Update-CadProgress 85 "Распределение компонентов по разделам ЕСКД..."
-                            Invoke-LoadCadTransfer $transferFile
-                            Update-CadProgress 100 "Готово"
-                            return
-                        }
-                    } catch {
-                        Write-AppLog "WARN " "CAD" "TransferToSpecification direct invocation failed: $_"
-                    }
-                }
-            }
-        } catch {
-            Write-AppLog "WARN " "CAD" "AddIn direct invocation attempt failed: $_"
-        }
-
-        # 2. Прямое чтение сборки через C# COM интерфейс с динамическим прогресс-баром
-        Update-CadProgress 30 "Поиск активной сборочной единицы..."
-        $snap = Read-LiveSolidWorksAssembly $preferredPath
-        if ($null -ne $snap -and $snap.Components -and $snap.Components.Count -gt 0) {
-            Update-CadProgress 85 "Распределение компонентов по разделам ЕСКД..."
-            Apply-AssemblySnapshot $snap
-            Update-CadProgress 100 "Готово"
-            return
-        }
-
-        # 3. Fallback: загрузка последнего известного cad_transfer.json, если он существует
-        $transferFile = Join-Path $env:LOCALAPPDATA "SWSpec\cad_transfer.json"
-        if (Test-Path $transferFile) {
-            try {
-                Write-AppLog "INFO " "CAD" "Fallback to existing cad_transfer.json snapshot..."
-                Update-CadProgress 70 "Загрузка сохраненного снимка сборки..."
-                Invoke-LoadCadTransfer $transferFile
-                Update-CadProgress 100 "Готово"
-                return
-            } catch {}
-        }
-
-        if ($null -eq $snap) {
+        $meta = Get-AssemblyMetadataFast $preferredPath
+        if ($null -eq $meta -or -not ($meta.PSObject.Properties["Ok"] -and [bool]$meta.Ok)) {
+            Hide-CadProgress
             $msg = if ($script:currentLangCode -eq "ru-RU") {
                 New-UnicodeString @(0x0412,0x0020,0x0053,0x006F,0x006C,0x0069,0x0064,0x0057,0x006F,0x0072,0x006B,0x0073,0x0020,0x043D,0x0435,0x0020,0x043E,0x0442,0x043A,0x0440,0x044B,0x0442,0x0430,0x0020,0x0441,0x0431,0x043E,0x0440,0x043A,0x0430,0x0020,0x0028,0x002E,0x0073,0x006C,0x0064,0x0061,0x0073,0x006D,0x0029)
             } else {
@@ -6262,75 +6908,54 @@ function Invoke-ReadFromSolidWorks([string]$preferredPath = "") {
             return
         }
 
-        Apply-AssemblySnapshot $snap
+        $allCfgs = @()
+        if ($meta.PSObject.Properties["Configurations"] -and $meta.Configurations) {
+            $allCfgs = @($meta.Configurations | ForEach-Object { [string]$_ })
+        }
+        $activeCfg = if ($meta.PSObject.Properties["ActiveConfiguration"]) { [string]$meta.ActiveConfiguration } else { "" }
+        if ($allCfgs.Count -eq 0 -and $activeCfg) { $allCfgs = @($activeCfg) }
+
+        Hide-CadProgress
+        $chosenConfigs = Show-ConfigurationSelectorDialog -Configurations $allCfgs -ActiveConfiguration $activeCfg -PreselectedConfigurations @($activeCfg) -IsLoadPrompt $true
+        if ($null -eq $chosenConfigs) {
+            $cs = if ($script:lang -and $script:lang.PSObject.Properties["ConfigSelector"]) { $script:lang.ConfigSelector } else { $null }
+            $txtCadStatus.Text = Get-LocStr $cs "Cancelled" "Configuration load cancelled"
+            return
+        }
+
+        Update-CadProgress 35 (New-UnicodeString @(0x0421,0x0447,0x0438,0x0442,0x044B,0x0432,0x0430,0x043D,0x0438,0x0435,0x0020,0x0441,0x0442,0x0440,0x0443,0x043A,0x0442,0x0443,0x0440,0x044B,0x0020,0x0441,0x0431,0x043E,0x0440,0x043A,0x0438,0x002E,0x002E,0x002E))
+        $targetPath = if ($meta.PSObject.Properties["FilePath"] -and $meta.FilePath) { [string]$meta.FilePath } else { $preferredPath }
+        $snap = Get-AssemblySnapshotForConfigs $targetPath $chosenConfigs
+        if ($null -eq $snap) {
+            $msg = if ($script:currentLangCode -eq "ru-RU") {
+                New-UnicodeString @(0x041D,0x0435,0x0020,0x0443,0x0434,0x0430,0x043B,0x043E,0x0441,0x044C,0x0020,0x043F,0x0440,0x043E,0x0447,0x0438,0x0442,0x0430,0x0442,0x044C,0x0020,0x0441,0x0431,0x043E,0x0440,0x043A,0x0443,0x0020,0x0438,0x0437,0x0020,0x0053,0x006F,0x006C,0x0069,0x0064,0x0057,0x006F,0x0072,0x006B,0x0073,0x002E)
+            } else {
+                "Failed to read assembly from SolidWorks."
+            }
+            [System.Windows.MessageBox]::Show($msg, "SW-Specification", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
+            return
+        }
+
+        Update-CadProgress 85 (New-UnicodeString @(0x0420,0x0430,0x0441,0x043F,0x0440,0x0435,0x0434,0x0435,0x043B,0x0435,0x043D,0x0438,0x0435,0x0020,0x043A,0x043E,0x043C,0x043F,0x043E,0x043D,0x0435,0x043D,0x0442,0x043E,0x0432,0x002E,0x002E,0x002E))
+        Apply-AssemblySnapshot $snap $chosenConfigs
+        Update-CadProgress 100 "OK"
     } finally {
         if ($null -ne $btnReadSw) { $btnReadSw.IsEnabled = $true }
-        Start-Sleep -Milliseconds 150
+        Start-Sleep -Milliseconds 120
         Hide-CadProgress
     }
 }
 
-function Apply-AssemblySnapshot($snap) {
-    if ($null -eq $snap) { return }
-
-    Push-UndoSnapshot
-
-    if ($null -eq $script:docMeta) { Init-DocMetaFromLang $script:lang }
-    $rawDesig = [string]$snap.Designation
-    # Очищаем docMeta.designation от завершающего СБ, чтобы в основной надписи спецификации было чистое обозначение
-    $script:docMeta.designation = ($rawDesig -replace '(?i)[\s_\.\-]СБ$|(?i)[\s_\.\-]SB$|(?i)СБ$|(?i)SB$', '').Trim()
-    $script:docMeta.name        = [string]$snap.Name
-    # Apply signers & organization from active Default Stamp Profile
-    Apply-StampProfileToDocMeta $script:defaultStampProfile $true | Out-Null
-
-    if ($null -ne $script:docCadSource) {
-        $script:docCadSource.assembly_path        = [string]$snap.FilePath
-        $script:docCadSource.active_configuration = [string]$snap.ActiveConfiguration
-        $script:docCadSource.solidworks_version   = [string]$snap.SolidWorksVersion
-        $script:docCadSource.last_synced_at       = [DateTime]::Now.ToString("yyyy-MM-ddTHH:mm:ss")
-    }
-
-    if ($snap.Configurations -and $snap.Configurations.Count -gt 0) {
-        $cmbConfig.Items.Clear()
-        foreach ($cfg in $snap.Configurations) { $cmbConfig.Items.Add($cfg) | Out-Null }
-        if ($cmbConfig.Items.Contains($snap.ActiveConfiguration)) {
-            $cmbConfig.SelectedItem = $snap.ActiveConfiguration
-        } else {
-            $cmbConfig.SelectedIndex = 0
-        }
-    }
-
-    # If assembly is empty (0 components), leave blank GOST rows, record assembly name, set status and return
-    if ($null -eq $snap.Components -or $snap.Components.Count -eq 0) {
-        $script:allRows.Clear()
-        $script:unclassifiedComponents.Clear()
-        $blanks = Get-BlankGostRows 29
-        foreach ($b in $blanks) { $script:allRows.Add($b) | Out-Null }
-        Sync-GridMetadata $false
-        Rebuild-LiveDocumentTree
-        Update-WindowTitle
-        Update-SheetView $false
-        $statusMsg = if ($script:currentLangCode -eq "ru-RU") {
-            New-UnicodeString @(0x0421,0x0431,0x043E,0x0440,0x043A,0x0430,0x0020,0x043F,0x0443,0x0441,0x0442,0x0430,0x003A,0x0020,0x0030,0x0020,0x043A,0x043E,0x043C,0x043F,0x043E,0x043D,0x0435,0x043D,0x0442,0x043E,0x0432)
-        } else {
-            "Assembly is empty: 0 components"
-        }
-        $txtCadStatus.Text = $statusMsg
-        return
-    }
-
-    # 1. Classify top-level components & group identical classified rows
+function Convert-RawComponentsToGrouped($rawComps, $headerObj, $unclMap, [bool]$isRu) {
     $grouped = [ordered]@{}
-    $unclMap = [ordered]@{}
-    $isRu = ($script:currentLangCode -eq "ru-RU")
-
-    # Auto-add Documentation row: <RootDesig> СБ / Сборочный чертеж
     $docDrwName = if ($isRu) { $script:SwRuAssemblyDrw } else { "Assembly Drawing" }
-    $cleanDesig = ([string]$snap.Designation).Trim()
-    if ($cleanDesig -match '(?i)[\s_\.\-]СБ$|(?i)[\s_\.\-]SB$') {
-        $docDrwDesig = ($cleanDesig -replace '(?i)[\s_\.\-]СБ$|(?i)[\s_\.\-]SB$', " $($script:SwRuSbSuffix)").Trim()
-    } elseif ($cleanDesig -match '(?i)СБ$|(?i)SB$') {
-        $docDrwDesig = ($cleanDesig -replace '(?i)СБ$|(?i)SB$', " $($script:SwRuSbSuffix)").Trim()
+    $cleanDesig = if ($headerObj -and $headerObj.Designation) { ([string]$headerObj.Designation).Trim() } else { "" }
+    if ($cleanDesig -match '(?i)[\s_\.\-]SB$') {
+        $docDrwDesig = ($cleanDesig -replace '(?i)[\s_\.\-]SB$', " $($script:SwRuSbSuffix)").Trim()
+    } elseif ($cleanDesig -match "(?i)[\s_\.\-]$($script:SwRuSbSuffix)$") {
+        $docDrwDesig = ($cleanDesig -replace "(?i)[\s_\.\-]$($script:SwRuSbSuffix)$", " $($script:SwRuSbSuffix)").Trim()
+    } elseif ($cleanDesig -match "(?i)$($script:SwRuSbSuffix)$|(?i)SB$") {
+        $docDrwDesig = ($cleanDesig -replace "(?i)$($script:SwRuSbSuffix)$|(?i)SB$", " $($script:SwRuSbSuffix)").Trim()
     } elseif ($cleanDesig) {
         $docDrwDesig = "$cleanDesig $($script:SwRuSbSuffix)"
     } else {
@@ -6341,15 +6966,18 @@ function Apply-AssemblySnapshot($snap) {
     $grouped[$docDrwKey] = [PSCustomObject]@{
         CadKey      = "cad:$docDrwKey"
         Section     = "Documentation"
-        Format      = if ($snap.Format) { [string]$snap.Format } else { "A3" }
+        Format      = if ($headerObj -and $headerObj.Format) { [string]$headerObj.Format } else { "A3" }
         Zone        = ""
         Designation = $docDrwDesig
         Name        = $docDrwName
         Qty         = ""
         Note        = ""
+        NumQty      = 0
     }
 
-    foreach ($c in $snap.Components) {
+    if ($null -eq $rawComps) { return $grouped }
+    foreach ($c in $rawComps) {
+        if ($null -eq $c) { continue }
         if ($c.IsEnvelope -or $c.IsSuppressed -or $c.IsExcludedFromBom) { continue }
 
         $secEnum = Try-ResolveSectionEnumName ([string]$c.SectionRaw)
@@ -6362,7 +6990,6 @@ function Apply-AssemblySnapshot($snap) {
                     $resolvedName = [string]$c.FileNameWithoutExt
                 }
             } else {
-                # Fallback: check file extension before marking unclassified!
                 $lowFp = ([string]$c.FilePath).ToLowerInvariant()
                 if ($lowFp.EndsWith(".sldasm")) {
                     $secEnum = "AssemblyUnits"
@@ -6371,7 +6998,6 @@ function Apply-AssemblySnapshot($snap) {
                     $secEnum = "Parts"
                     if (-not $resolvedName) { $resolvedName = [string]$c.FileNameWithoutExt }
                 } else {
-                    # Unclassified: DO NOT add to table; collect for Red Document Tree node
                     $disp = if ($resolvedName) { $resolvedName } elseif ($c.Designation) { [string]$c.Designation } else { [string]$c.FileNameWithoutExt }
                     $uKey = "$disp|$($c.Configuration)"
                     if ($unclMap.Contains($uKey)) {
@@ -6401,9 +7027,12 @@ function Apply-AssemblySnapshot($snap) {
         $cFmt   = ([string]$c.Format).Trim()
         $cNote  = ([string]$c.Note).Trim()
         $gKey   = "$secEnum|$cDesig|$resolvedName|$cFmt|$cNote"
+        $qtyAdd = [math]::Max(1, [int]$c.Quantity)
 
         if ($grouped.Contains($gKey)) {
-            $grouped[$gKey].Qty = [string]([int]$grouped[$gKey].Qty + [int]$c.Quantity)
+            $newNum = [int]$grouped[$gKey].NumQty + $qtyAdd
+            $grouped[$gKey].NumQty = $newNum
+            $grouped[$gKey].Qty = [string]$newNum
         } else {
             $grouped[$gKey] = [PSCustomObject]@{
                 CadKey      = "cad:$gKey"
@@ -6412,17 +7041,226 @@ function Apply-AssemblySnapshot($snap) {
                 Zone        = ""
                 Designation = $cDesig
                 Name        = $resolvedName
-                Qty         = [string]([math]::Max(1, [int]$c.Quantity))
+                Qty         = [string]$qtyAdd
                 Note        = $cNote
+                NumQty      = $qtyAdd
             }
         }
+    }
+    return $grouped
+}
+
+function Get-ConfigComponentsFromSnap($snap, [string]$cfgName) {
+    if ($null -eq $snap) { return @() }
+    if ($snap.PSObject.Properties["ComponentsByConfig"] -and $null -ne $snap.ComponentsByConfig) {
+        if ($snap.ComponentsByConfig.PSObject.Properties[$cfgName]) {
+            return @($snap.ComponentsByConfig.$cfgName)
+        }
+        foreach ($prop in $snap.ComponentsByConfig.PSObject.Properties) {
+            if ([string]::Equals([string]$prop.Name, $cfgName, [System.StringComparison]::OrdinalIgnoreCase)) {
+                return @($prop.Value)
+            }
+        }
+    }
+    if ($snap.PSObject.Properties["Components"] -and $null -ne $snap.Components) {
+        return @($snap.Components)
+    }
+    return @()
+}
+
+function Get-ConfigHeaderFromSnap($snap, [string]$cfgName) {
+    if ($null -ne $snap -and $snap.PSObject.Properties["HeadersByConfig"] -and $null -ne $snap.HeadersByConfig) {
+        foreach ($prop in $snap.HeadersByConfig.PSObject.Properties) {
+            if ([string]::Equals([string]$prop.Name, $cfgName, [System.StringComparison]::OrdinalIgnoreCase)) {
+                return $prop.Value
+            }
+        }
+    }
+    return [PSCustomObject]@{
+        Designation = if ($snap) { [string]$snap.Designation } else { "" }
+        Name        = if ($snap) { [string]$snap.Name } else { "" }
+        Format      = if ($snap) { [string]$snap.Format } else { "A3" }
+    }
+}
+
+function Apply-AssemblySnapshot($snap, [string[]]$selectedConfigs = $null) {
+    if ($null -eq $snap) { return }
+
+    Push-UndoSnapshot
+    $script:lastCadSnapshot = $snap
+
+    $targetConfigs = New-Object System.Collections.ArrayList
+    if ($null -ne $selectedConfigs -and $selectedConfigs.Count -gt 0) {
+        foreach ($sc in $selectedConfigs) {
+            $s = ([string]$sc).Trim()
+            if ($s -and -not $targetConfigs.Contains($s)) { [void]$targetConfigs.Add($s) }
+        }
+    } elseif ($snap.PSObject.Properties["SelectedConfigurations"] -and $snap.SelectedConfigurations) {
+        foreach ($sc in $snap.SelectedConfigurations) {
+            $s = ([string]$sc).Trim()
+            if ($s -and -not $targetConfigs.Contains($s)) { [void]$targetConfigs.Add($s) }
+        }
+    }
+    if ($targetConfigs.Count -eq 0) {
+        $act = if ($snap.PSObject.Properties["ActiveConfiguration"]) { [string]$snap.ActiveConfiguration } else { "" }
+        if ($act) { [void]$targetConfigs.Add($act) }
+        elseif ($snap.Configurations -and $snap.Configurations.Count -gt 0) { [void]$targetConfigs.Add([string]$snap.Configurations[0]) }
+        else { [void]$targetConfigs.Add("") }
+    }
+    $script:selectedAssemblyConfigs = @($targetConfigs.ToArray())
+
+    $primaryCfg = [string]$targetConfigs[0]
+    $primaryHdr = Get-ConfigHeaderFromSnap $snap $primaryCfg
+
+    if ($null -eq $script:docMeta) { Init-DocMetaFromLang $script:lang }
+    $rawDesig = if ($primaryHdr -and $primaryHdr.Designation) { [string]$primaryHdr.Designation } else { [string]$snap.Designation }
+    $sbPat = "(?i)[\s_\.\-]$($script:SwRuSbSuffix)$|(?i)[\s_\.\-]SB$|(?i)$($script:SwRuSbSuffix)$|(?i)SB$"
+    $script:docMeta.designation = ($rawDesig -replace $sbPat, '').Trim()
+    $script:docMeta.name        = if ($primaryHdr -and $primaryHdr.Name) { [string]$primaryHdr.Name } else { [string]$snap.Name }
+    Apply-StampProfileToDocMeta $script:defaultStampProfile $true | Out-Null
+
+    if ($null -ne $script:docCadSource) {
+        $script:docCadSource.assembly_path        = [string]$snap.FilePath
+        $script:docCadSource.active_configuration = $primaryCfg
+        $script:docCadSource.solidworks_version   = [string]$snap.SolidWorksVersion
+        $script:docCadSource.last_synced_at       = [DateTime]::Now.ToString("yyyy-MM-ddTHH:mm:ss")
+    }
+
+    # Update docConfigs metadata for .swspec v2.0 serialization
+    $selSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($tc in $targetConfigs) { [void]$selSet.Add($tc) }
+    $allCfgSource = if ($snap.Configurations -and $snap.Configurations.Count -gt 0) { @($snap.Configurations) } else { @($targetConfigs.ToArray()) }
+    $cfgMetaList = New-Object System.Collections.ArrayList
+    $cfgIdx = 0
+    foreach ($cItem in $allCfgSource) {
+        $cStr = [string]$cItem
+        $cHdr = Get-ConfigHeaderFromSnap $snap $cStr
+        $cDes = if ($cHdr -and $cHdr.Designation) { ([string]$cHdr.Designation -replace $sbPat, '').Trim() } else { $script:docMeta.designation }
+        [void]$cfgMetaList.Add([ordered]@{
+            name        = $cStr
+            suffix      = $cfgIdx.ToString("D2")
+            designation = $cDes
+            is_base     = ($cfgIdx -eq 0)
+            include     = $selSet.Contains($cStr)
+        })
+        $cfgIdx++
+    }
+    $script:docConfigs = @($cfgMetaList.ToArray())
+
+    if ($snap.Configurations -and $snap.Configurations.Count -gt 0) {
+        $script:isSyncingConfigCombo = $true
+        try {
+            $cmbConfig.Items.Clear()
+            foreach ($cfg in $snap.Configurations) { $cmbConfig.Items.Add($cfg) | Out-Null }
+            if ($cmbConfig.Items.Contains($primaryCfg)) {
+                $cmbConfig.SelectedItem = $primaryCfg
+            } elseif ($cmbConfig.Items.Contains($snap.ActiveConfiguration)) {
+                $cmbConfig.SelectedItem = $snap.ActiveConfiguration
+            } else {
+                $cmbConfig.SelectedIndex = 0
+            }
+        } finally {
+            $script:isSyncingConfigCombo = $false
+        }
+    }
+
+    $isRu = ($script:currentLangCode -eq "ru-RU")
+    $unclMap = [ordered]@{}
+    $secOrder = @("Documentation","Complexes","AssemblyUnits","Parts","StandardProducts","OtherProducts","Materials","Kits")
+
+    # Collect per-config grouped dictionaries
+    $perConfigGrouped = [ordered]@{}
+    $totalRawComps = 0
+    foreach ($tc in $targetConfigs) {
+        $cHdr = Get-ConfigHeaderFromSnap $snap $tc
+        $cComps = @(Get-ConfigComponentsFromSnap $snap $tc)
+        $totalRawComps += $cComps.Count
+        $perConfigGrouped[$tc] = Convert-RawComponentsToGrouped $cComps $cHdr $unclMap $isRu
+    }
+
+    if ($totalRawComps -eq 0) {
+        $script:allRows.Clear()
+        $script:unclassifiedComponents.Clear()
+        $blanks = Get-BlankGostRows 29
+        foreach ($b in $blanks) { $script:allRows.Add($b) | Out-Null }
+        Sync-GridMetadata $false
+        Rebuild-LiveDocumentTree
+        Update-WindowTitle
+        Update-SheetView $false
+        $statusMsg = if ($isRu) {
+            New-UnicodeString @(0x0421,0x0431,0x043E,0x0440,0x043A,0x0430,0x0020,0x043F,0x0443,0x0441,0x0442,0x0430,0x003A,0x0020,0x0030,0x0020,0x043A,0x043E,0x043C,0x043F,0x043E,0x043D,0x0435,0x043D,0x0442,0x043E,0x0432)
+        } else {
+            "Assembly is empty: 0 components"
+        }
+        $txtCadStatus.Text = $statusMsg
+        return
     }
 
     $script:unclassifiedComponents.Clear()
     foreach ($uVal in $unclMap.Values) { [void]$script:unclassifiedComponents.Add($uVal) }
 
+    # Determine Common vs Variable (GOST 2.106 Variant A for multiple configs)
+    $commonGrouped = [ordered]@{}
+    $variableByConfig = [ordered]@{}
+    foreach ($tc in $targetConfigs) { $variableByConfig[$tc] = [ordered]@{} }
+
+    if ($targetConfigs.Count -le 1) {
+        $commonGrouped = $perConfigGrouped[$primaryCfg]
+    } else {
+        $allKeys = New-Object System.Collections.ArrayList
+        $allKeySet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($tc in $targetConfigs) {
+            foreach ($k in $perConfigGrouped[$tc].Keys) {
+                if (-not $allKeySet.Contains($k)) {
+                    [void]$allKeySet.Add($k)
+                    [void]$allKeys.Add($k)
+                }
+            }
+        }
+
+        foreach ($k in $allKeys) {
+            $presentInAll = $true
+            $sameQty = $true
+            $firstEntry = $null
+            foreach ($tc in $targetConfigs) {
+                $dict = $perConfigGrouped[$tc]
+                if (-not $dict.Contains($k)) {
+                    $presentInAll = $false
+                    break
+                }
+                $entry = $dict[$k]
+                if ($null -eq $firstEntry) {
+                    $firstEntry = $entry
+                } elseif ($entry.Section -ne "Documentation" -and $entry.NumQty -ne $firstEntry.NumQty) {
+                    $sameQty = $false
+                }
+            }
+
+            if ($presentInAll -and $sameQty -and $null -ne $firstEntry) {
+                $commonGrouped[$k] = $firstEntry
+            } else {
+                foreach ($tc in $targetConfigs) {
+                    $dict = $perConfigGrouped[$tc]
+                    if ($dict.Contains($k)) {
+                        $item = $dict[$k]
+                        $vKey = "$tc|$k"
+                        $variableByConfig[$tc][$vKey] = [PSCustomObject]@{
+                            CadKey      = "cad:$vKey"
+                            Section     = $item.Section
+                            Format      = $item.Format
+                            Zone        = $item.Zone
+                            Designation = $item.Designation
+                            Name        = $item.Name
+                            Qty         = $item.Qty
+                            Note        = $item.Note
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     # 2. Smart Merge respecting Unified Row Lock (IsRowLocked = $true)
-    $secOrder = @("Documentation","Complexes","AssemblyUnits","Parts","StandardProducts","OtherProducts","Materials","Kits")
     $bySection = [ordered]@{}
     foreach ($sName in $secOrder) { $bySection[$sName] = New-Object System.Collections.ArrayList }
 
@@ -6432,7 +7270,7 @@ function Apply-AssemblySnapshot($snap) {
     $existingByCadKey = @{}
 
     foreach ($r in $script:allRows) {
-        if ($r.IsSection -or $r.Kind -eq "SectionHeader") { continue }
+        if ($r.IsSection -or $r.Kind -eq "SectionHeader" -or $r.Kind -eq "WrappedContinuation") { continue }
         $rSec = if ($r.Section -and $bySection.Contains($r.Section)) { [string]$r.Section } else { "Parts" }
         $isLocked = ($r.PSObject.Properties["IsRowLocked"] -and [bool]$r.IsRowLocked)
         $ck = if ($r.PSObject.Properties["CadKey"]) { [string]$r.CadKey } else { "" }
@@ -6452,7 +7290,6 @@ function Apply-AssemblySnapshot($snap) {
             continue
         }
 
-        # Preserve manual user rows (no CadKey); unlocked CAD/sample rows are updated or replaced
         if ([string]::IsNullOrWhiteSpace($ck)) {
             [void]$bySection[$rSec].Add((Clone-SpecRow $r))
         } else {
@@ -6461,8 +7298,8 @@ function Apply-AssemblySnapshot($snap) {
     }
 
     $placedCount = 0
-    foreach ($gKey in $grouped.Keys) {
-        $inc = $grouped[$gKey]
+    foreach ($gKey in $commonGrouped.Keys) {
+        $inc = $commonGrouped[$gKey]
         $sec = $inc.Section
         $incSig = "$sec|$($inc.Designation)|$($inc.Name)"
 
@@ -6482,9 +7319,11 @@ function Apply-AssemblySnapshot($snap) {
         $placedCount++
     }
 
-    # 3. Rebuild $script:allRows in canonical GOST 8-section order + sequential renumbering (skipping locked rows!)
+    # 3. Rebuild $script:allRows in canonical GOST 8-section order + sequential renumbering
     $mergedRows = New-Object System.Collections.ArrayList
     $posNum = 1
+    $posByItemSig = @{}
+
     foreach ($sName in $secOrder) {
         $bucket = $bySection[$sName]
         if ($bucket.Count -eq 0) { continue }
@@ -6502,6 +7341,8 @@ function Apply-AssemblySnapshot($snap) {
                     $rowItem.Pos = ""
                 } else {
                     $rowItem.Pos = [string]$posNum
+                    $sig = "$sName|$(([string]$rowItem.Designation).Trim())|$(([string]$rowItem.Name).Trim())"
+                    if (-not $posByItemSig.ContainsKey($sig)) { $posByItemSig[$sig] = [string]$posNum }
                     $posNum++
                 }
             } elseif ($isRowLck -and $sName -ne "Documentation") {
@@ -6516,16 +7357,94 @@ function Apply-AssemblySnapshot($snap) {
         }
     }
 
+    # 3b. Append Variable Data blocks for Group Specification (GOST 2.106 Variant A)
+    if ($targetConfigs.Count -gt 1) {
+        $hasAnyVariable = $false
+        foreach ($tc in $targetConfigs) {
+            if ($variableByConfig[$tc].Count -gt 0) { $hasAnyVariable = $true; break }
+        }
+
+        if ($hasAnyVariable) {
+            $cs = if ($script:lang -and $script:lang.PSObject.Properties["ConfigSelector"]) { $script:lang.ConfigSelector } else { $null }
+            $fbVarHdr = if ($isRu) {
+                New-UnicodeString @(0x041F,0x0435,0x0440,0x0435,0x043C,0x0435,0x043D,0x043D,0x044B,0x0435,0x0020,0x0434,0x0430,0x043D,0x043D,0x044B,0x0435,0x0020,0x0434,0x043B,0x044F,0x0020,0x0438,0x0441,0x043F,0x043E,0x043B,0x043D,0x0435,0x043D,0x0438,0x0439)
+            } else { "Variable data for configurations" }
+            $fbExecPrefix = if ($isRu) {
+                New-UnicodeString @(0x0418,0x0441,0x043F,0x043E,0x043B,0x043D,0x0435,0x043D,0x0438,0x0435)
+            } else { "Execution" }
+            $varTitle   = Get-LocStr $cs "VariableDataHeader" $fbVarHdr
+            $execPrefix = Get-LocStr $cs "ExecutionPrefix"    $fbExecPrefix
+
+            if ($mergedRows.Count -gt 0) {
+                [void]$mergedRows.Add((New-SpecRow "" "" "" "" "" "" "" 0 "Blank" "Kits"))
+            }
+            [void]$mergedRows.Add((New-SpecRow "" "" "" "" $varTitle "" "" 0 "SectionHeader" "Kits"))
+            [void]$mergedRows.Add((New-SpecRow "" "" "" "" "" "" "" 0 "Blank" "Kits"))
+
+            foreach ($tc in $targetConfigs) {
+                $vDict = $variableByConfig[$tc]
+                if ($vDict.Count -eq 0) { continue }
+
+                $cHdr = Get-ConfigHeaderFromSnap $snap $tc
+                $cDesig = if ($cHdr -and $cHdr.Designation) { ([string]$cHdr.Designation -replace $sbPat, '').Trim() } else { "" }
+                $execTitle = if ($cDesig -and $cDesig -ne $script:docMeta.designation) { "$cDesig ($tc)" } else { "$execPrefix $tc" }
+
+                [void]$mergedRows.Add((New-SpecRow "" "" "" "" $execTitle "" "" 0 "SectionHeader" "Kits"))
+                [void]$mergedRows.Add((New-SpecRow "" "" "" "" "" "" "" 0 "Blank" "Kits"))
+
+                $varBySec = [ordered]@{}
+                foreach ($sName in $secOrder) { $varBySec[$sName] = New-Object System.Collections.ArrayList }
+                foreach ($vKey in $vDict.Keys) {
+                    $vItem = $vDict[$vKey]
+                    [void]$varBySec[$vItem.Section].Add($vItem)
+                }
+
+                foreach ($sName in $secOrder) {
+                    $vBucket = $varBySec[$sName]
+                    if ($vBucket.Count -eq 0) { continue }
+                    $secHdr = Get-LocalizedSectionTitle $sName
+                    [void]$mergedRows.Add((New-SpecRow "" "" "" "" $secHdr "" "" 0 "SectionHeader" $sName))
+                    [void]$mergedRows.Add((New-SpecRow "" "" "" "" "" "" "" 0 "Blank" $sName))
+
+                    foreach ($inc in $vBucket) {
+                        $sig = "$($inc.Section)|$($inc.Designation)|$($inc.Name)"
+                        $assignedPos = ""
+                        if ($inc.Section -ne "Documentation") {
+                            if ($posByItemSig.ContainsKey($sig)) {
+                                $assignedPos = $posByItemSig[$sig]
+                            } else {
+                                $assignedPos = [string]$posNum
+                                $posByItemSig[$sig] = $assignedPos
+                                $posNum++
+                            }
+                        }
+                        $vRow = New-SpecRow $inc.Format $inc.Zone $assignedPos $inc.Designation $inc.Name $inc.Qty $inc.Note 0 "Component" $inc.Section "" "" $false "" $false $inc.CadKey
+                        [void]$mergedRows.Add($vRow)
+                        $placedCount++
+                    }
+                    [void]$mergedRows.Add((New-SpecRow "" "" "" "" "" "" "" 0 "Blank" $sName))
+                }
+            }
+        }
+    }
+
+    # 4. Auto-wrap long Designation / Name / Note so imported CAD rows immediately fit GOST columns
+    $wrapRes = Invoke-WrapRowsInList $mergedRows
     $script:allRows.Clear()
-    foreach ($mr in $mergedRows) { $script:allRows.Add($mr) | Out-Null }
+    foreach ($mr in $wrapRes.Rows) { $script:allRows.Add($mr) | Out-Null }
 
     Sync-GridMetadata $true
     if ($mainTabs.SelectedItem -eq $tabSheet) { Update-SheetView $true }
 
     $st = if ($script:lang -and $script:lang.PSObject.Properties["Status"]) { $script:lang.Status } else { $null }
-    $fmtKey = "ReadSwLiveFmt"
-    $fallbackMsg = "Read from SolidWorks: placed {0}, unclassified {1}, locked {2}"
-    $txtCadStatus.Text = [string]::Format((Get-LocStr $st $fmtKey $fallbackMsg), $placedCount, $script:unclassifiedComponents.Count, $skippedLocked)
+    $cs = if ($script:lang -and $script:lang.PSObject.Properties["ConfigSelector"]) { $script:lang.ConfigSelector } else { $null }
+    $readMsg = [string]::Format((Get-LocStr $st "ReadSwLiveFmt" "Read from SolidWorks: placed {0}, unclassified {1}, locked {2}"), $placedCount, $script:unclassifiedComponents.Count, $skippedLocked)
+    if ($targetConfigs.Count -gt 1) {
+        $grpMsg = [string]::Format((Get-LocStr $cs "StatusGroupFmt" "Group specification active ({0} executions)"), $targetConfigs.Count)
+        $txtCadStatus.Text = "$grpMsg | $readMsg"
+    } else {
+        $txtCadStatus.Text = $readMsg
+    }
 }
 
 $btnReadSw.Add_Click({
@@ -6556,7 +7475,64 @@ $btnBannerDismiss.Add_Click({
 })
 
 $btnSelectConfigs.Add_Click({
-    Show-ConfigurationSelectorDialog
+    $cfgs = if ($script:lastCadSnapshot -and $script:lastCadSnapshot.Configurations -and $script:lastCadSnapshot.Configurations.Count -gt 0) {
+        @($script:lastCadSnapshot.Configurations | ForEach-Object { [string]$_ })
+    } elseif ($cmbConfig.Items.Count -gt 0) {
+        @($cmbConfig.Items | ForEach-Object { [string]$_ })
+    } else {
+        $null
+    }
+    $actCfg = if ($script:lastCadSnapshot -and $script:lastCadSnapshot.ActiveConfiguration) {
+        [string]$script:lastCadSnapshot.ActiveConfiguration
+    } elseif ($cmbConfig.SelectedItem) {
+        [string]$cmbConfig.SelectedItem
+    } else {
+        ""
+    }
+    $presel = if ($script:selectedAssemblyConfigs -and $script:selectedAssemblyConfigs.Count -gt 0) {
+        $script:selectedAssemblyConfigs
+    } elseif ($actCfg) {
+        @($actCfg)
+    } else {
+        $null
+    }
+
+    $chosen = Show-ConfigurationSelectorDialog -Configurations $cfgs -ActiveConfiguration $actCfg -PreselectedConfigurations $presel -IsLoadPrompt $false
+    if ($null -eq $chosen) { return }
+
+    if ($null -ne $script:lastCadSnapshot) {
+        $targetSnap = $script:lastCadSnapshot
+        if (-not (Test-SnapshotHasAllConfigs $targetSnap $chosen)) {
+            $asmPath = if ($targetSnap.FilePath) { [string]$targetSnap.FilePath } elseif ($script:docCadSource) { [string]$script:docCadSource.assembly_path } else { "" }
+            $fetched = Get-AssemblySnapshotForConfigs $asmPath $chosen
+            if ($null -ne $fetched) { $targetSnap = $fetched }
+        }
+        Apply-AssemblySnapshot $targetSnap $chosen
+    } else {
+        $script:selectedAssemblyConfigs = @($chosen)
+        $cs = if ($script:lang -and $script:lang.PSObject.Properties["ConfigSelector"]) { $script:lang.ConfigSelector } else { $null }
+        if ($chosen.Count -gt 1) {
+            $txtCadStatus.Text = [string]::Format((Get-LocStr $cs "StatusGroupFmt" "Group specification active ({0} executions)"), $chosen.Count)
+        } elseif ($chosen.Count -eq 1) {
+            $script:isSyncingConfigCombo = $true
+            try { $cmbConfig.SelectedItem = $chosen[0] } finally { $script:isSyncingConfigCombo = $false }
+            $txtCadStatus.Text = [string]::Format((Get-LocStr $cs "StatusSingleFmt" "Single specification active: {0}"), $chosen[0])
+        }
+    }
+})
+
+$cmbConfig.Add_SelectionChanged({
+    if ($script:isSyncingConfigCombo -or $script:isLoadingDoc) { return }
+    $selCfg = if ($cmbConfig.SelectedItem) { [string]$cmbConfig.SelectedItem } else { "" }
+    if (-not $selCfg) { return }
+    if ($null -ne $script:lastCadSnapshot -and $script:docCadSource -and $script:docCadSource.assembly_path) {
+        $targetSnap = $script:lastCadSnapshot
+        if (-not (Test-SnapshotHasAllConfigs $targetSnap @($selCfg))) {
+            $fetched = Get-AssemblySnapshotForConfigs ([string]$script:docCadSource.assembly_path) @($selCfg)
+            if ($null -ne $fetched) { $targetSnap = $fetched }
+        }
+        Apply-AssemblySnapshot $targetSnap @($selCfg)
+    }
 })
 
 # Keyboard Shortcuts (Ctrl+N/O/S/Shift+S/Z/Y/D, Alt+Up/Down)

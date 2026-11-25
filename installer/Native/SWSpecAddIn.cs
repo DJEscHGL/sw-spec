@@ -2,8 +2,12 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 using SolidWorks.Interop.sldworks;
@@ -209,12 +213,16 @@ namespace SWSpec.AddIn
 
     [Guid("A5B6C7D8-E9F0-4123-8ABC-DEF012345678")]
     [ComVisible(true)]
+    [InterfaceType(ComInterfaceType.InterfaceIsIDispatch)]
     public interface ISWSpecAddIn
     {
         bool IsLoaded();
         string GetVersion();
         void TransferToSpecification();
+        string GetAssemblyMetadataJson();
         string GetAssemblySnapshotJson();
+        string GetAssemblySnapshotForConfigsJson(string configsCsv);
+        bool ExtractSnapshotToFile(string outputPath, string configsCsv);
     }
 
     [Guid("4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10")]
@@ -224,40 +232,178 @@ namespace SWSpec.AddIn
     public class SwAddin : ISwAddin, ISWSpecAddIn
     {
         private const int CommandGroupId = 2027; // Инкремент для сброса устаревшего кэша команд в SolidWorks
+        private const string BasePipeName = "SWSpec_AddIn_Pipe";
         private ISldWorks _swApp;
         private ICommandManager _cmdMgr;
         private int _cookie;
+
+        private Control _uiDispatcher;
+        private int _uiThreadId;
+        private Thread _pipeThread;
+        private volatile bool _pipeRunning;
+        private string _activePipeName = BasePipeName;
 
         public bool IsLoaded() { return true; }
         public string GetVersion() { return "1.0.0"; }
         public void TransferToSpecification() { TransferDataToSpecification(); }
 
+        public string GetAssemblyMetadataJson()
+        {
+            return GetAssemblyMetadataJsonInternal("");
+        }
+
         public string GetAssemblySnapshotJson()
+        {
+            return GetAssemblySnapshotJsonInternal("", null, false);
+        }
+
+        public string GetAssemblySnapshotForConfigsJson(string configsCsv)
+        {
+            List<string> cfgs = SplitCsvConfigs(configsCsv);
+            return GetAssemblySnapshotJsonInternal("", cfgs, true);
+        }
+
+        public bool ExtractSnapshotToFile(string outputPath, string configsCsv)
         {
             try
             {
-                if (_swApp == null) return string.Empty;
-                ModelDoc2 doc = _swApp.IActiveDoc2;
-                if (doc == null) doc = _swApp.ActiveDoc as ModelDoc2;
-                if (doc == null)
+                if (string.IsNullOrEmpty(outputPath)) return false;
+                List<string> cfgs = SplitCsvConfigs(configsCsv);
+                string json = GetAssemblySnapshotJsonInternal("", cfgs, false);
+                if (string.IsNullOrEmpty(json)) return false;
+
+                string dir = Path.GetDirectoryName(outputPath);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+                WriteFileAtomic(outputPath, json);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                AddInLogger.Error("AddIn", "ExtractSnapshotToFile failed: " + ex.Message, ex);
+                return false;
+            }
+        }
+
+        private static List<string> SplitCsvConfigs(string configsCsv)
+        {
+            List<string> list = new List<string>();
+            if (string.IsNullOrEmpty(configsCsv)) return list;
+            string[] parts = configsCsv.Split(new char[] { '|', ';', ',' }, StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string trimmed = parts[i].Trim();
+                if (!string.IsNullOrEmpty(trimmed) && !list.Contains(trimmed))
+                {
+                    list.Add(trimmed);
+                }
+            }
+            return list;
+        }
+
+        private ModelDoc2 GetTargetAssemblyDoc(string preferredPath, bool activeOnlyPreferred)
+        {
+            if (_swApp == null) return null;
+
+            if (!string.IsNullOrEmpty(preferredPath))
+            {
+                try
+                {
+                    ModelDoc2 byName = _swApp.GetOpenDocumentByName(preferredPath) as ModelDoc2;
+                    if (byName != null && byName.GetType() == 2) return byName;
+                }
+                catch { }
+
+                try
                 {
                     object[] docs = _swApp.GetDocuments() as object[];
                     if (docs != null)
                     {
-                        foreach (object d in docs)
+                        string prefLeaf = Path.GetFileName(preferredPath);
+                        for (int i = 0; i < docs.Length; i++)
                         {
-                            ModelDoc2 md = d as ModelDoc2;
-                            if (md != null && md.GetType() == 2) { doc = md; break; }
+                            ModelDoc2 md = docs[i] as ModelDoc2;
+                            if (md == null || md.GetType() != 2) continue;
+                            string dp = md.GetPathName() ?? "";
+                            string dt = md.GetTitle() ?? "";
+                            if ((!string.IsNullOrEmpty(dp) && string.Equals(dp, preferredPath, StringComparison.OrdinalIgnoreCase)) ||
+                                (!string.IsNullOrEmpty(dt) && string.Equals(dt, prefLeaf, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                return md;
+                            }
                         }
                     }
                 }
-                if (doc == null) return string.Empty;
-                return ExtractAssemblySnapshotJson(doc);
+                catch { }
+            }
+
+            ModelDoc2 active = null;
+            try
+            {
+                active = _swApp.IActiveDoc2;
+                if (active == null) active = _swApp.ActiveDoc as ModelDoc2;
+            }
+            catch { }
+
+            if (active != null && active.GetType() == 2) return active;
+            if (activeOnlyPreferred && active != null) return active;
+
+            try
+            {
+                object[] docs = _swApp.GetDocuments() as object[];
+                if (docs != null)
+                {
+                    for (int i = 0; i < docs.Length; i++)
+                    {
+                        ModelDoc2 md = docs[i] as ModelDoc2;
+                        if (md != null && md.GetType() == 2) return md;
+                    }
+                }
+            }
+            catch { }
+
+            return active;
+        }
+
+        private string GetAssemblyMetadataJsonInternal(string preferredPath)
+        {
+            try
+            {
+                ModelDoc2 doc = GetTargetAssemblyDoc(preferredPath, false);
+                if (doc == null || doc.GetType() != 2)
+                {
+                    return "{\"Ok\":false,\"Error\":\"NO_ACTIVE_ASSEMBLY\",\"Message\":\"В SolidWorks не открыт документ сборки (.sldasm).\"}";
+                }
+                return ExtractAssemblyMetadataJson(doc, true);
             }
             catch (Exception ex)
             {
-                AddInLogger.Error("AddIn", "GetAssemblySnapshotJson failed: " + ex.Message, ex);
-                return string.Empty;
+                AddInLogger.Error("AddIn", "GetAssemblyMetadataJsonInternal failed: " + ex.Message, ex);
+                return "{\"Ok\":false,\"Error\":\"EXCEPTION\",\"Message\":\"" + EscapeJson(ex.Message) + "\"}";
+            }
+        }
+
+        private string GetAssemblySnapshotJsonInternal(string preferredPath, IList<string> selectedConfigs, bool compact)
+        {
+            try
+            {
+                ModelDoc2 doc = GetTargetAssemblyDoc(preferredPath, false);
+                if (doc == null || doc.GetType() != 2)
+                {
+                    return compact
+                        ? "{\"Ok\":false,\"Error\":\"NO_ACTIVE_ASSEMBLY\",\"Message\":\"В SolidWorks не открыт документ сборки (.sldasm).\"}"
+                        : string.Empty;
+                }
+                return ExtractAssemblySnapshotJson(doc, selectedConfigs, compact);
+            }
+            catch (Exception ex)
+            {
+                AddInLogger.Error("AddIn", "GetAssemblySnapshotJsonInternal failed: " + ex.Message, ex);
+                return compact
+                    ? "{\"Ok\":false,\"Error\":\"EXCEPTION\",\"Message\":\"" + EscapeJson(ex.Message) + "\"}"
+                    : string.Empty;
             }
         }
 
@@ -528,6 +674,19 @@ namespace SWSpec.AddIn
                     }
                 }
 
+                // 3. Запуск внутрипроцессного Named Pipe сервера для мгновенного IPC с SWSpec.App
+                try
+                {
+                    _uiThreadId = Thread.CurrentThread.ManagedThreadId;
+                    _uiDispatcher = new Control();
+                    IntPtr dummyHwnd = _uiDispatcher.Handle;
+                    StartPipeServer();
+                }
+                catch (Exception exPipe)
+                {
+                    AddInLogger.Warn("AddIn", "Could not start Named Pipe server: " + exPipe.Message);
+                }
+
                 // Фиксация активного состояния надстройки в реестре и heartbeat-файле
                 try
                 {
@@ -538,12 +697,13 @@ namespace SWSpec.AddIn
                             rk.SetValue("RuntimeActive", 1, RegistryValueKind.DWord);
                             rk.SetValue("RuntimePid", Process.GetCurrentProcess().Id, RegistryValueKind.DWord);
                             rk.SetValue("RuntimeVersion", "1.0.0", RegistryValueKind.String);
+                            rk.SetValue("RuntimePipe", _activePipeName, RegistryValueKind.String);
                         }
                     }
                     string dir = AddInLogger.PrimaryLogDirectory;
                     if (!string.IsNullOrEmpty(dir))
                     {
-                        File.WriteAllText(Path.Combine(dir, "addin.active"), "PID:" + Process.GetCurrentProcess().Id + " TIME:" + DateTime.Now.ToString("o"));
+                        File.WriteAllText(Path.Combine(dir, "addin.active"), "PID:" + Process.GetCurrentProcess().Id + " PIPE:" + _activePipeName + " TIME:" + DateTime.Now.ToString("o"));
                     }
                 }
                 catch { }
@@ -563,6 +723,8 @@ namespace SWSpec.AddIn
             AddInLogger.Info("AddIn", ">>> DisconnectFromSW called.");
             try
             {
+                StopPipeServer();
+
                 // Сброс активного состояния
                 try
                 {
@@ -597,6 +759,12 @@ namespace SWSpec.AddIn
                     _cmdMgr = null;
                 }
 
+                if (_uiDispatcher != null)
+                {
+                    try { _uiDispatcher.Dispose(); } catch { }
+                    _uiDispatcher = null;
+                }
+
                 _swApp = null;
                 GC.Collect();
                 AddInLogger.Info("AddIn", "<<< DisconnectFromSW completed successfully.");
@@ -607,6 +775,251 @@ namespace SWSpec.AddIn
                 AddInLogger.Error("AddIn", "EXCEPTION in DisconnectFromSW", ex);
                 return false;
             }
+        }
+
+        private void StartPipeServer()
+        {
+            if (_pipeRunning) return;
+            _activePipeName = BasePipeName;
+            _pipeRunning = true;
+            _pipeThread = new Thread(new ThreadStart(PipeServerLoop));
+            _pipeThread.IsBackground = true;
+            _pipeThread.Name = "SWSpecAddInPipeServer";
+            _pipeThread.Start();
+            AddInLogger.Info("Pipe", "Named Pipe server thread started on \\\\.\\pipe\\" + _activePipeName);
+        }
+
+        private void StopPipeServer()
+        {
+            _pipeRunning = false;
+            try
+            {
+                if (!string.IsNullOrEmpty(_activePipeName))
+                {
+                    using (NamedPipeClientStream wake = new NamedPipeClientStream(".", _activePipeName, PipeDirection.InOut))
+                    {
+                        wake.Connect(80);
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
+                if (_pipeThread != null && _pipeThread.IsAlive)
+                {
+                    _pipeThread.Join(300);
+                }
+            }
+            catch { }
+            _pipeThread = null;
+        }
+
+        private static PipeSecurity BuildPipeSecurity()
+        {
+            try
+            {
+                PipeSecurity ps = new PipeSecurity();
+                SecurityIdentifier currentUser = WindowsIdentity.GetCurrent().User;
+                if (currentUser != null)
+                {
+                    ps.AddAccessRule(new PipeAccessRule(currentUser, PipeAccessRights.FullControl, AccessControlType.Allow));
+                }
+                SecurityIdentifier authUsers = new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null);
+                ps.AddAccessRule(new PipeAccessRule(authUsers, PipeAccessRights.ReadWrite, AccessControlType.Allow));
+                return ps;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void PipeServerLoop()
+        {
+            PipeSecurity ps = BuildPipeSecurity();
+            bool switchedToPidPipe = false;
+
+            while (_pipeRunning)
+            {
+                NamedPipeServerStream server = null;
+                try
+                {
+                    if (ps != null)
+                    {
+                        server = new NamedPipeServerStream(
+                            _activePipeName,
+                            PipeDirection.InOut,
+                            4,
+                            PipeTransmissionMode.Byte,
+                            PipeOptions.None,
+                            4096,
+                            65536,
+                            ps);
+                    }
+                    else
+                    {
+                        server = new NamedPipeServerStream(_activePipeName, PipeDirection.InOut, 4);
+                    }
+                }
+                catch (IOException)
+                {
+                    if (!switchedToPidPipe)
+                    {
+                        switchedToPidPipe = true;
+                        _activePipeName = BasePipeName + "_" + Process.GetCurrentProcess().Id;
+                        try
+                        {
+                            using (RegistryKey rk = Registry.CurrentUser.CreateSubKey(@"Software\SolidWorks\AddIns\{4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10}"))
+                            {
+                                if (rk != null) rk.SetValue("RuntimePipe", _activePipeName, RegistryValueKind.String);
+                            }
+                        }
+                        catch { }
+                        continue;
+                    }
+                    Thread.Sleep(250);
+                    continue;
+                }
+                catch (Exception exCreate)
+                {
+                    AddInLogger.Warn("Pipe", "Pipe creation failed: " + exCreate.Message);
+                    Thread.Sleep(500);
+                    continue;
+                }
+
+                try
+                {
+                    server.WaitForConnection();
+                    if (!_pipeRunning) break;
+
+                    string requestLine = null;
+                    using (StreamReader reader = new StreamReader(server, Encoding.UTF8, true, 4096, true))
+                    {
+                        requestLine = reader.ReadLine();
+                    }
+
+                    string responseJson = HandlePipeRequest(requestLine);
+                    byte[] payload = Encoding.UTF8.GetBytes(responseJson + "\n");
+                    server.Write(payload, 0, payload.Length);
+                    server.Flush();
+                    try { server.WaitForPipeDrain(); } catch { }
+                }
+                catch (Exception exReq)
+                {
+                    if (_pipeRunning)
+                    {
+                        AddInLogger.Warn("Pipe", "Pipe request handling error: " + exReq.Message);
+                    }
+                }
+                finally
+                {
+                    try { server.Disconnect(); } catch { }
+                    try { server.Dispose(); } catch { }
+                }
+            }
+        }
+
+        private string HandlePipeRequest(string requestLine)
+        {
+            if (string.IsNullOrEmpty(requestLine))
+            {
+                return "{\"Ok\":false,\"Error\":\"EMPTY_REQUEST\"}";
+            }
+
+            string trimmed = requestLine.Trim().TrimStart('\uFEFF');
+            string cmd = "";
+            string preferredPath = "";
+            List<string> configs = new List<string>();
+
+            if (trimmed.StartsWith("{"))
+            {
+                cmd = ReadJsonStringProperty(trimmed, "cmd");
+                if (string.IsNullOrEmpty(cmd)) cmd = ReadJsonStringProperty(trimmed, "action");
+                preferredPath = ReadJsonStringProperty(trimmed, "preferredPath");
+                configs = ReadJsonStringArrayProperty(trimmed, "configs");
+            }
+            else
+            {
+                string[] parts = trimmed.Split('|');
+                cmd = parts[0].Trim();
+                if (parts.Length > 1) preferredPath = parts[1].Trim();
+                if (parts.Length > 2) configs = SplitCsvConfigs(parts[2]);
+            }
+
+            string cmdUpper = (cmd ?? "").ToUpperInvariant();
+            if (cmdUpper == "PING")
+            {
+                return "{\"Ok\":true,\"Version\":\"1.0.0\",\"Pid\":" + Process.GetCurrentProcess().Id + "}";
+            }
+
+            if (cmdUpper == "GET_METADATA")
+            {
+                return ExecuteOnSwUiThread(delegate
+                {
+                    return GetAssemblyMetadataJsonInternal(preferredPath);
+                }, 15000);
+            }
+
+            if (cmdUpper == "GET_SNAPSHOT")
+            {
+                return ExecuteOnSwUiThread(delegate
+                {
+                    return GetAssemblySnapshotJsonInternal(preferredPath, configs, true);
+                }, 45000);
+            }
+
+            return "{\"Ok\":false,\"Error\":\"UNKNOWN_COMMAND\",\"Message\":\"" + EscapeJson(cmd) + "\"}";
+        }
+
+        private delegate string StringAction();
+
+        private string ExecuteOnSwUiThread(StringAction action, int timeoutMs)
+        {
+            if (Thread.CurrentThread.ManagedThreadId == _uiThreadId || _uiDispatcher == null || _uiDispatcher.IsDisposed || !_uiDispatcher.IsHandleCreated)
+            {
+                return action();
+            }
+
+            string result = null;
+            Exception captured = null;
+            using (ManualResetEvent done = new ManualResetEvent(false))
+            {
+                try
+                {
+                    _uiDispatcher.BeginInvoke(new MethodInvoker(delegate
+                    {
+                        try
+                        {
+                            result = action();
+                        }
+                        catch (Exception ex)
+                        {
+                            captured = ex;
+                        }
+                        finally
+                        {
+                            try { done.Set(); } catch { }
+                        }
+                    }));
+
+                    if (!done.WaitOne(timeoutMs))
+                    {
+                        return "{\"Ok\":false,\"Error\":\"SW_BUSY\",\"Message\":\"SolidWorks занят или открыто диалоговое окно.\"}";
+                    }
+                }
+                catch (Exception exInvoke)
+                {
+                    return "{\"Ok\":false,\"Error\":\"UI_DISPATCH_FAILED\",\"Message\":\"" + EscapeJson(exInvoke.Message) + "\"}";
+                }
+            }
+
+            if (captured != null)
+            {
+                return "{\"Ok\":false,\"Error\":\"EXCEPTION\",\"Message\":\"" + EscapeJson(captured.Message) + "\"}";
+            }
+
+            return result ?? "{\"Ok\":false,\"Error\":\"EMPTY_RESULT\"}";
         }
 
         public void TransferDataToSpecification()
@@ -620,28 +1033,7 @@ namespace SWSpec.AddIn
                     return;
                 }
 
-                ModelDoc2 doc = _swApp.IActiveDoc2;
-                if (doc == null) doc = _swApp.ActiveDoc as ModelDoc2;
-                if (doc == null)
-                {
-                    try
-                    {
-                        object[] docs = _swApp.GetDocuments() as object[];
-                        if (docs != null)
-                        {
-                            foreach (object d in docs)
-                            {
-                                ModelDoc2 md = d as ModelDoc2;
-                                if (md != null && md.GetType() == 2) // swDocASSEMBLY
-                                {
-                                    doc = md;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    catch { }
-                }
+                ModelDoc2 doc = GetTargetAssemblyDoc("", true);
 
                 if (doc == null)
                 {
@@ -662,9 +1054,11 @@ namespace SWSpec.AddIn
                 if (!Directory.Exists(swspecDir)) Directory.CreateDirectory(swspecDir);
                 string transferPath = Path.Combine(swspecDir, "cad_transfer.json");
 
-                string transferJson = ExtractAssemblySnapshotJson(doc);
-                File.WriteAllText(transferPath, transferJson, System.Text.Encoding.UTF8);
-                AddInLogger.Info("AddIn", "Successfully extracted and saved assembly snapshot to: " + transferPath);
+                Stopwatch sw = Stopwatch.StartNew();
+                string transferJson = ExtractAssemblySnapshotJson(doc, null, false);
+                WriteFileAtomic(transferPath, transferJson);
+                sw.Stop();
+                AddInLogger.Info("AddIn", "Successfully extracted and saved assembly snapshot to: " + transferPath + " (" + sw.ElapsedMilliseconds + " ms)");
 
                 string exe = FindSWSpecExe();
                 if (!string.IsNullOrEmpty(exe))
@@ -691,10 +1085,151 @@ namespace SWSpec.AddIn
             }
         }
 
+        private static void WriteFileAtomic(string path, string content)
+        {
+            string tmp = path + ".tmp";
+            File.WriteAllText(tmp, content, System.Text.Encoding.UTF8);
+            try
+            {
+                if (File.Exists(path)) File.Delete(path);
+                File.Move(tmp, path);
+            }
+            catch
+            {
+                File.WriteAllText(path, content, System.Text.Encoding.UTF8);
+                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            }
+        }
+
         private static string EscapeJson(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";
-            return s.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\r", "\\r").Replace("\n", "\\n");
+            StringBuilder sb = new StringBuilder(s.Length + 8);
+            for (int i = 0; i < s.Length; i++)
+            {
+                char ch = s[i];
+                switch (ch)
+                {
+                    case '\\': sb.Append("\\\\"); break;
+                    case '"': sb.Append("\\\""); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (ch < 32)
+                        {
+                            sb.AppendFormat("\\u{0:X4}", (int)ch);
+                        }
+                        else
+                        {
+                            sb.Append(ch);
+                        }
+                        break;
+                }
+            }
+            return sb.ToString();
+        }
+
+        private static string ReadJsonStringProperty(string json, string propName)
+        {
+            int idx = FindJsonPropertyValueStart(json, propName);
+            if (idx < 0 || idx >= json.Length || json[idx] != '"') return "";
+            int endIdx;
+            return ParseJsonStringAt(json, idx, out endIdx);
+        }
+
+        private static List<string> ReadJsonStringArrayProperty(string json, string propName)
+        {
+            List<string> list = new List<string>();
+            int idx = FindJsonPropertyValueStart(json, propName);
+            if (idx < 0 || idx >= json.Length || json[idx] != '[') return list;
+            int i = idx + 1;
+            while (i < json.Length)
+            {
+                while (i < json.Length && (char.IsWhiteSpace(json[i]) || json[i] == ',')) i++;
+                if (i >= json.Length || json[i] == ']') break;
+                if (json[i] == '"')
+                {
+                    int nextIdx;
+                    string item = ParseJsonStringAt(json, i, out nextIdx);
+                    if (!string.IsNullOrEmpty(item) && !list.Contains(item)) list.Add(item);
+                    i = nextIdx;
+                }
+                else
+                {
+                    i++;
+                }
+            }
+            return list;
+        }
+
+        private static int FindJsonPropertyValueStart(string json, string propName)
+        {
+            if (string.IsNullOrEmpty(json) || string.IsNullOrEmpty(propName)) return -1;
+            string needle = "\"" + propName + "\"";
+            int pos = 0;
+            while (pos < json.Length)
+            {
+                int found = json.IndexOf(needle, pos, StringComparison.Ordinal);
+                if (found < 0) return -1;
+                int after = found + needle.Length;
+                while (after < json.Length && char.IsWhiteSpace(json[after])) after++;
+                if (after < json.Length && json[after] == ':')
+                {
+                    after++;
+                    while (after < json.Length && char.IsWhiteSpace(json[after])) after++;
+                    return after;
+                }
+                pos = found + needle.Length;
+            }
+            return -1;
+        }
+
+        private static string ParseJsonStringAt(string json, int quoteIndex, out int endIndex)
+        {
+            StringBuilder sb = new StringBuilder();
+            int i = quoteIndex + 1;
+            while (i < json.Length)
+            {
+                char c = json[i++];
+                if (c == '"')
+                {
+                    endIndex = i;
+                    return sb.ToString();
+                }
+                if (c == '\\' && i < json.Length)
+                {
+                    char esc = json[i++];
+                    switch (esc)
+                    {
+                        case '"': sb.Append('"'); break;
+                        case '\\': sb.Append('\\'); break;
+                        case '/': sb.Append('/'); break;
+                        case 'r': sb.Append('\r'); break;
+                        case 'n': sb.Append('\n'); break;
+                        case 't': sb.Append('\t'); break;
+                        case 'u':
+                            if (i + 4 <= json.Length)
+                            {
+                                string hex = json.Substring(i, 4);
+                                int code;
+                                if (int.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out code))
+                                {
+                                    sb.Append((char)code);
+                                }
+                                i += 4;
+                            }
+                            break;
+                        default: sb.Append(esc); break;
+                    }
+                }
+                else
+                {
+                    sb.Append(c);
+                }
+            }
+            endIndex = i;
+            return sb.ToString();
         }
 
         private static string GetPropVal(ModelDoc2 doc, string configName, string propName)
@@ -727,29 +1262,94 @@ namespace SWSpec.AddIn
             return "";
         }
 
-        private string ExtractAssemblySnapshotJson(ModelDoc2 doc)
+        private sealed class RootHeaderInfo
         {
-            StringBuilder sb = new StringBuilder();
-            string rawAsmPath = doc.GetPathName();
-            string asmPath = (rawAsmPath != null ? rawAsmPath : "");
-            string rawTitle = doc.GetTitle();
-            string docTitle = (rawTitle != null ? rawTitle : "");
-            string activeCfg = "";
-            try { activeCfg = doc.ConfigurationManager.ActiveConfiguration.Name; } catch { }
+            public string Designation = "";
+            public string Name = "";
+            public string Format = "A3";
+        }
 
-            List<string> cfgs = new List<string>();
+        private sealed class CachedCompProps
+        {
+            public string Format = "";
+            public string Designation = "";
+            public string Name = "";
+            public string Note = "";
+            public string SectionRaw = "";
+            public bool FileNameAsProductName;
+            public bool IsToolbox;
+        }
+
+        private sealed class AggregatedCompItem
+        {
+            public string FilePath = "";
+            public string FileNameWithoutExt = "";
+            public string Configuration = "";
+            public CachedCompProps Props = new CachedCompProps();
+            public int Quantity = 1;
+        }
+
+        private string DetectDrawingFormatOverride(string asmPath)
+        {
+            if (string.IsNullOrEmpty(asmPath) || _swApp == null) return "";
             try
             {
-                string[] raw = doc.GetConfigurationNames() as string[];
-                if (raw != null) cfgs.AddRange(raw);
-            } catch { }
-            if (cfgs.Count == 0 && !string.IsNullOrEmpty(activeCfg)) cfgs.Add(activeCfg);
+                string dir = Path.GetDirectoryName(asmPath);
+                string fn = Path.GetFileNameWithoutExtension(asmPath);
+                string[] candDrw = new string[] {
+                    Path.Combine(dir, fn + ".slddrw"),
+                    Path.Combine(dir, fn + " СБ.slddrw"),
+                    Path.Combine(dir, fn + "СБ.slddrw")
+                };
+                for (int cd = 0; cd < candDrw.Length; cd++)
+                {
+                    if (File.Exists(candDrw[cd]))
+                    {
+                        ModelDoc2 drw = null;
+                        try { drw = _swApp.GetOpenDocumentByName(candDrw[cd]) as ModelDoc2; } catch { }
+                        if (drw != null)
+                        {
+                            string df = GetPropVal(drw, "", "Формат");
+                            if (string.IsNullOrEmpty(df)) df = GetPropVal(drw, "", "Format");
+                            if (!string.IsNullOrEmpty(df)) return df;
+                        }
+                    }
+                }
 
-            string rootName = GetPropVal(doc, activeCfg, "Наименование");
-            if (string.IsNullOrEmpty(rootName)) rootName = GetPropVal(doc, activeCfg, "Name");
+                object[] openDocs = _swApp.GetDocuments() as object[];
+                if (openDocs != null)
+                {
+                    for (int od = 0; od < openDocs.Length; od++)
+                    {
+                        ModelDoc2 d = openDocs[od] as ModelDoc2;
+                        if (d != null && d.GetType() == 3)
+                        {
+                            string dPath = d.GetPathName();
+                            string dTitle = d.GetTitle();
+                            if ((!string.IsNullOrEmpty(dPath) && dPath.IndexOf(fn, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                                (!string.IsNullOrEmpty(dTitle) && dTitle.IndexOf(fn, StringComparison.OrdinalIgnoreCase) >= 0))
+                            {
+                                string df = GetPropVal(d, "", "Формат");
+                                if (string.IsNullOrEmpty(df)) df = GetPropVal(d, "", "Format");
+                                if (!string.IsNullOrEmpty(df)) return df;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return "";
+        }
 
-            string rootDesig = GetPropVal(doc, activeCfg, "Обозначение");
-            if (string.IsNullOrEmpty(rootDesig)) rootDesig = GetPropVal(doc, activeCfg, "Designation");
+        private static RootHeaderInfo ReadRootHeader(ModelDoc2 doc, string asmPath, string docTitle, string cfgName, string drwFormatOverride)
+        {
+            RootHeaderInfo info = new RootHeaderInfo();
+
+            string rootName = GetPropVal(doc, cfgName, "Наименование");
+            if (string.IsNullOrEmpty(rootName)) rootName = GetPropVal(doc, cfgName, "Name");
+
+            string rootDesig = GetPropVal(doc, cfgName, "Обозначение");
+            if (string.IsNullOrEmpty(rootDesig)) rootDesig = GetPropVal(doc, cfgName, "Designation");
             if (string.IsNullOrEmpty(rootDesig))
             {
                 string baseName = !string.IsNullOrEmpty(asmPath) ? Path.GetFileNameWithoutExtension(asmPath) : docTitle;
@@ -781,177 +1381,482 @@ namespace SWSpec.AddIn
                     rootDesig = rootDesig.Substring(0, rootDesig.Length - 2).Trim();
             }
 
-            string rootFormat = GetPropVal(doc, activeCfg, "Формат");
-            if (string.IsNullOrEmpty(rootFormat)) rootFormat = GetPropVal(doc, activeCfg, "Format");
-
-            // Попытка уточнить формат по открытому или сопутствующему чертежу .slddrw
-            if ((string.IsNullOrEmpty(rootFormat) || rootFormat == "A3") && !string.IsNullOrEmpty(asmPath))
+            string rootFormat = GetPropVal(doc, cfgName, "Формат");
+            if (string.IsNullOrEmpty(rootFormat)) rootFormat = GetPropVal(doc, cfgName, "Format");
+            if ((string.IsNullOrEmpty(rootFormat) || rootFormat == "A3") && !string.IsNullOrEmpty(drwFormatOverride))
             {
-                try
-                {
-                    string dir = Path.GetDirectoryName(asmPath);
-                    string fn = Path.GetFileNameWithoutExtension(asmPath);
-                    string[] candDrw = new string[] {
-                        Path.Combine(dir, fn + ".slddrw"),
-                        Path.Combine(dir, fn + " СБ.slddrw"),
-                        Path.Combine(dir, fn + "СБ.slddrw")
-                    };
-                    for (int cd = 0; cd < candDrw.Length; cd++)
-                    {
-                        if (File.Exists(candDrw[cd]))
-                        {
-                            ModelDoc2 drw = null;
-                            try { drw = _swApp.GetOpenDocumentByName(candDrw[cd]) as ModelDoc2; } catch { }
-                            if (drw != null)
-                            {
-                                string df = GetPropVal(drw, "", "Формат");
-                                if (string.IsNullOrEmpty(df)) df = GetPropVal(drw, "", "Format");
-                                if (!string.IsNullOrEmpty(df)) { rootFormat = df; break; }
-                            }
-                        }
-                    }
+                rootFormat = drwFormatOverride;
+            }
+            if (string.IsNullOrEmpty(rootFormat)) rootFormat = "A3";
 
-                    // Если через candDrw не найден, проверяем среди всех открытых чертежей в SolidWorks
-                    if ((string.IsNullOrEmpty(rootFormat) || rootFormat == "A3") && _swApp != null)
+            info.Designation = rootDesig;
+            info.Name = rootName;
+            info.Format = rootFormat;
+            return info;
+        }
+
+        private string ExtractAssemblyMetadataJson(ModelDoc2 doc, bool compact)
+        {
+            string rawAsmPath = doc.GetPathName();
+            string asmPath = (rawAsmPath != null ? rawAsmPath : "");
+            string rawTitle = doc.GetTitle();
+            string docTitle = (rawTitle != null ? rawTitle : "");
+            string activeCfg = "";
+            try { activeCfg = doc.ConfigurationManager.ActiveConfiguration.Name; } catch { }
+
+            List<string> cfgs = new List<string>();
+            try
+            {
+                string[] raw = doc.GetConfigurationNames() as string[];
+                if (raw != null)
+                {
+                    for (int i = 0; i < raw.Length; i++)
                     {
-                        object[] openDocs = _swApp.GetDocuments() as object[];
-                        if (openDocs != null)
-                        {
-                            for (int od = 0; od < openDocs.Length; od++)
-                            {
-                                ModelDoc2 d = openDocs[od] as ModelDoc2;
-                                if (d != null && d.GetType() == 3) // swDocDRAWING = 3
-                                {
-                                    string dPath = d.GetPathName();
-                                    string dTitle = d.GetTitle();
-                                    if ((!string.IsNullOrEmpty(dPath) && dPath.IndexOf(fn, StringComparison.OrdinalIgnoreCase) >= 0) ||
-                                        (!string.IsNullOrEmpty(dTitle) && dTitle.IndexOf(fn, StringComparison.OrdinalIgnoreCase) >= 0))
-                                    {
-                                        string df = GetPropVal(d, "", "Формат");
-                                        if (string.IsNullOrEmpty(df)) df = GetPropVal(d, "", "Format");
-                                        if (!string.IsNullOrEmpty(df)) { rootFormat = df; break; }
-                                    }
-                                }
-                            }
-                        }
+                        if (!string.IsNullOrEmpty(raw[i]) && !cfgs.Contains(raw[i])) cfgs.Add(raw[i]);
                     }
                 }
-                catch { }
             }
+            catch { }
+            if (cfgs.Count == 0 && !string.IsNullOrEmpty(activeCfg)) cfgs.Add(activeCfg);
 
-            if (string.IsNullOrEmpty(rootFormat)) rootFormat = "A3";
+            string drwFmt = DetectDrawingFormatOverride(asmPath);
+            RootHeaderInfo hdr = ReadRootHeader(doc, asmPath, docTitle, activeCfg, drwFmt);
 
             string swVer = "";
             try { swVer = _swApp.RevisionNumber(); } catch { }
 
-            sb.Append("{\r\n");
-            sb.AppendFormat("  \"FilePath\": \"{0}\",\r\n", EscapeJson(asmPath));
-            sb.AppendFormat("  \"Designation\": \"{0}\",\r\n", EscapeJson(rootDesig));
-            sb.AppendFormat("  \"Name\": \"{0}\",\r\n", EscapeJson(rootName));
-            sb.AppendFormat("  \"Format\": \"{0}\",\r\n", EscapeJson(rootFormat));
-            sb.AppendFormat("  \"ActiveConfiguration\": \"{0}\",\r\n", EscapeJson(activeCfg));
-            sb.AppendFormat("  \"SolidWorksVersion\": \"{0}\",\r\n", EscapeJson(swVer));
-            sb.Append("  \"Configurations\": [");
+            StringBuilder sb = new StringBuilder();
+            sb.Append("{");
+            sb.Append("\"Ok\":true,");
+            sb.AppendFormat("\"FilePath\":\"{0}\",", EscapeJson(asmPath));
+            sb.AppendFormat("\"Designation\":\"{0}\",", EscapeJson(hdr.Designation));
+            sb.AppendFormat("\"Name\":\"{0}\",", EscapeJson(hdr.Name));
+            sb.AppendFormat("\"Format\":\"{0}\",", EscapeJson(hdr.Format));
+            sb.AppendFormat("\"ActiveConfiguration\":\"{0}\",", EscapeJson(activeCfg));
+            sb.AppendFormat("\"SolidWorksVersion\":\"{0}\",", EscapeJson(swVer));
+            sb.Append("\"Configurations\":[");
             for (int i = 0; i < cfgs.Count; i++)
             {
-                if (i > 0) sb.Append(", ");
+                if (i > 0) sb.Append(",");
                 sb.AppendFormat("\"{0}\"", EscapeJson(cfgs[i]));
             }
-            sb.Append("],\r\n");
-            sb.Append("  \"Components\": [\r\n");
+            sb.Append("]}");
+            return sb.ToString();
+        }
 
-            AssemblyDoc asm = doc as AssemblyDoc;
-            if (asm != null)
+        private static CachedCompProps ReadComponentProperties(ModelDoc2 cModel, string cPath, string cCfg)
+        {
+            CachedCompProps p = new CachedCompProps();
+            string lowPath = (cPath != null ? cPath : "").ToLowerInvariant();
+            bool isTb = (lowPath.Contains("toolbox") || lowPath.Contains("browser data"));
+
+            if (cModel != null)
+            {
+                p.Format = GetPropVal(cModel, cCfg, "Формат");
+                if (string.IsNullOrEmpty(p.Format)) p.Format = GetPropVal(cModel, cCfg, "Format");
+
+                p.Designation = GetPropVal(cModel, cCfg, "Обозначение");
+                if (string.IsNullOrEmpty(p.Designation)) p.Designation = GetPropVal(cModel, cCfg, "Designation");
+
+                p.Name = GetPropVal(cModel, cCfg, "Наименование");
+                if (string.IsNullOrEmpty(p.Name)) p.Name = GetPropVal(cModel, cCfg, "Name");
+
+                p.Note = GetPropVal(cModel, cCfg, "Примечание");
+                if (string.IsNullOrEmpty(p.Note)) p.Note = GetPropVal(cModel, cCfg, "Note");
+
+                p.SectionRaw = GetPropVal(cModel, cCfg, "Раздел");
+                if (string.IsNullOrEmpty(p.SectionRaw)) p.SectionRaw = GetPropVal(cModel, cCfg, "Section");
+
+                string fnFlag = GetPropVal(cModel, cCfg, "file_name_as_product_name").ToLowerInvariant();
+                p.FileNameAsProductName = (fnFlag == "да" || fnFlag == "yes" || fnFlag == "true" || fnFlag == "1");
+
+                string fastFlag = GetPropVal(cModel, cCfg, "IsFastener").ToLowerInvariant();
+                string tbType = GetPropVal(cModel, cCfg, "SwToolboxPartType");
+                isTb = (isTb || fastFlag == "1" || fastFlag == "yes" || fastFlag == "true" || fastFlag == "да" ||
+                        !string.IsNullOrEmpty(tbType));
+            }
+
+            p.IsToolbox = isTb;
+            if (string.IsNullOrEmpty(p.SectionRaw))
+            {
+                if (isTb) p.SectionRaw = "Стандартные изделия";
+                else if (!string.IsNullOrEmpty(cPath) && cPath.EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase)) p.SectionRaw = "Сборочные единицы";
+                else if (!string.IsNullOrEmpty(cPath) && cPath.EndsWith(".sldprt", StringComparison.OrdinalIgnoreCase)) p.SectionRaw = "Детали";
+            }
+
+            return p;
+        }
+
+        private static bool GetExcludeFromBomForConfig(Component2 comp, string cfgName, bool isActiveConfig)
+        {
+            if (!isActiveConfig && !string.IsNullOrEmpty(cfgName))
+            {
+                try
+                {
+                    object exObj = comp.GetExcludeFromBOM2((int)swInConfigurationOpts_e.swSpecifyConfiguration, new string[] { cfgName });
+                    bool[] boolArr = exObj as bool[];
+                    if (boolArr != null && boolArr.Length > 0) return boolArr[0];
+                    Array arr = exObj as Array;
+                    if (arr != null && arr.Length > 0) return Convert.ToBoolean(arr.GetValue(0));
+                }
+                catch { }
+            }
+            try { return comp.ExcludeFromBOM; } catch { return false; }
+        }
+
+        private List<AggregatedCompItem> AggregateComponentsFromArray(
+            object[] comps,
+            string cfgName,
+            bool isActiveConfig,
+            Dictionary<string, CachedCompProps> propCache)
+        {
+            List<AggregatedCompItem> result = new List<AggregatedCompItem>();
+            if (comps == null || comps.Length == 0) return result;
+
+            Dictionary<string, int> indexByKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+            for (int i = 0; i < comps.Length; i++)
+            {
+                Component2 comp = comps[i] as Component2;
+                if (comp == null) continue;
+
+                bool isEnv = false;
+                try { isEnv = comp.IsEnvelope(); } catch { }
+                if (isEnv) continue;
+
+                bool isSupp = false;
+                try { isSupp = (comp.GetSuppression2() == 0); } catch { }
+                if (isSupp) continue;
+
+                bool isExcl = GetExcludeFromBomForConfig(comp, cfgName, isActiveConfig);
+                if (isExcl) continue;
+
+                string cPath = "";
+                try { cPath = comp.GetPathName() ?? ""; } catch { }
+                string cCfg = "";
+                try { cCfg = comp.ReferencedConfiguration ?? ""; } catch { }
+                string cName2 = "";
+                try { cName2 = comp.Name2 ?? ""; } catch { }
+
+                string cFileNoExt = !string.IsNullOrEmpty(cPath) ? Path.GetFileNameWithoutExtension(cPath) : cName2;
+                string identity = !string.IsNullOrEmpty(cPath) ? cPath : cFileNoExt;
+                string aggKey = identity + "||" + cCfg;
+
+                int existingIdx;
+                if (indexByKey.TryGetValue(aggKey, out existingIdx))
+                {
+                    result[existingIdx].Quantity++;
+                    continue;
+                }
+
+                CachedCompProps props;
+                if (!propCache.TryGetValue(aggKey, out props))
+                {
+                    ModelDoc2 cModel = null;
+                    try { cModel = comp.GetModelDoc2() as ModelDoc2; } catch { }
+                    if (cModel == null && !string.IsNullOrEmpty(cPath) && _swApp != null)
+                    {
+                        try { cModel = _swApp.GetOpenDocumentByName(cPath) as ModelDoc2; } catch { }
+                    }
+
+                    bool openedTemp = false;
+                    if (cModel == null && !string.IsNullOrEmpty(cPath) && File.Exists(cPath) && _swApp != null)
+                    {
+                        try
+                        {
+                            int docType = cPath.EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase)
+                                ? (int)swDocumentTypes_e.swDocASSEMBLY
+                                : (int)swDocumentTypes_e.swDocPART;
+                            int openOpts = (int)(swOpenDocOptions_e.swOpenDocOptions_Silent | swOpenDocOptions_e.swOpenDocOptions_ReadOnly);
+                            int errs = 0, warns = 0;
+                            cModel = _swApp.OpenDoc6(cPath, docType, openOpts, cCfg, ref errs, ref warns);
+                            if (cModel != null) openedTemp = true;
+                        }
+                        catch { }
+                    }
+
+                    props = ReadComponentProperties(cModel, cPath, cCfg);
+                    propCache[aggKey] = props;
+
+                    if (openedTemp && _swApp != null)
+                    {
+                        try { _swApp.CloseDoc(cPath); } catch { }
+                    }
+                }
+
+                AggregatedCompItem item = new AggregatedCompItem();
+                item.FilePath = cPath;
+                item.FileNameWithoutExt = cFileNoExt;
+                item.Configuration = cCfg;
+                item.Props = props;
+                item.Quantity = 1;
+
+                indexByKey[aggKey] = result.Count;
+                result.Add(item);
+            }
+
+            return result;
+        }
+
+        private List<AggregatedCompItem> ExtractComponentsForConfig(
+            ModelDoc2 doc,
+            AssemblyDoc asm,
+            string cfgName,
+            string activeCfg,
+            int activeRawCount,
+            Dictionary<string, CachedCompProps> propCache)
+        {
+            if (string.IsNullOrEmpty(cfgName) || string.Equals(cfgName, activeCfg, StringComparison.OrdinalIgnoreCase))
             {
                 object[] comps = null;
                 try { comps = asm.GetComponents(true) as object[]; } catch { }
-                if (comps != null)
+                return AggregateComponentsFromArray(comps, cfgName, true, propCache);
+            }
+
+            // Попытка 1: быстрый доступ без переключения активной конфигурации (GetRootComponent3)
+            object[] children = null;
+            try
+            {
+                Configuration cfgObj = doc.GetConfigurationByName(cfgName) as Configuration;
+                if (cfgObj != null)
                 {
-                    bool firstComp = true;
-                    foreach (object c in comps)
+                    Component2 rootComp = cfgObj.GetRootComponent3(true) as Component2;
+                    if (rootComp != null)
                     {
-                        Component2 comp = c as Component2;
-                        if (comp == null) continue;
-
-                        bool isEnv = false;
-                        try { isEnv = comp.IsEnvelope(); } catch { }
-                        bool isSupp = false;
-                        try { isSupp = (comp.GetSuppression2() == 0); } catch { }
-                        bool isExcl = false;
-                        try { isExcl = comp.ExcludeFromBOM; } catch { }
-
-                        string cPath = "";
-                        try { cPath = comp.GetPathName(); } catch { }
-                        string cCfg = "";
-                        try { cCfg = comp.ReferencedConfiguration; } catch { }
-                        string cName2 = "";
-                        try { cName2 = comp.Name2; } catch { }
-                        string cFileNoExt = !string.IsNullOrEmpty(cPath) ? Path.GetFileNameWithoutExtension(cPath) : cName2;
-
-                        string cFmt = "", cDesig = "", cName = "", cNote = "", cSec = "";
-                        bool fnAsName = false, isTb = false;
-
-                        ModelDoc2 cModel = null;
-                        try { cModel = comp.GetModelDoc2() as ModelDoc2; } catch { }
-
-                        if (cModel != null && !isEnv && !isSupp && !isExcl)
-                        {
-                            cFmt = GetPropVal(cModel, cCfg, "Формат");
-                            if (string.IsNullOrEmpty(cFmt)) cFmt = GetPropVal(cModel, cCfg, "Format");
-
-                            cDesig = GetPropVal(cModel, cCfg, "Обозначение");
-                            if (string.IsNullOrEmpty(cDesig)) cDesig = GetPropVal(cModel, cCfg, "Designation");
-
-                            cName = GetPropVal(cModel, cCfg, "Наименование");
-                            if (string.IsNullOrEmpty(cName)) cName = GetPropVal(cModel, cCfg, "Name");
-
-                            cNote = GetPropVal(cModel, cCfg, "Примечание");
-                            if (string.IsNullOrEmpty(cNote)) cNote = GetPropVal(cModel, cCfg, "Note");
-
-                            cSec = GetPropVal(cModel, cCfg, "Раздел");
-                            if (string.IsNullOrEmpty(cSec)) cSec = GetPropVal(cModel, cCfg, "Section");
-
-                            string fnFlag = GetPropVal(cModel, cCfg, "file_name_as_product_name").ToLowerInvariant();
-                            fnAsName = (fnFlag == "да" || fnFlag == "yes" || fnFlag == "true" || fnFlag == "1");
-
-                            string fastFlag = GetPropVal(cModel, cCfg, "IsFastener").ToLowerInvariant();
-                            string tbType = GetPropVal(cModel, cCfg, "SwToolboxPartType");
-                            string lowPath = (cPath != null ? cPath : "").ToLowerInvariant();
-                            isTb = (fastFlag == "1" || fastFlag == "yes" || fastFlag == "true" || fastFlag == "да" ||
-                                    !string.IsNullOrEmpty(tbType) || lowPath.Contains("toolbox") || lowPath.Contains("browser data"));
-
-                            if (string.IsNullOrEmpty(cSec))
-                            {
-                                if (isTb) cSec = "Стандартные изделия";
-                                else if (!string.IsNullOrEmpty(cPath) && cPath.EndsWith(".sldasm", StringComparison.OrdinalIgnoreCase)) cSec = "Сборочные единицы";
-                                else if (!string.IsNullOrEmpty(cPath) && cPath.EndsWith(".sldprt", StringComparison.OrdinalIgnoreCase)) cSec = "Детали";
-                            }
-                        }
-
-                        if (!firstComp) sb.Append(",\r\n");
-                        firstComp = false;
-
-                        sb.Append("    {\r\n");
-                        sb.AppendFormat("      \"FilePath\": \"{0}\",\r\n", EscapeJson(cPath));
-                        sb.AppendFormat("      \"FileNameWithoutExt\": \"{0}\",\r\n", EscapeJson(cFileNoExt));
-                        sb.AppendFormat("      \"Configuration\": \"{0}\",\r\n", EscapeJson(cCfg));
-                        sb.AppendFormat("      \"Format\": \"{0}\",\r\n", EscapeJson(cFmt));
-                        sb.AppendFormat("      \"Designation\": \"{0}\",\r\n", EscapeJson(cDesig));
-                        sb.AppendFormat("      \"Name\": \"{0}\",\r\n", EscapeJson(cName));
-                        sb.AppendFormat("      \"Note\": \"{0}\",\r\n", EscapeJson(cNote));
-                        sb.AppendFormat("      \"SectionRaw\": \"{0}\",\r\n", EscapeJson(cSec));
-                        sb.Append("      \"Quantity\": 1,\r\n");
-                        sb.AppendFormat("      \"IsEnvelope\": {0},\r\n", isEnv ? "true" : "false");
-                        sb.AppendFormat("      \"IsSuppressed\": {0},\r\n", isSupp ? "true" : "false");
-                        sb.AppendFormat("      \"IsExcludedFromBom\": {0},\r\n", isExcl ? "true" : "false");
-                        sb.AppendFormat("      \"IsToolbox\": {0},\r\n", isTb ? "true" : "false");
-                        sb.AppendFormat("      \"FileNameAsProductName\": {0}\r\n", fnAsName ? "true" : "false");
-                        sb.Append("    }");
+                        children = rootComp.GetChildren() as object[];
                     }
                 }
             }
+            catch { }
 
-            sb.Append("\r\n  ]\r\n}");
+            if (children != null && (children.Length > 0 || activeRawCount == 0))
+            {
+                return AggregateComponentsFromArray(children, cfgName, false, propCache);
+            }
+
+            // Попытка 2 (fallback): временное переключение конфигурации с подавлением перерисовки
+            ModelView mv = null;
+            bool prevGraphics = true;
+            try
+            {
+                try
+                {
+                    mv = doc.ActiveView as ModelView;
+                    if (mv != null)
+                    {
+                        prevGraphics = mv.EnableGraphicsUpdate;
+                        mv.EnableGraphicsUpdate = false;
+                    }
+                }
+                catch { }
+
+                bool switched = false;
+                try { switched = doc.ShowConfiguration2(cfgName); } catch { }
+                if (switched)
+                {
+                    object[] switchedComps = null;
+                    try { switchedComps = asm.GetComponents(true) as object[]; } catch { }
+                    return AggregateComponentsFromArray(switchedComps, cfgName, true, propCache);
+                }
+            }
+            finally
+            {
+                if (!string.IsNullOrEmpty(activeCfg))
+                {
+                    try { doc.ShowConfiguration2(activeCfg); } catch { }
+                }
+                if (mv != null)
+                {
+                    try { mv.EnableGraphicsUpdate = prevGraphics; } catch { }
+                }
+            }
+
+            return new List<AggregatedCompItem>();
+        }
+
+        private static void AppendComponentArrayJson(StringBuilder sb, List<AggregatedCompItem> items, bool compact, string indent)
+        {
+            string nl = compact ? "" : "\r\n";
+            string sep = compact ? "," : ",\r\n";
+            string itemIndent = compact ? "" : indent + "  ";
+            string fieldIndent = compact ? "" : indent + "    ";
+
+            sb.Append("[");
+            if (items != null && items.Count > 0)
+            {
+                sb.Append(nl);
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (i > 0) sb.Append(sep);
+                    AggregatedCompItem it = items[i];
+                    CachedCompProps p = it.Props ?? new CachedCompProps();
+                    sb.Append(itemIndent).Append("{").Append(nl);
+                    sb.AppendFormat("{0}\"FilePath\":{1}\"{2}\",{3}", fieldIndent, compact ? "" : " ", EscapeJson(it.FilePath), nl);
+                    sb.AppendFormat("{0}\"FileNameWithoutExt\":{1}\"{2}\",{3}", fieldIndent, compact ? "" : " ", EscapeJson(it.FileNameWithoutExt), nl);
+                    sb.AppendFormat("{0}\"Configuration\":{1}\"{2}\",{3}", fieldIndent, compact ? "" : " ", EscapeJson(it.Configuration), nl);
+                    sb.AppendFormat("{0}\"Format\":{1}\"{2}\",{3}", fieldIndent, compact ? "" : " ", EscapeJson(p.Format), nl);
+                    sb.AppendFormat("{0}\"Designation\":{1}\"{2}\",{3}", fieldIndent, compact ? "" : " ", EscapeJson(p.Designation), nl);
+                    sb.AppendFormat("{0}\"Name\":{1}\"{2}\",{3}", fieldIndent, compact ? "" : " ", EscapeJson(p.Name), nl);
+                    sb.AppendFormat("{0}\"Note\":{1}\"{2}\",{3}", fieldIndent, compact ? "" : " ", EscapeJson(p.Note), nl);
+                    sb.AppendFormat("{0}\"SectionRaw\":{1}\"{2}\",{3}", fieldIndent, compact ? "" : " ", EscapeJson(p.SectionRaw), nl);
+                    sb.AppendFormat("{0}\"Quantity\":{1}{2},{3}", fieldIndent, compact ? "" : " ", it.Quantity, nl);
+                    sb.AppendFormat("{0}\"IsEnvelope\":{1}false,{2}", fieldIndent, compact ? "" : " ", nl);
+                    sb.AppendFormat("{0}\"IsSuppressed\":{1}false,{2}", fieldIndent, compact ? "" : " ", nl);
+                    sb.AppendFormat("{0}\"IsExcludedFromBom\":{1}false,{2}", fieldIndent, compact ? "" : " ", nl);
+                    sb.AppendFormat("{0}\"IsToolbox\":{1}{2},{3}", fieldIndent, compact ? "" : " ", p.IsToolbox ? "true" : "false", nl);
+                    sb.AppendFormat("{0}\"FileNameAsProductName\":{1}{2}{3}", fieldIndent, compact ? "" : " ", p.FileNameAsProductName ? "true" : "false", nl);
+                    sb.Append(itemIndent).Append("}");
+                }
+                sb.Append(nl).Append(indent);
+            }
+            sb.Append("]");
+        }
+
+        private string ExtractAssemblySnapshotJson(ModelDoc2 doc, IList<string> selectedConfigs, bool compact)
+        {
+            StringBuilder sb = new StringBuilder(4096);
+            string rawAsmPath = doc.GetPathName();
+            string asmPath = (rawAsmPath != null ? rawAsmPath : "");
+            string rawTitle = doc.GetTitle();
+            string docTitle = (rawTitle != null ? rawTitle : "");
+            string activeCfg = "";
+            try { activeCfg = doc.ConfigurationManager.ActiveConfiguration.Name; } catch { }
+
+            List<string> cfgs = new List<string>();
+            try
+            {
+                string[] raw = doc.GetConfigurationNames() as string[];
+                if (raw != null)
+                {
+                    for (int i = 0; i < raw.Length; i++)
+                    {
+                        if (!string.IsNullOrEmpty(raw[i]) && !cfgs.Contains(raw[i])) cfgs.Add(raw[i]);
+                    }
+                }
+            }
+            catch { }
+            if (cfgs.Count == 0 && !string.IsNullOrEmpty(activeCfg)) cfgs.Add(activeCfg);
+
+            List<string> targetConfigs = new List<string>();
+            if (selectedConfigs != null && selectedConfigs.Count > 0)
+            {
+                for (int i = 0; i < selectedConfigs.Count; i++)
+                {
+                    string sc = selectedConfigs[i];
+                    if (!string.IsNullOrEmpty(sc) && !targetConfigs.Contains(sc))
+                    {
+                        targetConfigs.Add(sc);
+                    }
+                }
+            }
+            if (targetConfigs.Count == 0)
+            {
+                if (!string.IsNullOrEmpty(activeCfg)) targetConfigs.Add(activeCfg);
+                else if (cfgs.Count > 0) targetConfigs.Add(cfgs[0]);
+            }
+
+            string drwFmt = DetectDrawingFormatOverride(asmPath);
+            Dictionary<string, RootHeaderInfo> headersByConfig = new Dictionary<string, RootHeaderInfo>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < targetConfigs.Count; i++)
+            {
+                string cName = targetConfigs[i];
+                headersByConfig[cName] = ReadRootHeader(doc, asmPath, docTitle, cName, drwFmt);
+            }
+
+            string primaryCfg = (!string.IsNullOrEmpty(activeCfg) && headersByConfig.ContainsKey(activeCfg))
+                ? activeCfg
+                : (targetConfigs.Count > 0 ? targetConfigs[0] : activeCfg);
+            RootHeaderInfo rootHdr = (primaryCfg != null && headersByConfig.ContainsKey(primaryCfg))
+                ? headersByConfig[primaryCfg]
+                : ReadRootHeader(doc, asmPath, docTitle, activeCfg, drwFmt);
+
+            string swVer = "";
+            try { swVer = _swApp.RevisionNumber(); } catch { }
+
+            AssemblyDoc asm = doc as AssemblyDoc;
+            int activeRawCount = 0;
+            if (asm != null)
+            {
+                try
+                {
+                    object[] activeRaw = asm.GetComponents(true) as object[];
+                    if (activeRaw != null) activeRawCount = activeRaw.Length;
+                }
+                catch { }
+            }
+
+            Dictionary<string, CachedCompProps> propCache = new Dictionary<string, CachedCompProps>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, List<AggregatedCompItem>> compsByConfig = new Dictionary<string, List<AggregatedCompItem>>(StringComparer.OrdinalIgnoreCase);
+            if (asm != null)
+            {
+                for (int i = 0; i < targetConfigs.Count; i++)
+                {
+                    string cName = targetConfigs[i];
+                    compsByConfig[cName] = ExtractComponentsForConfig(doc, asm, cName, activeCfg, activeRawCount, propCache);
+                }
+            }
+
+            List<AggregatedCompItem> primaryComps = (!string.IsNullOrEmpty(primaryCfg) && compsByConfig.ContainsKey(primaryCfg))
+                ? compsByConfig[primaryCfg]
+                : new List<AggregatedCompItem>();
+
+            string nl = compact ? "" : "\r\n";
+            string ind1 = compact ? "" : "  ";
+            string ind2 = compact ? "" : "    ";
+            string sp = compact ? "" : " ";
+
+            sb.Append("{").Append(nl);
+            sb.AppendFormat("{0}\"Ok\":{1}true,{2}", ind1, sp, nl);
+            sb.AppendFormat("{0}\"FilePath\":{1}\"{2}\",{3}", ind1, sp, EscapeJson(asmPath), nl);
+            sb.AppendFormat("{0}\"Designation\":{1}\"{2}\",{3}", ind1, sp, EscapeJson(rootHdr.Designation), nl);
+            sb.AppendFormat("{0}\"Name\":{1}\"{2}\",{3}", ind1, sp, EscapeJson(rootHdr.Name), nl);
+            sb.AppendFormat("{0}\"Format\":{1}\"{2}\",{3}", ind1, sp, EscapeJson(rootHdr.Format), nl);
+            sb.AppendFormat("{0}\"ActiveConfiguration\":{1}\"{2}\",{3}", ind1, sp, EscapeJson(activeCfg), nl);
+            sb.AppendFormat("{0}\"SolidWorksVersion\":{1}\"{2}\",{3}", ind1, sp, EscapeJson(swVer), nl);
+
+            sb.Append(ind1).Append("\"Configurations\":").Append(sp).Append("[");
+            for (int i = 0; i < cfgs.Count; i++)
+            {
+                if (i > 0) sb.Append(compact ? "," : ", ");
+                sb.AppendFormat("\"{0}\"", EscapeJson(cfgs[i]));
+            }
+            sb.Append("],").Append(nl);
+
+            sb.Append(ind1).Append("\"SelectedConfigurations\":").Append(sp).Append("[");
+            for (int i = 0; i < targetConfigs.Count; i++)
+            {
+                if (i > 0) sb.Append(compact ? "," : ", ");
+                sb.AppendFormat("\"{0}\"", EscapeJson(targetConfigs[i]));
+            }
+            sb.Append("],").Append(nl);
+
+            sb.Append(ind1).Append("\"Components\":").Append(sp);
+            AppendComponentArrayJson(sb, primaryComps, compact, ind1);
+            sb.Append(",").Append(nl);
+
+            sb.Append(ind1).Append("\"HeadersByConfig\":").Append(sp).Append("{").Append(nl);
+            for (int i = 0; i < targetConfigs.Count; i++)
+            {
+                if (i > 0) sb.Append(",").Append(nl);
+                string cName = targetConfigs[i];
+                RootHeaderInfo h = headersByConfig[cName];
+                sb.AppendFormat("{0}\"{1}\":{2}{{\"Designation\":{2}\"{3}\",{2}\"Name\":{2}\"{4}\",{2}\"Format\":{2}\"{5}\"}}",
+                    ind2, EscapeJson(cName), sp, EscapeJson(h.Designation), EscapeJson(h.Name), EscapeJson(h.Format));
+            }
+            sb.Append(nl).Append(ind1).Append("},").Append(nl);
+
+            sb.Append(ind1).Append("\"ComponentsByConfig\":").Append(sp).Append("{").Append(nl);
+            for (int i = 0; i < targetConfigs.Count; i++)
+            {
+                if (i > 0) sb.Append(",").Append(nl);
+                string cName = targetConfigs[i];
+                List<AggregatedCompItem> cList = compsByConfig.ContainsKey(cName) ? compsByConfig[cName] : new List<AggregatedCompItem>();
+                sb.AppendFormat("{0}\"{1}\":{2}", ind2, EscapeJson(cName), sp);
+                AppendComponentArrayJson(sb, cList, compact, ind2);
+            }
+            sb.Append(nl).Append(ind1).Append("}").Append(nl);
+
+            sb.Append("}");
             return sb.ToString();
         }
 

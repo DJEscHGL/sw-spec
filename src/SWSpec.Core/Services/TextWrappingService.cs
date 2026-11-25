@@ -20,13 +20,17 @@ public sealed class TextWrappingService
     private const char NonBreakingMarker = '#';
     private const char InternalNbsp = '\u00A0';
 
+    // Запас справа (~1 символ ГОСТ тип А) сверх горизонтального отступа и наклона 15°,
+    // чтобы последний символ гарантированно переносился до касания вертикальной линии графы.
+    private const double CharSafetyMarginRatio = 0.615;
+
     private static readonly Regex SwrWrapTokenRegex = new(
         @"\$(?<idx>\d+)\$(?<val>[^$]*)",
         RegexOptions.Compiled);
 
     /// <summary>
-    /// Оценивает ширину строки в миллиметрах для чертежного шрифта ГОСТ 2.304-81 тип А.
-    /// Учитывает пропорциональную ширину узких (i, l, 1, точка, пробел) и широких (Ж, Ш, Щ, М, Ю, W, M) символов.
+    /// Оценивает ширину строки в миллиметрах для чертежного шрифта ГОСТ 2.304-81 тип А
+    /// (откалибровано по метрикам GOST-TypeA.ttf при высоте прописных h = 3.5 мм / 13.52 pt).
     /// </summary>
     public double MeasureTextWidthMm(string? text, double fontHeightMm = 3.5)
     {
@@ -35,16 +39,13 @@ public sealed class TextWrappingService
             return 0.0;
         }
 
-        // По ГОСТ 2.304-81 тип А (d = 1/14 h):
-        // средняя ширина строчной буквы ≈ 5/14 h, прописной ≈ 6/14 h, межбуквенный интервал ≈ 2/14 h.
-        // Суммарный шаг символа (advance width) ≈ 0.50..0.55 * h.
         var total = 0.0;
         foreach (var ch in text)
         {
             total += GetCharWidthRatio(ch) * fontHeightMm;
         }
 
-        // Наклон 75° (italic overhang ≈ 0.27 * h) на крайний правый символ
+        // Наклон 75° (italic overhang ≈ 0.25 * h) на крайний правый символ
         return total + (fontHeightMm * 0.25);
     }
 
@@ -68,7 +69,8 @@ public sealed class TextWrappingService
             return new[] { string.Empty };
         }
 
-        var availableWidth = Math.Max(4.0, columnWidthMm - horizontalPaddingMm);
+        var safetyMarginMm = fontHeightMm > 0 ? fontHeightMm * CharSafetyMarginRatio : 0.0;
+        var availableWidth = Math.Max(4.0, columnWidthMm - horizontalPaddingMm - safetyMarginMm);
         var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
 
         // Преобразуем ## -> временный маркер, одиночный # -> неразрывный пробел
@@ -365,34 +367,77 @@ public sealed class TextWrappingService
     {
         if (ch is ' ' or InternalNbsp)
         {
-            return 0.36;
+            return 0.527;
         }
 
-        if (ch is '.' or ',' or ':' or ';' or '!' or '\'' or '`' or 'i' or 'l' or 'I' or '1' or '(' or ')' or '[' or ']')
+        if (ch is '!' or '.' or ':' or 'I' or 'i' or 'j' or '|')
         {
-            return 0.32;
+            return 0.263;
         }
 
-        if (ch is '-' or '–' or '/' or '\\' or '"' or 't' or 'f' or 'r' or 'j')
+        if (ch is '\'' or ',' or ';')
         {
-            return 0.42;
+            return 0.307;
         }
 
-        if (ch is 'Ж' or 'Ш' or 'Щ' or 'М' or 'Ю' or 'Ф' or 'Ы' or 'W' or 'M' or 'ж' or 'ш' or 'щ' or 'м' or 'ю' or 'ф' or 'ы' or 'w' or 'm')
+        if (ch is '(' or ')' or '[' or ']' or 'l')
         {
-            return 0.72;
+            return 0.351;
         }
 
-        if (char.IsUpper(ch))
+        if (ch is '1' or '`' or '{' or '}')
         {
-            return 0.58;
+            return 0.439;
         }
 
-        if (char.IsDigit(ch))
+        if (ch is '"' or 'J' or '^' or 'c' or 'f' or 'r' or 't' or 'с' or '°')
         {
-            return 0.52;
+            return 0.527;
         }
 
-        return 0.50;
+        if (ch is 'з')
+        {
+            return 0.571;
+        }
+
+        if (ch is '*' or '4' or 'B' or 'D' or 'G' or 'H' or 'K' or 'N' or 'O' or 'P' or 'Q' or 'R' or 'S' or 'T' or 'U' or 'Z'
+            or 'Б' or 'В' or 'И' or 'Й' or 'К' or 'Л' or 'Н' or 'О' or 'П' or 'Р' or 'Т' or 'У' or 'Ч' or 'Ь' or 'Э' or 'Я'
+            or 'а' or 'м' or 'ц' or 'ы' or '×' or '–')
+        {
+            return 0.703;
+        }
+
+        if (ch is 'ъ' or 'ю')
+        {
+            return 0.747;
+        }
+
+        if (ch is '#' or '&' or 'A' or 'M' or 'V' or 'X' or 'Y' or '_' or 'm' or 'w'
+            or 'А' or 'Д' or 'М' or 'Х' or 'Ц' or 'Ы' or 'ж' or 'т' or 'ф' or 'ш')
+        {
+            return 0.790;
+        }
+
+        if (ch is 'Ю')
+        {
+            return 0.834;
+        }
+
+        if (ch is 'Ж' or 'Ф' or 'Ш' or 'Ъ' or 'щ' or '—')
+        {
+            return 0.878;
+        }
+
+        if (ch is '%' or '@' or 'W' or 'Щ')
+        {
+            return 0.966;
+        }
+
+        if (ch is '№')
+        {
+            return 1.054;
+        }
+
+        return 0.615;
     }
 }

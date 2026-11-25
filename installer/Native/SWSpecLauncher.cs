@@ -184,6 +184,23 @@ namespace SWSpec.Launcher
                     string title = sb.ToString();
                     if (!string.IsNullOrEmpty(title) && title.StartsWith("SW-Specification", StringComparison.OrdinalIgnoreCase))
                     {
+                        uint pid = 0;
+                        GetWindowThreadProcessId(hWnd, out pid);
+                        if (pid != 0)
+                        {
+                            try
+                            {
+                                Process proc = Process.GetProcessById((int)pid);
+                                string pname = proc.ProcessName ?? "";
+                                if (pname.IndexOf("powershell", StringComparison.OrdinalIgnoreCase) < 0 &&
+                                    pname.IndexOf("pwsh", StringComparison.OrdinalIgnoreCase) < 0 &&
+                                    pname.IndexOf("SWSpec", StringComparison.OrdinalIgnoreCase) < 0)
+                                {
+                                    return true;
+                                }
+                            }
+                            catch { }
+                        }
                         foundHwnd = hWnd;
                         return false;
                     }
@@ -268,7 +285,18 @@ namespace SWSpec.Launcher
                     "{{\r\n  \"timestamp\": \"{0:o}\",\r\n  \"action\": \"{1}\",\r\n  \"targetPath\": \"{2}\"\r\n}}",
                     DateTime.Now, action, targetPath.Replace("\\", "\\\\").Replace("\"", "\\\""));
 
-                File.WriteAllText(ipcFile, json, System.Text.Encoding.UTF8);
+                string tmpFile = ipcFile + ".tmp";
+                File.WriteAllText(tmpFile, json, System.Text.Encoding.UTF8);
+                try
+                {
+                    if (File.Exists(ipcFile)) File.Delete(ipcFile);
+                    File.Move(tmpFile, ipcFile);
+                }
+                catch
+                {
+                    File.WriteAllText(ipcFile, json, System.Text.Encoding.UTF8);
+                    try { if (File.Exists(tmpFile)) File.Delete(tmpFile); } catch { }
+                }
                 LauncherLogger.Info("IPC", "Wrote IPC command to " + ipcFile + ": Action=" + action + ", Target=" + targetPath);
             }
             catch (Exception ex)
@@ -674,7 +702,7 @@ namespace SWSpec.Launcher
                 "\"RuntimeVersion\"=\"v4.0.30319\"\r\n" +
                 "\"CodeBase\"=\"" + codebase + "\"\r\n\r\n" +
                 "[HKEY_CURRENT_USER\\Software\\Classes\\CLSID\\{" + AddInGuid + "}\\ProgId]\r\n" +
-                "@=\"SWSpec.AddIn.SwAddin\"\r\n\r\n" +
+                "@=\"SWSpec.AddIn\"\r\n\r\n" +
                 "[HKEY_CURRENT_USER\\Software\\Classes\\SWSpec.AddIn\\CLSID]\r\n" +
                 "@=\"{" + AddInGuid + "}\"\r\n";
 

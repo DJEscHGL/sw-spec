@@ -127,6 +127,9 @@ class CanonicalTemplateEngine:
     UNDERLINE_OFFSET = 2.19
     UNDERLINE_WIDTH = 0.90
 
+    # Extra right-edge wrapping safety margin (~1 GOST Type A char before column border, on top of pad_right + italic overhang)
+    WRAP_SAFETY_MARGIN_PT = 4.5
+
     def __init__(self):
         script_dir = os.path.dirname(os.path.abspath(__file__))
         self.project_root = os.path.abspath(os.path.join(script_dir, "..", ".."))
@@ -266,6 +269,136 @@ class CanonicalTemplateEngine:
         self._draw_italic(page, text, x, y, sz)
         return x, t_len, sz
 
+    def _effective_wrap_width(self, col_range, pad_left=3.1, pad_right=2.5, size=None):
+        if size is None:
+            size = self.SZ_TABLE
+        col_w = col_range[1] - col_range[0]
+        overhang = size * self.overhang_ratio
+        return max(12.0, col_w - pad_left - pad_right - overhang - self.WRAP_SAFETY_MARGIN_PT)
+
+    def _find_max_fitting_length(self, text, max_width_pt, size):
+        lo = 1
+        hi = len(text)
+        best = 1
+        while lo <= hi:
+            mid = (lo + hi) // 2
+            if self.gost_font.text_length(text[:mid], fontsize=size) <= max_width_pt:
+                best = mid
+                lo = mid + 1
+            else:
+                hi = mid - 1
+        return best
+
+    def _split_oversized_word(self, word, max_width_pt, size, output):
+        start = 0
+        tail = ""
+        while start < len(word):
+            remaining = word[start:]
+            if self.gost_font.text_length(remaining, fontsize=size) <= max_width_pt:
+                tail = remaining
+                break
+            fit_len = max(1, self._find_max_fitting_length(remaining, max_width_pt, size))
+            split_idx = -1
+            for i in range(fit_len - 1, 0, -1):
+                if remaining[i] in ("-", "/", "\\", "."):
+                    split_idx = i + 1
+                    break
+            take = split_idx if split_idx > 0 else fit_len
+            output.append(remaining[:take])
+            start += take
+        return tail
+
+    def _wrap_text(self, text, col_range, pad_left=3.1, pad_right=2.5, size=None):
+        if size is None:
+            size = self.SZ_TABLE
+        raw = str(text or "")
+        if not raw:
+            return [""]
+
+        max_width_pt = self._effective_wrap_width(col_range, pad_left=pad_left, pad_right=pad_right, size=size)
+        normalized = raw.replace("\r\n", "\n").replace("\r", "\n")
+        literal_hash = "\uE001"
+        processed = normalized.replace("##", literal_hash).replace("#", "\u00A0")
+        forced_segments = processed.replace("|", "\n").split("\n")
+
+        lines = []
+        for seg in forced_segments:
+            trimmed = seg.strip()
+            if not trimmed:
+                if len(forced_segments) > 1:
+                    lines.append("")
+                continue
+            words = [w for w in trimmed.split(" ") if w]
+            cur = ""
+            for w in words:
+                if not cur:
+                    if self.gost_font.text_length(w, fontsize=size) <= max_width_pt:
+                        cur = w
+                    else:
+                        cur = self._split_oversized_word(w, max_width_pt, size, lines)
+                else:
+                    candidate = f"{cur} {w}"
+                    if self.gost_font.text_length(candidate, fontsize=size) <= max_width_pt:
+                        cur = candidate
+                    else:
+                        lines.append(cur)
+                        if self.gost_font.text_length(w, fontsize=size) <= max_width_pt:
+                            cur = w
+                        else:
+                            cur = self._split_oversized_word(w, max_width_pt, size, lines)
+            if cur:
+                lines.append(cur)
+
+        if not lines:
+            return [""]
+        return [ln.replace("\u00A0", " ").replace(literal_hash, "#") for ln in lines]
+
+    def _expand_wrapped_rows(self, rows):
+        expanded = []
+        for r in rows:
+            rtype = r.get("type", "row")
+            if rtype != "row":
+                expanded.append(r)
+                continue
+
+            desig = str(r.get("designation", "") or "")
+            name = str(r.get("name", "") or "")
+            note = str(r.get("note", "") or "")
+
+            desig_lines = self._wrap_text(desig, self.COL_DESIG, pad_left=3.1, pad_right=2.5)
+            name_lines = self._wrap_text(name, self.COL_NAME, pad_left=3.1, pad_right=2.5)
+            note_lines = self._wrap_text(note, self.COL_NOTE, pad_left=2.5, pad_right=2.5)
+
+            max_lines = max(len(desig_lines), len(name_lines), len(note_lines))
+            if max_lines <= 1:
+                row_copy = dict(r)
+                row_copy["designation"] = desig_lines[0]
+                row_copy["name"] = name_lines[0]
+                row_copy["note"] = note_lines[0]
+                expanded.append(row_copy)
+                continue
+
+            head = dict(r)
+            head["designation"] = desig_lines[0]
+            head["name"] = name_lines[0]
+            head["note"] = note_lines[0]
+            expanded.append(head)
+
+            for i in range(1, max_lines):
+                expanded.append({
+                    "type": "row",
+                    "kind": "WrappedContinuation",
+                    "section": r.get("section", ""),
+                    "format": "",
+                    "zone": "",
+                    "pos": "",
+                    "designation": desig_lines[i] if i < len(desig_lines) else "",
+                    "name": name_lines[i] if i < len(name_lines) else "",
+                    "qty": "",
+                    "note": note_lines[i] if i < len(note_lines) else "",
+                })
+        return expanded
+
     def _populate_rows(self, page, rows, max_rows):
         for idx, r in enumerate(rows[:max_rows]):
             y_base = self.ROW_Y0 + idx * self.ROW_H + self.BASELINE_OFFSET
@@ -300,13 +433,13 @@ class CanonicalTemplateEngine:
                 if pos:
                     self._draw_centered(page, pos, self.COL_POS, y_base, size=self.SZ_TABLE, pad=1.0)
                 if desig:
-                    self._draw_left(page, desig, self.COL_DESIG, y_base, size=self.SZ_TABLE, pad_left=3.1)
+                    self._draw_left(page, desig, self.COL_DESIG, y_base, size=self.SZ_TABLE, pad_left=3.1, pad_right=2.5)
                 if name:
-                    self._draw_left(page, name, self.COL_NAME, y_base, size=self.SZ_TABLE, pad_left=3.1)
+                    self._draw_left(page, name, self.COL_NAME, y_base, size=self.SZ_TABLE, pad_left=3.1, pad_right=2.5)
                 if qty:
                     self._draw_centered(page, qty, self.COL_QTY, y_base, size=self.SZ_TABLE, pad=1.0)
                 if note:
-                    self._draw_left(page, note, self.COL_NOTE, y_base, size=self.SZ_TABLE, pad_left=2.5)
+                    self._draw_left(page, note, self.COL_NOTE, y_base, size=self.SZ_TABLE, pad_left=2.5, pad_right=2.5)
 
     def build(self, output_path=None, lang_code="ru-RU", data_path=None, render_dir=None, dpi=300, target_width=None):
         spec_data = None
@@ -319,7 +452,7 @@ class CanonicalTemplateEngine:
         # Exact usable grid row counts from examples/template.pdf:
         # Sheet 1 (Form 2): 26 full rows (y=56.3..641.9, above supplementary stamp box)
         # Sheet 2+ (Form 2a): 30 full rows (y=56.3..732.0, above bottom gap & small stamp)
-        all_rows = spec_data.get("rows", [])
+        all_rows = self._expand_wrapped_rows(spec_data.get("rows", []))
         sheet1_rows = all_rows[:26]
         remaining_rows = all_rows[26:]
 

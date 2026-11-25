@@ -37,6 +37,28 @@ public sealed class TextWrappingServiceTests
     }
 
     [Fact]
+    public void WrapText_BorderlineWidthStrings_ShouldWrapOneCharBeforeColumnBorder()
+    {
+        // "Болт М6х14.096 ГОСТ 7798-70" (163.82 pt) помещается с запасом >= 1 символа до границы
+        var boltLines = _wrapping.WrapText("Болт М6х14.096 ГОСТ 7798-70", columnWidthMm: 63.0, fontHeightMm: 3.5);
+        boltLines.Should().HaveCount(1);
+
+        // "Гайка М3.23.20Х13 ГОСТ 5915-70" и "Контакт приварной заземления" без запаса касаются/пересекают границу графы
+        var nutLines = _wrapping.WrapText("Гайка М3.23.20Х13 ГОСТ 5915-70", columnWidthMm: 63.0, fontHeightMm: 3.5);
+        nutLines.Count.Should().BeGreaterThanOrEqualTo(2);
+        string.Join(" ", nutLines).Should().Be("Гайка М3.23.20Х13 ГОСТ 5915-70");
+
+        var contactLines = _wrapping.WrapText("Контакт приварной заземления", columnWidthMm: 63.0, fontHeightMm: 3.5);
+        contactLines.Count.Should().BeGreaterThanOrEqualTo(2);
+        string.Join(" ", contactLines).Should().Be("Контакт приварной заземления");
+
+        foreach (var line in nutLines.Concat(contactLines))
+        {
+            _wrapping.MeasureTextWidthMm(line, 3.5).Should().BeLessThanOrEqualTo(59.0);
+        }
+    }
+
+    [Fact]
     public void WrapText_ShouldRespectPipeForcedLineBreak()
     {
         var lines = _wrapping.WrapText("Втулка переходная|исп. 2", columnWidthMm: 63.0);
@@ -91,7 +113,7 @@ public sealed class TextWrappingServiceTests
                 format: "А4",
                 position: "5",
                 designation: "АБВГ.752311.005",
-                name: "Кронштейн крепления приводного редуктора|усиленный с фланцем",
+                name: "Кронштейн крепления|усиленный с фланцем",
                 quantity: "2",
                 note: "См. ТТ")
         };
@@ -104,12 +126,42 @@ public sealed class TextWrappingServiceTests
         expanded[0].Format.Should().Be("А4");
         expanded[0].Position.Should().Be("5");
         expanded[0].Quantity.Should().Be("2");
-        expanded[0].Name.Should().Be("Кронштейн крепления приводного редуктора");
+        expanded[0].Name.Should().Be("Кронштейн крепления");
 
         expanded[1].Kind.Should().Be(RowKind.WrappedContinuation);
         expanded[1].Format.Should().BeEmpty();
         expanded[1].Position.Should().BeEmpty();
         expanded[1].Quantity.Should().BeEmpty();
         expanded[1].Name.Should().Be("усиленный с фланцем");
+    }
+
+    [Fact]
+    public void ExpandWrappedRows_ShouldWrapAcrossDesignationNameAndNoteColumnsWithSafetyMargin()
+    {
+        var rows = new List<SpecificationRow>
+        {
+            SpecificationRow.CreateComponent(
+                section: SectionType.OtherProducts,
+                format: "",
+                position: "1",
+                designation: "АБВГ.301182.001-01.123456.7890СБ",
+                name: "Гайка М3.23.20Х13 ГОСТ 5915-70",
+                quantity: "4",
+                note: "1.2 кг (Сталь 45)")
+        };
+
+        var expanded = _wrapping.ExpandWrappedRows(rows, BlankDimensionsConfig.CreateDefault());
+
+        expanded.Count.Should().BeGreaterThanOrEqualTo(3);
+        expanded[0].Position.Should().Be("1");
+        expanded[0].Quantity.Should().Be("4");
+
+        // Каждая перенесенная строка во всех трех графах должна укладываться с учетом запаса >= 1 символа и наклона 15°
+        foreach (var row in expanded)
+        {
+            _wrapping.MeasureTextWidthMm(row.Designation, 3.5).Should().BeLessThanOrEqualTo(66.0);
+            _wrapping.MeasureTextWidthMm(row.Name, 3.5).Should().BeLessThanOrEqualTo(59.0);
+            _wrapping.MeasureTextWidthMm(row.Note, 3.5).Should().BeLessThanOrEqualTo(18.0);
+        }
     }
 }
