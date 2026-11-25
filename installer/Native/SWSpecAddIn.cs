@@ -223,6 +223,7 @@ namespace SWSpec.AddIn
         string GetAssemblySnapshotJson();
         string GetAssemblySnapshotForConfigsJson(string configsCsv);
         bool ExtractSnapshotToFile(string outputPath, string configsCsv);
+        string UpdateDrawingBalloonsJson(string payloadJson);
     }
 
     [Guid("4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10")]
@@ -285,6 +286,15 @@ namespace SWSpec.AddIn
                 AddInLogger.Error("AddIn", "ExtractSnapshotToFile failed: " + ex.Message, ex);
                 return false;
             }
+        }
+
+        [ComVisible(true)]
+        public string UpdateDrawingBalloonsJson(string payloadJson)
+        {
+            return ExecuteOnSwUiThread(delegate
+            {
+                return UpdateDrawingBalloonsJsonInternal(payloadJson);
+            }, 30000);
         }
 
         private static List<string> SplitCsvConfigs(string configsCsv)
@@ -405,6 +415,826 @@ namespace SWSpec.AddIn
                     ? "{\"Ok\":false,\"Error\":\"EXCEPTION\",\"Message\":\"" + EscapeJson(ex.Message) + "\"}"
                     : string.Empty;
             }
+        }
+
+        private static string NormalizeFsPath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return "";
+            string trimmed = path.Trim().Replace('/', '\\');
+            try
+            {
+                if (Path.IsPathRooted(trimmed))
+                {
+                    trimmed = Path.GetFullPath(trimmed);
+                }
+            }
+            catch { }
+            return trimmed;
+        }
+
+        private sealed class BalloonLookupIndex
+        {
+            private readonly Dictionary<string, string> _byFileAndConfig = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            private readonly Dictionary<string, string> _byFileOnly = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            private readonly Dictionary<string, string> _byDesigAndName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            private readonly Dictionary<string, string> _byDesigOnly = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            private readonly Dictionary<string, string> _byFileNameNoExt = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            public int ValidCount { get; private set; }
+
+            public static BalloonLookupIndex Build(List<BalloonTargetItem> items)
+            {
+                BalloonLookupIndex idx = new BalloonLookupIndex();
+                if (items == null) return idx;
+
+                for (int i = 0; i < items.Count; i++)
+                {
+                    BalloonTargetItem it = items[i];
+                    if (it == null) continue;
+                    string pos = (it.Pos ?? "").Trim();
+                    if (string.IsNullOrEmpty(pos)) continue;
+
+                    idx.ValidCount++;
+                    string normPath = NormalizeFsPath(it.FilePath);
+                    string cfg = (it.Configuration ?? "").Trim();
+                    string desig = (it.Designation ?? "").Trim();
+                    string name = (it.Name ?? "").Trim();
+
+                    if (!string.IsNullOrEmpty(normPath))
+                    {
+                        string fcKey = normPath + "||" + cfg;
+                        if (!idx._byFileAndConfig.ContainsKey(fcKey))
+                        {
+                            idx._byFileAndConfig[fcKey] = pos;
+                        }
+
+                        string existingFilePos;
+                        if (!idx._byFileOnly.TryGetValue(normPath, out existingFilePos))
+                        {
+                            idx._byFileOnly[normPath] = pos;
+                        }
+                        else if (existingFilePos != null && !string.Equals(existingFilePos, pos, StringComparison.Ordinal))
+                        {
+                            idx._byFileOnly[normPath] = null;
+                        }
+
+                        string fnNoExt = "";
+                        try { fnNoExt = Path.GetFileNameWithoutExtension(normPath).Trim(); } catch { }
+                        if (!string.IsNullOrEmpty(fnNoExt))
+                        {
+                            string existingFnPos;
+                            if (!idx._byFileNameNoExt.TryGetValue(fnNoExt, out existingFnPos))
+                            {
+                                idx._byFileNameNoExt[fnNoExt] = pos;
+                            }
+                            else if (existingFnPos != null && !string.Equals(existingFnPos, pos, StringComparison.Ordinal))
+                            {
+                                idx._byFileNameNoExt[fnNoExt] = null;
+                            }
+                        }
+                    }
+
+                    if (!string.IsNullOrEmpty(desig) || !string.IsNullOrEmpty(name))
+                    {
+                        string dnKey = desig + "||" + name;
+                        if (!idx._byDesigAndName.ContainsKey(dnKey))
+                        {
+                            idx._byDesigAndName[dnKey] = pos;
+                        }
+                    }
+
+                    if (!string.IsNullOrEmpty(desig))
+                    {
+                        string existingDesigPos;
+                        if (!idx._byDesigOnly.TryGetValue(desig, out existingDesigPos))
+                        {
+                            idx._byDesigOnly[desig] = pos;
+                        }
+                        else if (existingDesigPos != null && !string.Equals(existingDesigPos, pos, StringComparison.Ordinal))
+                        {
+                            idx._byDesigOnly[desig] = null;
+                        }
+                    }
+                }
+
+                return idx;
+            }
+
+            public bool TryMatchByFileAndConfig(string filePath, string configName, out string position)
+            {
+                position = "";
+                string norm = NormalizeFsPath(filePath);
+                if (string.IsNullOrEmpty(norm)) return false;
+                string key = norm + "||" + (configName ?? "").Trim();
+                return _byFileAndConfig.TryGetValue(key, out position) && !string.IsNullOrEmpty(position);
+            }
+
+            public bool TryMatchByFileOnly(string filePath, out string position)
+            {
+                position = "";
+                string norm = NormalizeFsPath(filePath);
+                if (string.IsNullOrEmpty(norm)) return false;
+                string found;
+                if (_byFileOnly.TryGetValue(norm, out found) && !string.IsNullOrEmpty(found))
+                {
+                    position = found;
+                    return true;
+                }
+                return false;
+            }
+
+            public bool TryMatchByDesignationAndName(string designation, string name, out string position)
+            {
+                position = "";
+                string d = (designation ?? "").Trim();
+                string n = (name ?? "").Trim();
+                if (string.IsNullOrEmpty(d) && string.IsNullOrEmpty(n)) return false;
+                string key = d + "||" + n;
+                return _byDesigAndName.TryGetValue(key, out position) && !string.IsNullOrEmpty(position);
+            }
+
+            public bool TryMatchByDesignationOnly(string designation, out string position)
+            {
+                position = "";
+                string d = (designation ?? "").Trim();
+                if (string.IsNullOrEmpty(d)) return false;
+                string found;
+                if (_byDesigOnly.TryGetValue(d, out found) && !string.IsNullOrEmpty(found))
+                {
+                    position = found;
+                    return true;
+                }
+                return false;
+            }
+
+            public bool TryMatchByFileNameNoExt(string filePath, out string position)
+            {
+                position = "";
+                if (string.IsNullOrEmpty(filePath)) return false;
+                string fnNoExt = "";
+                try { fnNoExt = Path.GetFileNameWithoutExtension(filePath.Trim()).Trim(); } catch { }
+                if (string.IsNullOrEmpty(fnNoExt)) return false;
+                string found;
+                if (_byFileNameNoExt.TryGetValue(fnNoExt, out found) && !string.IsNullOrEmpty(found))
+                {
+                    position = found;
+                    return true;
+                }
+                return false;
+            }
+        }
+
+        private string UpdateDrawingBalloonsJsonInternal(string payloadJson)
+        {
+            try
+            {
+                if (_swApp == null)
+                {
+                    return "{\"Ok\":false,\"Error\":\"NO_DRAWING\",\"Message\":\"SolidWorks API недоступен.\"}";
+                }
+
+                if (string.IsNullOrEmpty(payloadJson))
+                {
+                    return "{\"Ok\":false,\"Error\":\"INVALID_PAYLOAD\",\"Message\":\"Пустой запрос обновления выносок.\"}";
+                }
+
+                UpdateBalloonPayload payload = ParseUpdateBalloonPayload(payloadJson);
+                if (payload == null)
+                {
+                    return "{\"Ok\":false,\"Error\":\"INVALID_PAYLOAD\",\"Message\":\"Некорректный JSON-запрос для обновления выносок.\"}";
+                }
+
+                BalloonLookupIndex lookup = BalloonLookupIndex.Build(payload.Items);
+                if (lookup.ValidCount == 0)
+                {
+                    return "{\"Ok\":false,\"Error\":\"NO_ITEMS\",\"Message\":\"В спецификации отсутствуют строки с назначенными номерами позиций.\"}";
+                }
+
+                ModelDoc2 drawingModel = FindTargetDrawingDocument(payload.DrawingPath, payload.AssemblyPath);
+                if (drawingModel == null || drawingModel.GetType() != (int)swDocumentTypes_e.swDocDRAWING)
+                {
+                    return "{\"Ok\":false,\"Error\":\"NO_DRAWING\",\"Message\":\"В SolidWorks не найден активный или связанный открытый чертеж (.slddrw).\"}";
+                }
+
+                string drawingPath = SafeGetModelPath(drawingModel);
+                IDrawingDoc drawingDoc = (IDrawingDoc)drawingModel;
+                string originalSheetName = SafeGetCurrentSheetName(drawingDoc);
+                List<string> sheetNames = GetDrawingSheetNames(drawingDoc);
+                Dictionary<string, CachedCompProps> propCache = new Dictionary<string, CachedCompProps>(StringComparer.OrdinalIgnoreCase);
+
+                int inspected = 0;
+                int updated = 0;
+                int unchanged = 0;
+                int unmatched = 0;
+
+                try
+                {
+                    for (int s = 0; s < sheetNames.Count; s++)
+                    {
+                        string sheetName = sheetNames[s];
+                        if (!string.IsNullOrEmpty(sheetName))
+                        {
+                            string curSheet = SafeGetCurrentSheetName(drawingDoc);
+                            if (!string.Equals(curSheet, sheetName, StringComparison.Ordinal))
+                            {
+                                try
+                                {
+                                    drawingDoc.ActivateSheet(sheetName);
+                                }
+                                catch (COMException exSheet)
+                                {
+                                    AddInLogger.Warn("Balloons", "Could not activate sheet '" + sheetName + "': " + exSheet.Message);
+                                    continue;
+                                }
+                            }
+                        }
+
+                        ProcessActiveSheetBalloons(
+                            drawingDoc,
+                            lookup,
+                            propCache,
+                            ref inspected,
+                            ref updated,
+                            ref unchanged,
+                            ref unmatched);
+                    }
+                }
+                finally
+                {
+                    if (!string.IsNullOrEmpty(originalSheetName))
+                    {
+                        try
+                        {
+                            string curSheet = SafeGetCurrentSheetName(drawingDoc);
+                            if (!string.Equals(curSheet, originalSheetName, StringComparison.Ordinal))
+                            {
+                                drawingDoc.ActivateSheet(originalSheetName);
+                            }
+                        }
+                        catch { }
+                    }
+                }
+
+                try { drawingModel.GraphicsRedraw2(); } catch { }
+
+                string msg = string.Format(
+                    "Выноски чертежа обработаны: проверено {0}, обновлено {1}, без изменений {2}, не сопоставлено {3}.",
+                    inspected, updated, unchanged, unmatched);
+
+                AddInLogger.Info("Balloons", string.Format(
+                    "UpdateDrawingBalloons completed on '{0}': inspected={1}, updated={2}, unchanged={3}, unmatched={4}",
+                    drawingPath, inspected, updated, unchanged, unmatched));
+
+                return string.Format(
+                    "{{\"Ok\":true,\"DrawingPath\":\"{0}\",\"Inspected\":{1},\"Updated\":{2},\"Unchanged\":{3},\"Unmatched\":{4},\"Message\":\"{5}\"}}",
+                    EscapeJson(drawingPath), inspected, updated, unchanged, unmatched, EscapeJson(msg));
+            }
+            catch (Exception ex)
+            {
+                AddInLogger.Error("Balloons", "UpdateDrawingBalloonsJsonInternal failed: " + ex.Message, ex);
+                return "{\"Ok\":false,\"Error\":\"EXCEPTION\",\"Message\":\"" + EscapeJson(ex.Message) + "\"}";
+            }
+        }
+
+        private void ProcessActiveSheetBalloons(
+            IDrawingDoc drawingDoc,
+            BalloonLookupIndex lookup,
+            Dictionary<string, CachedCompProps> propCache,
+            ref int inspected,
+            ref int updated,
+            ref int unchanged,
+            ref int unmatched)
+        {
+            IView currentView = null;
+            try { currentView = drawingDoc.GetFirstView() as IView; } catch { }
+            bool isSheetFormatView = true;
+
+            while (currentView != null)
+            {
+                if (!isSheetFormatView)
+                {
+                    Array rawNotes = null;
+                    try { rawNotes = currentView.GetNotes() as Array; } catch { }
+                    if (rawNotes != null)
+                    {
+                        foreach (object noteObj in rawNotes)
+                        {
+                            INote note = noteObj as INote;
+                            if (note == null) continue;
+                            if (!SafeIsBomBalloon(note)) continue;
+
+                            inspected++;
+
+                            IComponent2 attachedComp = TryGetAttachedComponent(note, currentView);
+                            string targetPosition = ResolveTargetPositionForBalloon(attachedComp, currentView, lookup, propCache);
+                            if (string.IsNullOrEmpty(targetPosition))
+                            {
+                                unmatched++;
+                                continue;
+                            }
+
+                            string currentUpper = SafeGetBomBalloonText(note, true);
+                            if (string.Equals(currentUpper, targetPosition, StringComparison.Ordinal))
+                            {
+                                unchanged++;
+                                continue;
+                            }
+
+                            int lowerStyle = SafeGetBomBalloonTextStyle(note, false);
+                            string lowerText = SafeGetBomBalloonText(note, false);
+
+                            try
+                            {
+                                bool setOk = note.SetBomBalloonText(
+                                    (int)swBalloonTextContent_e.swBalloonTextCustom,
+                                    targetPosition,
+                                    lowerStyle,
+                                    lowerText);
+
+                                if (!setOk && lowerStyle != (int)swBalloonTextContent_e.swBalloonTextCustom && string.IsNullOrEmpty(lowerText))
+                                {
+                                    setOk = note.SetBomBalloonText(
+                                        (int)swBalloonTextContent_e.swBalloonTextCustom,
+                                        targetPosition,
+                                        (int)swBalloonTextContent_e.swBalloonTextCustom,
+                                        "");
+                                }
+
+                                if (setOk)
+                                {
+                                    updated++;
+                                }
+                                else
+                                {
+                                    unmatched++;
+                                }
+                            }
+                            catch (COMException exSet)
+                            {
+                                AddInLogger.Warn("Balloons", "SetBomBalloonText failed for pos '" + targetPosition + "': " + exSet.Message);
+                                unmatched++;
+                            }
+                        }
+                    }
+                }
+
+                isSheetFormatView = false;
+                try { currentView = currentView.GetNextView() as IView; } catch { currentView = null; }
+            }
+        }
+
+        private string ResolveTargetPositionForBalloon(
+            IComponent2 comp,
+            IView view,
+            BalloonLookupIndex lookup,
+            Dictionary<string, CachedCompProps> propCache)
+        {
+            string filePath = "";
+            string configName = "";
+            ModelDoc2 compModel = null;
+
+            if (comp != null)
+            {
+                filePath = SafeGetComponentPath(comp);
+                configName = SafeGetComponentConfiguration(comp);
+                compModel = SafeGetComponentModel(comp);
+            }
+            else if (view != null)
+            {
+                ModelDoc2 refDoc = null;
+                try { refDoc = view.ReferencedDocument as ModelDoc2; } catch { }
+                if (refDoc != null && refDoc.GetType() == (int)swDocumentTypes_e.swDocPART)
+                {
+                    compModel = refDoc;
+                    filePath = SafeGetModelPath(refDoc);
+                    try { configName = (view.ReferencedConfiguration ?? "").Trim(); } catch { }
+                }
+            }
+
+            if (string.IsNullOrEmpty(filePath) && compModel == null)
+            {
+                return "";
+            }
+
+            string position;
+            if (lookup.TryMatchByFileAndConfig(filePath, configName, out position))
+            {
+                return position;
+            }
+
+            if (lookup.TryMatchByFileOnly(filePath, out position))
+            {
+                return position;
+            }
+
+            if (compModel == null && !string.IsNullOrEmpty(filePath) && _swApp != null)
+            {
+                try { compModel = _swApp.GetOpenDocumentByName(filePath) as ModelDoc2; } catch { }
+            }
+
+            if (compModel != null)
+            {
+                string cacheKey = NormalizeFsPath(filePath) + "||" + configName;
+                CachedCompProps props;
+                if (!propCache.TryGetValue(cacheKey, out props))
+                {
+                    props = ReadComponentProperties(compModel, filePath, configName);
+                    propCache[cacheKey] = props;
+                }
+
+                string effectiveName = (props.FileNameAsProductName && !string.IsNullOrEmpty(filePath))
+                    ? Path.GetFileNameWithoutExtension(filePath)
+                    : props.Name;
+
+                if (lookup.TryMatchByDesignationAndName(props.Designation, effectiveName, out position))
+                {
+                    return position;
+                }
+
+                if (!string.Equals(effectiveName, props.Name, StringComparison.Ordinal) &&
+                    lookup.TryMatchByDesignationAndName(props.Designation, props.Name, out position))
+                {
+                    return position;
+                }
+
+                if (lookup.TryMatchByDesignationOnly(props.Designation, out position))
+                {
+                    return position;
+                }
+            }
+
+            if (lookup.TryMatchByFileNameNoExt(filePath, out position))
+            {
+                return position;
+            }
+
+            return "";
+        }
+
+        private ModelDoc2 FindTargetDrawingDocument(string drawingPath, string assemblyPath)
+        {
+            if (_swApp == null) return null;
+
+            ModelDoc2 active = null;
+            try
+            {
+                active = _swApp.IActiveDoc2;
+                if (active == null) active = _swApp.ActiveDoc as ModelDoc2;
+            }
+            catch { }
+
+            // 1. Active drawing
+            if (active != null && active.GetType() == (int)swDocumentTypes_e.swDocDRAWING)
+            {
+                return active;
+            }
+
+            // 2. Explicit drawingPath if supplied & open
+            if (!string.IsNullOrEmpty(drawingPath))
+            {
+                string normDrw = NormalizeFsPath(drawingPath);
+                try
+                {
+                    ModelDoc2 direct = _swApp.GetOpenDocumentByName(drawingPath) as ModelDoc2;
+                    if (direct != null && direct.GetType() == (int)swDocumentTypes_e.swDocDRAWING)
+                    {
+                        return direct;
+                    }
+                }
+                catch { }
+
+                try
+                {
+                    object[] openDocs = _swApp.GetDocuments() as object[];
+                    if (openDocs != null)
+                    {
+                        string leaf = Path.GetFileName(normDrw);
+                        for (int i = 0; i < openDocs.Length; i++)
+                        {
+                            ModelDoc2 md = openDocs[i] as ModelDoc2;
+                            if (md == null || md.GetType() != (int)swDocumentTypes_e.swDocDRAWING) continue;
+                            string dp = NormalizeFsPath(SafeGetModelPath(md));
+                            string dt = (md.GetTitle() ?? "").Trim();
+                            if ((!string.IsNullOrEmpty(dp) && string.Equals(dp, normDrw, StringComparison.OrdinalIgnoreCase)) ||
+                                (!string.IsNullOrEmpty(dt) && string.Equals(dt, leaf, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                return md;
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            string effectiveAsmPath = !string.IsNullOrEmpty(assemblyPath)
+                ? assemblyPath.Trim()
+                : (active != null && active.GetType() == (int)swDocumentTypes_e.swDocASSEMBLY ? SafeGetModelPath(active) : "");
+
+            if (string.IsNullOrEmpty(effectiveAsmPath))
+            {
+                return null;
+            }
+
+            // 3. Sibling .slddrw (<asm>.slddrw / <asm> СБ.slddrw / etc.)
+            try
+            {
+                string dir = Path.GetDirectoryName(effectiveAsmPath);
+                string fn = Path.GetFileNameWithoutExtension(effectiveAsmPath);
+                if (!string.IsNullOrEmpty(dir) && !string.IsNullOrEmpty(fn))
+                {
+                    string[] candidates = new string[]
+                    {
+                        Path.Combine(dir, fn + ".slddrw"),
+                        Path.Combine(dir, fn + " СБ.slddrw"),
+                        Path.Combine(dir, fn + "СБ.slddrw"),
+                        Path.Combine(dir, fn + " SB.slddrw"),
+                        Path.Combine(dir, fn + "SB.slddrw")
+                    };
+                    for (int i = 0; i < candidates.Length; i++)
+                    {
+                        try
+                        {
+                            ModelDoc2 sibDoc = _swApp.GetOpenDocumentByName(candidates[i]) as ModelDoc2;
+                            if (sibDoc != null && sibDoc.GetType() == (int)swDocumentTypes_e.swDocDRAWING)
+                            {
+                                return sibDoc;
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+
+            // 4. Any open drawing whose views reference assemblyPath
+            try
+            {
+                object[] openDocs = _swApp.GetDocuments() as object[];
+                if (openDocs != null)
+                {
+                    string normAsm = NormalizeFsPath(effectiveAsmPath);
+                    for (int i = 0; i < openDocs.Length; i++)
+                    {
+                        ModelDoc2 md = openDocs[i] as ModelDoc2;
+                        if (md == null || md.GetType() != (int)swDocumentTypes_e.swDocDRAWING) continue;
+                        if (DrawingReferencesModel(md, normAsm))
+                        {
+                            return md;
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            return null;
+        }
+
+        private static bool DrawingReferencesModel(ModelDoc2 drawingModel, string normalizedAssemblyPath)
+        {
+            if (drawingModel == null || string.IsNullOrEmpty(normalizedAssemblyPath)) return false;
+            try
+            {
+                IDrawingDoc drawingDoc = (IDrawingDoc)drawingModel;
+                IView view = drawingDoc.GetFirstView() as IView;
+                bool isSheetView = true;
+
+                while (view != null)
+                {
+                    if (!isSheetView)
+                    {
+                        string refPath = "";
+                        try { refPath = view.GetReferencedModelName(); } catch { }
+                        if (string.IsNullOrEmpty(refPath))
+                        {
+                            try
+                            {
+                                ModelDoc2 refDoc = view.ReferencedDocument as ModelDoc2;
+                                if (refDoc != null) refPath = SafeGetModelPath(refDoc);
+                            }
+                            catch { }
+                        }
+
+                        if (!string.IsNullOrEmpty(refPath) &&
+                            string.Equals(NormalizeFsPath(refPath), normalizedAssemblyPath, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return true;
+                        }
+                    }
+
+                    isSheetView = false;
+                    view = view.GetNextView() as IView;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static IComponent2 TryGetAttachedComponent(INote note, IView view)
+        {
+            if (note == null) return null;
+            try
+            {
+                IAnnotation ann = null;
+                try { ann = note.GetAnnotation() as IAnnotation; } catch { }
+                if (ann == null)
+                {
+                    try { ann = note.IGetAnnotation() as IAnnotation; } catch { }
+                }
+
+                if (ann != null)
+                {
+                    Array entities = null;
+                    try { entities = ann.GetAttachedEntities3() as Array; } catch { }
+                    if (entities == null || entities.Length == 0)
+                    {
+                        try { entities = ann.GetAttachedEntities2() as Array; } catch { }
+                    }
+                    if (entities == null || entities.Length == 0)
+                    {
+                        try { entities = ann.GetAttachedEntities() as Array; } catch { }
+                    }
+
+                    if (entities != null)
+                    {
+                        foreach (object entObj in entities)
+                        {
+                            if (entObj == null) continue;
+
+                            IComponent2 directComp = entObj as IComponent2;
+                            if (directComp != null) return directComp;
+
+                            IDrawingComponent drawComp = entObj as IDrawingComponent;
+                            if (drawComp != null)
+                            {
+                                try
+                                {
+                                    IComponent2 dcComp = drawComp.Component;
+                                    if (dcComp != null) return dcComp;
+                                }
+                                catch { }
+                            }
+
+                            IEntity entity = entObj as IEntity;
+                            if (entity != null)
+                            {
+                                IComponent2 c = null;
+                                try { c = entity.GetComponent() as IComponent2; } catch { }
+                                if (c == null)
+                                {
+                                    try { c = entity.IGetComponent2() as IComponent2; } catch { }
+                                }
+                                if (c == null && view != null)
+                                {
+                                    try
+                                    {
+                                        SolidWorks.Interop.sldworks.View swView = view as SolidWorks.Interop.sldworks.View;
+                                        if (swView != null)
+                                        {
+                                            DrawingComponent dc = entity.GetDrawingComponent(swView);
+                                            if (dc != null) c = dc.Component;
+                                        }
+                                    }
+                                    catch { }
+                                }
+                                if (c != null) return c;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            return TryGetSingleVisibleComponent(view);
+        }
+
+        private static IComponent2 TryGetSingleVisibleComponent(IView view)
+        {
+            if (view == null) return null;
+            try
+            {
+                object[] vis = view.GetVisibleComponents() as object[];
+                if (vis == null || vis.Length == 0) return null;
+
+                IComponent2 single = null;
+                string singleKey = null;
+                for (int i = 0; i < vis.Length; i++)
+                {
+                    IComponent2 c = vis[i] as IComponent2;
+                    if (c == null) continue;
+
+                    string p = NormalizeFsPath(SafeGetComponentPath(c));
+                    string cfg = SafeGetComponentConfiguration(c);
+                    string key = p + "||" + cfg;
+                    if (single == null)
+                    {
+                        single = c;
+                        singleKey = key;
+                    }
+                    else if (!string.Equals(singleKey, key, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return null;
+                    }
+                }
+                return single;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static List<string> GetDrawingSheetNames(IDrawingDoc drawingDoc)
+        {
+            List<string> list = new List<string>();
+            try
+            {
+                Array rawNames = drawingDoc.GetSheetNames() as Array;
+                if (rawNames != null)
+                {
+                    foreach (object item in rawNames)
+                    {
+                        string name = item as string;
+                        if (!string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(name.Trim()))
+                        {
+                            list.Add(name);
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            if (list.Count == 0)
+            {
+                list.Add(SafeGetCurrentSheetName(drawingDoc));
+            }
+            return list;
+        }
+
+        private static string SafeGetCurrentSheetName(IDrawingDoc drawingDoc)
+        {
+            try
+            {
+                ISheet sheet = drawingDoc.GetCurrentSheet() as ISheet;
+                if (sheet != null)
+                {
+                    return sheet.GetName() ?? "";
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        private static bool SafeIsBomBalloon(INote note)
+        {
+            try { return note.IsBomBalloon(); }
+            catch { return false; }
+        }
+
+        private static string SafeGetBomBalloonText(INote note, bool upper)
+        {
+            try
+            {
+                string txt = note.GetBomBalloonText(upper);
+                return txt != null ? txt.Trim() : "";
+            }
+            catch { return ""; }
+        }
+
+        private static int SafeGetBomBalloonTextStyle(INote note, bool upper)
+        {
+            try
+            {
+                int st = note.GetBomBalloonTextStyle(upper);
+                return st >= 0 ? st : (int)swBalloonTextContent_e.swBalloonTextCustom;
+            }
+            catch
+            {
+                return (int)swBalloonTextContent_e.swBalloonTextCustom;
+            }
+        }
+
+        private static string SafeGetComponentPath(IComponent2 comp)
+        {
+            try { return (comp.GetPathName() ?? "").Trim(); }
+            catch { return ""; }
+        }
+
+        private static string SafeGetComponentConfiguration(IComponent2 comp)
+        {
+            try { return (comp.ReferencedConfiguration ?? "").Trim(); }
+            catch { return ""; }
+        }
+
+        private static ModelDoc2 SafeGetComponentModel(IComponent2 comp)
+        {
+            try { return comp.GetModelDoc2() as ModelDoc2; }
+            catch { return null; }
+        }
+
+        private static string SafeGetModelPath(ModelDoc2 doc)
+        {
+            if (doc == null) return "";
+            try { return (doc.GetPathName() ?? "").Trim(); }
+            catch { return ""; }
         }
 
         public SwAddin()
@@ -931,13 +1761,11 @@ namespace SWSpec.AddIn
             string cmd = "";
             string preferredPath = "";
             List<string> configs = new List<string>();
+            string pipePayload = trimmed;
 
             if (trimmed.StartsWith("{"))
             {
-                cmd = ReadJsonStringProperty(trimmed, "cmd");
-                if (string.IsNullOrEmpty(cmd)) cmd = ReadJsonStringProperty(trimmed, "action");
-                preferredPath = ReadJsonStringProperty(trimmed, "preferredPath");
-                configs = ReadJsonStringArrayProperty(trimmed, "configs");
+                ParseTopLevelPipeEnvelope(trimmed, out cmd, out preferredPath, out configs);
             }
             else
             {
@@ -945,6 +1773,14 @@ namespace SWSpec.AddIn
                 cmd = parts[0].Trim();
                 if (parts.Length > 1) preferredPath = parts[1].Trim();
                 if (parts.Length > 2) configs = SplitCsvConfigs(parts[2]);
+                if (parts.Length > 1)
+                {
+                    int firstBar = trimmed.IndexOf('|');
+                    if (firstBar >= 0 && firstBar + 1 < trimmed.Length)
+                    {
+                        pipePayload = trimmed.Substring(firstBar + 1).Trim();
+                    }
+                }
             }
 
             string cmdUpper = (cmd ?? "").ToUpperInvariant();
@@ -967,6 +1803,14 @@ namespace SWSpec.AddIn
                 {
                     return GetAssemblySnapshotJsonInternal(preferredPath, configs, true);
                 }, 45000);
+            }
+
+            if (cmdUpper == "UPDATE_BALLOONS")
+            {
+                return ExecuteOnSwUiThread(delegate
+                {
+                    return UpdateDrawingBalloonsJsonInternal(pipePayload);
+                }, 30000);
             }
 
             return "{\"Ok\":false,\"Error\":\"UNKNOWN_COMMAND\",\"Message\":\"" + EscapeJson(cmd) + "\"}";
@@ -1230,6 +2074,374 @@ namespace SWSpec.AddIn
             }
             endIndex = i;
             return sb.ToString();
+        }
+
+        private static void SkipJsonWhitespace(string json, ref int pos)
+        {
+            while (pos < json.Length && char.IsWhiteSpace(json[pos])) pos++;
+        }
+
+        private static string ReadJsonTokenString(string json, ref int pos)
+        {
+            SkipJsonWhitespace(json, ref pos);
+            if (pos >= json.Length) return "";
+            if (json[pos] == '"')
+            {
+                int endIdx;
+                string s = ParseJsonStringAt(json, pos, out endIdx);
+                pos = endIdx;
+                return s;
+            }
+            int start = pos;
+            while (pos < json.Length && json[pos] != ',' && json[pos] != '}' && json[pos] != ']' && !char.IsWhiteSpace(json[pos]))
+            {
+                pos++;
+            }
+            string raw = json.Substring(start, pos - start);
+            if (string.Equals(raw, "null", StringComparison.OrdinalIgnoreCase)) return "";
+            return raw;
+        }
+
+        private static void SkipJsonValue(string json, ref int pos)
+        {
+            SkipJsonWhitespace(json, ref pos);
+            if (pos >= json.Length) return;
+
+            char c = json[pos];
+            if (c == '"')
+            {
+                int endIdx;
+                ParseJsonStringAt(json, pos, out endIdx);
+                pos = endIdx;
+                return;
+            }
+
+            if (c == '{' || c == '[')
+            {
+                int depth = 0;
+                while (pos < json.Length)
+                {
+                    char ch = json[pos];
+                    if (ch == '"')
+                    {
+                        int endIdx;
+                        ParseJsonStringAt(json, pos, out endIdx);
+                        pos = endIdx;
+                        continue;
+                    }
+                    if (ch == '{' || ch == '[') depth++;
+                    else if (ch == '}' || ch == ']')
+                    {
+                        depth--;
+                        pos++;
+                        if (depth <= 0) return;
+                        continue;
+                    }
+                    pos++;
+                }
+                return;
+            }
+
+            while (pos < json.Length && json[pos] != ',' && json[pos] != '}' && json[pos] != ']')
+            {
+                pos++;
+            }
+        }
+
+        private static List<string> ReadJsonStringArrayAt(string json, ref int pos)
+        {
+            List<string> list = new List<string>();
+            SkipJsonWhitespace(json, ref pos);
+            if (pos >= json.Length || json[pos] != '[')
+            {
+                SkipJsonValue(json, ref pos);
+                return list;
+            }
+
+            pos++; // '['
+            while (pos < json.Length)
+            {
+                SkipJsonWhitespace(json, ref pos);
+                if (pos >= json.Length) break;
+                if (json[pos] == ']') { pos++; break; }
+                if (json[pos] == ',') { pos++; continue; }
+
+                if (json[pos] == '"')
+                {
+                    string item = ReadJsonTokenString(json, ref pos);
+                    if (!string.IsNullOrEmpty(item) && !list.Contains(item)) list.Add(item);
+                }
+                else
+                {
+                    SkipJsonValue(json, ref pos);
+                }
+            }
+            return list;
+        }
+
+        private static void ParseTopLevelPipeEnvelope(string json, out string cmd, out string preferredPath, out List<string> configs)
+        {
+            cmd = "";
+            preferredPath = "";
+            configs = new List<string>();
+            if (string.IsNullOrEmpty(json)) return;
+
+            int pos = 0;
+            SkipJsonWhitespace(json, ref pos);
+            if (pos >= json.Length || json[pos] != '{') return;
+            pos++;
+
+            while (pos < json.Length)
+            {
+                SkipJsonWhitespace(json, ref pos);
+                if (pos >= json.Length) break;
+                if (json[pos] == '}') { pos++; break; }
+                if (json[pos] == ',') { pos++; continue; }
+                if (json[pos] != '"') { SkipJsonValue(json, ref pos); continue; }
+
+                string key = ReadJsonTokenString(json, ref pos);
+                SkipJsonWhitespace(json, ref pos);
+                if (pos >= json.Length || json[pos] != ':') break;
+                pos++;
+                SkipJsonWhitespace(json, ref pos);
+
+                if (string.Equals(key, "cmd", StringComparison.OrdinalIgnoreCase) ||
+                    (string.Equals(key, "action", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(cmd)))
+                {
+                    cmd = ReadJsonTokenString(json, ref pos);
+                }
+                else if (string.Equals(key, "preferredPath", StringComparison.OrdinalIgnoreCase))
+                {
+                    preferredPath = ReadJsonTokenString(json, ref pos);
+                }
+                else if (string.Equals(key, "configs", StringComparison.OrdinalIgnoreCase))
+                {
+                    configs = ReadJsonStringArrayAt(json, ref pos);
+                }
+                else
+                {
+                    SkipJsonValue(json, ref pos);
+                }
+            }
+        }
+
+        private sealed class BalloonSourceRef
+        {
+            public string FilePath = "";
+            public string Configuration = "";
+        }
+
+        private sealed class BalloonTargetItem
+        {
+            public string Pos = "";
+            public string Designation = "";
+            public string Name = "";
+            public string FilePath = "";
+            public string Configuration = "";
+        }
+
+        private sealed class UpdateBalloonPayload
+        {
+            public string DrawingPath = "";
+            public string AssemblyPath = "";
+            public List<BalloonTargetItem> Items = new List<BalloonTargetItem>();
+        }
+
+        private static List<BalloonSourceRef> ParseBalloonSourcesArray(string json, ref int pos)
+        {
+            List<BalloonSourceRef> list = new List<BalloonSourceRef>();
+            SkipJsonWhitespace(json, ref pos);
+            if (pos >= json.Length || json[pos] != '[')
+            {
+                SkipJsonValue(json, ref pos);
+                return list;
+            }
+
+            pos++; // '['
+            while (pos < json.Length)
+            {
+                SkipJsonWhitespace(json, ref pos);
+                if (pos >= json.Length) break;
+                if (json[pos] == ']') { pos++; break; }
+                if (json[pos] == ',') { pos++; continue; }
+                if (json[pos] != '{') { SkipJsonValue(json, ref pos); continue; }
+
+                pos++; // '{'
+                BalloonSourceRef src = new BalloonSourceRef();
+                while (pos < json.Length)
+                {
+                    SkipJsonWhitespace(json, ref pos);
+                    if (pos >= json.Length) break;
+                    if (json[pos] == '}') { pos++; break; }
+                    if (json[pos] == ',') { pos++; continue; }
+                    if (json[pos] != '"') { SkipJsonValue(json, ref pos); continue; }
+
+                    string k = ReadJsonTokenString(json, ref pos);
+                    SkipJsonWhitespace(json, ref pos);
+                    if (pos >= json.Length || json[pos] != ':') break;
+                    pos++;
+                    SkipJsonWhitespace(json, ref pos);
+
+                    if (string.Equals(k, "filePath", StringComparison.OrdinalIgnoreCase))
+                        src.FilePath = ReadJsonTokenString(json, ref pos);
+                    else if (string.Equals(k, "configuration", StringComparison.OrdinalIgnoreCase))
+                        src.Configuration = ReadJsonTokenString(json, ref pos);
+                    else
+                        SkipJsonValue(json, ref pos);
+                }
+                if (!string.IsNullOrEmpty(src.FilePath) || !string.IsNullOrEmpty(src.Configuration))
+                {
+                    list.Add(src);
+                }
+            }
+            return list;
+        }
+
+        private static UpdateBalloonPayload ParseUpdateBalloonPayload(string json)
+        {
+            if (string.IsNullOrEmpty(json)) return null;
+            int pos = 0;
+            SkipJsonWhitespace(json, ref pos);
+            if (pos >= json.Length || json[pos] != '{') return null;
+            pos++;
+
+            UpdateBalloonPayload payload = new UpdateBalloonPayload();
+            string fallbackPreferred = "";
+
+            while (pos < json.Length)
+            {
+                SkipJsonWhitespace(json, ref pos);
+                if (pos >= json.Length) break;
+                if (json[pos] == '}') { pos++; break; }
+                if (json[pos] == ',') { pos++; continue; }
+                if (json[pos] != '"') { SkipJsonValue(json, ref pos); continue; }
+
+                string key = ReadJsonTokenString(json, ref pos);
+                SkipJsonWhitespace(json, ref pos);
+                if (pos >= json.Length || json[pos] != ':') break;
+                pos++;
+                SkipJsonWhitespace(json, ref pos);
+
+                if (string.Equals(key, "drawingPath", StringComparison.OrdinalIgnoreCase))
+                {
+                    payload.DrawingPath = ReadJsonTokenString(json, ref pos);
+                }
+                else if (string.Equals(key, "preferredPath", StringComparison.OrdinalIgnoreCase))
+                {
+                    fallbackPreferred = ReadJsonTokenString(json, ref pos);
+                }
+                else if (string.Equals(key, "assemblyPath", StringComparison.OrdinalIgnoreCase))
+                {
+                    payload.AssemblyPath = ReadJsonTokenString(json, ref pos);
+                }
+                else if (string.Equals(key, "items", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (pos < json.Length && json[pos] == '[')
+                    {
+                        pos++; // '['
+                        while (pos < json.Length)
+                        {
+                            SkipJsonWhitespace(json, ref pos);
+                            if (pos >= json.Length) break;
+                            if (json[pos] == ']') { pos++; break; }
+                            if (json[pos] == ',') { pos++; continue; }
+                            if (json[pos] != '{') { SkipJsonValue(json, ref pos); continue; }
+
+                            pos++; // '{'
+                            string itemPos = "";
+                            string itemDesig = "";
+                            string itemName = "";
+                            string itemFile = "";
+                            string itemCfg = "";
+                            List<BalloonSourceRef> extraSources = null;
+
+                            while (pos < json.Length)
+                            {
+                                SkipJsonWhitespace(json, ref pos);
+                                if (pos >= json.Length) break;
+                                if (json[pos] == '}') { pos++; break; }
+                                if (json[pos] == ',') { pos++; continue; }
+                                if (json[pos] != '"') { SkipJsonValue(json, ref pos); continue; }
+
+                                string ik = ReadJsonTokenString(json, ref pos);
+                                SkipJsonWhitespace(json, ref pos);
+                                if (pos >= json.Length || json[pos] != ':') break;
+                                pos++;
+                                SkipJsonWhitespace(json, ref pos);
+
+                                if (string.Equals(ik, "pos", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(ik, "position", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    itemPos = ReadJsonTokenString(json, ref pos);
+                                }
+                                else if (string.Equals(ik, "designation", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    itemDesig = ReadJsonTokenString(json, ref pos);
+                                }
+                                else if (string.Equals(ik, "name", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    itemName = ReadJsonTokenString(json, ref pos);
+                                }
+                                else if (string.Equals(ik, "filePath", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    itemFile = ReadJsonTokenString(json, ref pos);
+                                }
+                                else if (string.Equals(ik, "configuration", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    itemCfg = ReadJsonTokenString(json, ref pos);
+                                }
+                                else if (string.Equals(ik, "sources", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    extraSources = ParseBalloonSourcesArray(json, ref pos);
+                                }
+                                else
+                                {
+                                    SkipJsonValue(json, ref pos);
+                                }
+                            }
+
+                            if (!string.IsNullOrEmpty(itemFile) || extraSources == null || extraSources.Count == 0)
+                            {
+                                BalloonTargetItem row = new BalloonTargetItem();
+                                row.Pos = itemPos;
+                                row.Designation = itemDesig;
+                                row.Name = itemName;
+                                row.FilePath = itemFile;
+                                row.Configuration = itemCfg;
+                                payload.Items.Add(row);
+                            }
+
+                            if (extraSources != null && extraSources.Count > 0)
+                            {
+                                for (int s = 0; s < extraSources.Count; s++)
+                                {
+                                    BalloonTargetItem srcRow = new BalloonTargetItem();
+                                    srcRow.Pos = itemPos;
+                                    srcRow.Designation = itemDesig;
+                                    srcRow.Name = itemName;
+                                    srcRow.FilePath = extraSources[s].FilePath;
+                                    srcRow.Configuration = extraSources[s].Configuration;
+                                    payload.Items.Add(srcRow);
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        SkipJsonValue(json, ref pos);
+                    }
+                }
+                else
+                {
+                    SkipJsonValue(json, ref pos);
+                }
+            }
+
+            if (string.IsNullOrEmpty(payload.DrawingPath) && !string.IsNullOrEmpty(fallbackPreferred))
+            {
+                payload.DrawingPath = fallbackPreferred;
+            }
+            return payload;
         }
 
         private static string GetPropVal(ModelDoc2 doc, string configName, string propName)
@@ -1945,9 +3157,9 @@ namespace SWSpec.AddIn
                     AddInLogger.Warn("AddIn", "Failed to get ActiveDoc: " + exDoc.Message);
                 }
 
-                if (doc == null || doc.GetType() != (int)swDocumentTypes_e.swDocDRAWING)
+                if (doc == null)
                 {
-                    AddInLogger.Info("AddIn", "ActiveDoc is not a drawing (.slddrw). Type=" + (doc != null ? doc.GetType().ToString() : "null"));
+                    AddInLogger.Info("AddIn", "UpdateBOMPositions: ActiveDoc is null.");
                     MessageBox.Show(
                         "Для расстановки позиций переключитесь на окно чертежа SolidWorks (.slddrw).",
                         "SW-Спецификация",
@@ -1956,7 +3168,31 @@ namespace SWSpec.AddIn
                     return;
                 }
 
-                string drawingPath = doc.GetPathName();
+                string drawingPath = "";
+                if (doc.GetType() == (int)swDocumentTypes_e.swDocDRAWING)
+                {
+                    drawingPath = doc.GetPathName() ?? "";
+                }
+                else if (doc.GetType() == (int)swDocumentTypes_e.swDocASSEMBLY)
+                {
+                    ModelDoc2 linkedDrw = FindTargetDrawingDocument("", doc.GetPathName());
+                    if (linkedDrw != null)
+                    {
+                        drawingPath = linkedDrw.GetPathName() ?? "";
+                    }
+                }
+
+                if (doc.GetType() != (int)swDocumentTypes_e.swDocDRAWING && string.IsNullOrEmpty(drawingPath))
+                {
+                    AddInLogger.Info("AddIn", "ActiveDoc is not a drawing (.slddrw) and no linked drawing is open. Type=" + doc.GetType());
+                    MessageBox.Show(
+                        "Для расстановки позиций переключитесь на окно чертежа SolidWorks (.slddrw).",
+                        "SW-Спецификация",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                    return;
+                }
+
                 AddInLogger.Info("AddIn", "Target drawing for BOM positions: " + drawingPath);
 
                 string exe = FindSWSpecExe();
@@ -1970,7 +3206,7 @@ namespace SWSpec.AddIn
                         WorkingDirectory = Path.GetDirectoryName(exe)
                     };
                     Process p = Process.Start(psi);
-                    AddInLogger.Info("AddIn", "Process started with --sync-drawing. PID=" + (p != null ? p.Id : -1));
+                    AddInLogger.Info("AddIn", "Started SWSpec.exe with " + args + " (single-instance launcher handles IPC or fresh start). PID=" + (p != null ? p.Id : -1));
                 }
                 else
                 {

@@ -7,6 +7,8 @@
 # Сохранение аргументов командной строки на уровне скрипта до локального переопределения в обработчиках событий
 $script:CommandLineArgs = @($args)
 $script:TargetAssemblyPath = ""
+$script:TargetDrawingPath = ""
+$script:RunSyncDrawingOnLoad = $false
 
 for ($i = 0; $i -lt $script:CommandLineArgs.Count; $i++) {
     $a = [string]$script:CommandLineArgs[$i]
@@ -20,6 +22,19 @@ for ($i = 0; $i -lt $script:CommandLineArgs.Count; $i++) {
             }
             if ($rem.Count -gt 0) {
                 $script:TargetAssemblyPath = ($rem -join ' ').Trim('"', "'")
+            }
+        }
+    } elseif ($a -eq "--sync-drawing" -or $a -eq "-sync-drawing" -or $a -eq "/sync-drawing") {
+        $script:RunSyncDrawingOnLoad = $true
+        if ($i + 1 -lt $script:CommandLineArgs.Count) {
+            $rem = @()
+            for ($j = $i + 1; $j -lt $script:CommandLineArgs.Count; $j++) {
+                $rj = [string]$script:CommandLineArgs[$j]
+                if ($rj.StartsWith("-")) { break }
+                $rem += $rj
+            }
+            if ($rem.Count -gt 0) {
+                $script:TargetDrawingPath = ($rem -join ' ').Trim('"', "'")
             }
         }
     }
@@ -102,6 +117,27 @@ public class CadMetadataDto
     public string ActiveConfiguration;
     public string SolidWorksVersion;
     public string[] Configurations;
+}
+
+public class CadBalloonItemDto
+{
+    public string Pos;
+    public string Designation;
+    public string Name;
+    public string FilePath;
+    public string Configuration;
+}
+
+public class CadBalloonUpdateResultDto
+{
+    public bool Ok;
+    public string Error;
+    public string DrawingPath;
+    public int Inspected;
+    public int Updated;
+    public int Unchanged;
+    public int Unmatched;
+    public string Message;
 }
 
 public static class SWSpecCadHelper
@@ -978,6 +1014,444 @@ public static class SWSpecCadHelper
 
         return new CadComponentDto[0];
     }
+
+    private static string ResolveDrawingBalloonTargetPos(
+        object comp,
+        Dictionary<string, string> byFileAndCfg,
+        Dictionary<string, string> byFileOnly,
+        Dictionary<string, string> byDesigAndName,
+        Dictionary<string, string> byDesigOnly,
+        Dictionary<string, string> byFileNoExt)
+    {
+        if (comp == null) return string.Empty;
+        Type compType = comp.GetType();
+        string cPath = string.Empty;
+        string cCfg = string.Empty;
+        try { object p = compType.InvokeMember("GetPathName", BindingFlags.InvokeMethod, null, comp, null); if (p != null) cPath = p.ToString().Trim(); } catch { }
+        try { object cfg = compType.InvokeMember("ReferencedConfiguration", BindingFlags.GetProperty, null, comp, null); if (cfg != null) cCfg = cfg.ToString().Trim(); } catch { }
+
+        string pos;
+        if (!string.IsNullOrEmpty(cPath))
+        {
+            string fcKey = cPath + "||" + cCfg;
+            if (byFileAndCfg.TryGetValue(fcKey, out pos) && !string.IsNullOrEmpty(pos)) return pos;
+            if (byFileOnly.TryGetValue(cPath, out pos) && !string.IsNullOrEmpty(pos)) return pos;
+        }
+
+        object cModel = null;
+        try { cModel = compType.InvokeMember("GetModelDoc2", BindingFlags.InvokeMethod, null, comp, null); } catch { }
+        string cFileNoExt = !string.IsNullOrEmpty(cPath) ? Path.GetFileNameWithoutExtension(cPath) : string.Empty;
+        if (cModel != null)
+        {
+            CachedComProps props = ReadModelPropsFast(cModel, cPath, cFileNoExt, cCfg);
+            string effName = (props.FileNameAsProductName && !string.IsNullOrEmpty(cFileNoExt)) ? cFileNoExt : (props.Name ?? string.Empty).Trim();
+            string desig = (props.Designation ?? string.Empty).Trim();
+            if (!string.IsNullOrEmpty(desig) || !string.IsNullOrEmpty(effName))
+            {
+                string dnKey = desig + "||" + effName;
+                if (byDesigAndName.TryGetValue(dnKey, out pos) && !string.IsNullOrEmpty(pos)) return pos;
+            }
+            if (!string.IsNullOrEmpty(desig) && byDesigOnly.TryGetValue(desig, out pos) && !string.IsNullOrEmpty(pos))
+            {
+                return pos;
+            }
+        }
+
+        if (!string.IsNullOrEmpty(cFileNoExt) && byFileNoExt.TryGetValue(cFileNoExt, out pos) && !string.IsNullOrEmpty(pos))
+        {
+            return pos;
+        }
+
+        return string.Empty;
+    }
+
+    private static bool DrawingReferencesAssembly(object drwDoc, string assemblyPath)
+    {
+        if (drwDoc == null || string.IsNullOrEmpty(assemblyPath)) return false;
+        try
+        {
+            object view = drwDoc.GetType().InvokeMember("GetFirstView", BindingFlags.InvokeMethod, null, drwDoc, null);
+            bool isSheetFormat = true;
+            while (view != null)
+            {
+                if (!isSheetFormat)
+                {
+                    try
+                    {
+                        object refObj = view.GetType().InvokeMember("GetReferencedModelName", BindingFlags.InvokeMethod, null, view, null);
+                        string refPath = refObj != null ? refObj.ToString().Trim() : string.Empty;
+                        if (!string.IsNullOrEmpty(refPath) && string.Equals(refPath, assemblyPath, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return true;
+                        }
+                    }
+                    catch { }
+                }
+                isSheetFormat = false;
+                view = view.GetType().InvokeMember("GetNextView", BindingFlags.InvokeMethod, null, view, null);
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    private static object FindTargetDrawingDocCom(object swApp, string drawingPath, string assemblyPath)
+    {
+        if (swApp == null) return null;
+        Type swType = swApp.GetType();
+
+        try
+        {
+            object active = swType.InvokeMember("IActiveDoc2", BindingFlags.GetProperty, null, swApp, null);
+            if (active == null) active = swType.InvokeMember("ActiveDoc", BindingFlags.GetProperty, null, swApp, null);
+            if (active != null && GetDocType(active) == 3) return active;
+        }
+        catch { }
+
+        if (!string.IsNullOrEmpty(drawingPath))
+        {
+            try
+            {
+                object d = swType.InvokeMember("GetOpenDocumentByName", BindingFlags.InvokeMethod, null, swApp, new object[] { drawingPath });
+                if (d != null && GetDocType(d) == 3) return d;
+            }
+            catch { }
+        }
+
+        if (!string.IsNullOrEmpty(assemblyPath))
+        {
+            try
+            {
+                string dir = Path.GetDirectoryName(assemblyPath) ?? string.Empty;
+                string fn = Path.GetFileNameWithoutExtension(assemblyPath) ?? string.Empty;
+                string[] cands = new string[]
+                {
+                    Path.Combine(dir, fn + ".slddrw"),
+                    Path.Combine(dir, fn + " \u0421\u0411.slddrw"),
+                    Path.Combine(dir, fn + "\u0421\u0411.slddrw")
+                };
+                for (int i = 0; i < cands.Length; i++)
+                {
+                    try
+                    {
+                        object d = swType.InvokeMember("GetOpenDocumentByName", BindingFlags.InvokeMethod, null, swApp, new object[] { cands[i] });
+                        if (d != null && GetDocType(d) == 3) return d;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+
+        try
+        {
+            object docsObj = swType.InvokeMember("GetDocuments", BindingFlags.InvokeMethod, null, swApp, null);
+            Array docsArr = docsObj as Array;
+            if (docsArr != null)
+            {
+                string drwLeaf = !string.IsNullOrEmpty(drawingPath) ? Path.GetFileName(drawingPath) : string.Empty;
+                object firstDrawing = null;
+                for (int i = 0; i < docsArr.Length; i++)
+                {
+                    object d = docsArr.GetValue(i);
+                    if (d == null || GetDocType(d) != 3) continue;
+                    if (firstDrawing == null) firstDrawing = d;
+
+                    string dp = GetDocPathName(d);
+                    string dt = GetDocTitle(d);
+                    if (!string.IsNullOrEmpty(drawingPath) &&
+                        ((!string.IsNullOrEmpty(dp) && string.Equals(dp, drawingPath, StringComparison.OrdinalIgnoreCase)) ||
+                         (!string.IsNullOrEmpty(dt) && string.Equals(dt, drwLeaf, StringComparison.OrdinalIgnoreCase))))
+                    {
+                        return d;
+                    }
+                    if (!string.IsNullOrEmpty(assemblyPath) && DrawingReferencesAssembly(d, assemblyPath))
+                    {
+                        return d;
+                    }
+                }
+                if (string.IsNullOrEmpty(drawingPath) && string.IsNullOrEmpty(assemblyPath)) return firstDrawing;
+            }
+        }
+        catch { }
+
+        return null;
+    }
+
+    public static CadBalloonUpdateResultDto UpdateDrawingBalloonsDirect(
+        object swApp,
+        string drawingPath,
+        string assemblyPath,
+        CadBalloonItemDto[] items)
+    {
+        CadBalloonUpdateResultDto res = new CadBalloonUpdateResultDto();
+        res.Ok = false;
+        res.DrawingPath = string.Empty;
+        res.Error = string.Empty;
+        res.Message = string.Empty;
+
+        if (swApp == null)
+        {
+            res.Error = "NO_SOLIDWORKS";
+            res.Message = "SolidWorks is not connected.";
+            return res;
+        }
+        if (items == null || items.Length == 0)
+        {
+            res.Error = "NO_ITEMS";
+            res.Message = "No numbered items supplied.";
+            return res;
+        }
+
+        object drwDoc = FindTargetDrawingDocCom(swApp, drawingPath, assemblyPath);
+        if (drwDoc == null)
+        {
+            res.Error = "NO_DRAWING";
+            res.Message = "No open drawing document (.slddrw) found.";
+            return res;
+        }
+
+        res.DrawingPath = GetDocPathName(drwDoc);
+        if (string.IsNullOrEmpty(res.DrawingPath)) res.DrawingPath = GetDocTitle(drwDoc);
+
+        Dictionary<string, string> byFileAndCfg = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> byFileOnly = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> byDesigAndName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> byDesigOnly = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> byFileNoExt = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        for (int i = 0; i < items.Length; i++)
+        {
+            CadBalloonItemDto it = items[i];
+            if (it == null || string.IsNullOrEmpty(it.Pos)) continue;
+            string pos = it.Pos.Trim();
+            string fp = (it.FilePath ?? string.Empty).Trim();
+            string cfg = (it.Configuration ?? string.Empty).Trim();
+            string desig = (it.Designation ?? string.Empty).Trim();
+            string nm = (it.Name ?? string.Empty).Trim();
+
+            if (!string.IsNullOrEmpty(fp))
+            {
+                string fcKey = fp + "||" + cfg;
+                if (!byFileAndCfg.ContainsKey(fcKey)) byFileAndCfg[fcKey] = pos;
+
+                string existingFilePos;
+                if (!byFileOnly.TryGetValue(fp, out existingFilePos)) byFileOnly[fp] = pos;
+                else if (!string.Equals(existingFilePos, pos, StringComparison.Ordinal)) byFileOnly[fp] = string.Empty;
+
+                string fnNoExt = Path.GetFileNameWithoutExtension(fp) ?? string.Empty;
+                if (!string.IsNullOrEmpty(fnNoExt))
+                {
+                    string exFnPos;
+                    if (!byFileNoExt.TryGetValue(fnNoExt, out exFnPos)) byFileNoExt[fnNoExt] = pos;
+                    else if (!string.Equals(exFnPos, pos, StringComparison.Ordinal)) byFileNoExt[fnNoExt] = string.Empty;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(desig) || !string.IsNullOrEmpty(nm))
+            {
+                string dnKey = desig + "||" + nm;
+                if (!byDesigAndName.ContainsKey(dnKey)) byDesigAndName[dnKey] = pos;
+            }
+            if (!string.IsNullOrEmpty(desig))
+            {
+                string exDesigPos;
+                if (!byDesigOnly.TryGetValue(desig, out exDesigPos)) byDesigOnly[desig] = pos;
+                else if (!string.Equals(exDesigPos, pos, StringComparison.Ordinal)) byDesigOnly[desig] = string.Empty;
+            }
+        }
+
+        Type drwType = drwDoc.GetType();
+        string originalSheetName = string.Empty;
+        try
+        {
+            object curSheet = drwType.InvokeMember("GetCurrentSheet", BindingFlags.InvokeMethod, null, drwDoc, null);
+            if (curSheet != null)
+            {
+                object sn = curSheet.GetType().InvokeMember("GetName", BindingFlags.InvokeMethod, null, curSheet, null);
+                if (sn != null) originalSheetName = sn.ToString();
+            }
+        }
+        catch { }
+
+        List<string> sheetNames = new List<string>();
+        try
+        {
+            object rawSheets = drwType.InvokeMember("GetSheetNames", BindingFlags.InvokeMethod, null, drwDoc, null);
+            Array sArr = rawSheets as Array;
+            if (sArr != null)
+            {
+                for (int i = 0; i < sArr.Length; i++)
+                {
+                    object sv = sArr.GetValue(i);
+                    if (sv != null && !string.IsNullOrEmpty(sv.ToString())) sheetNames.Add(sv.ToString());
+                }
+            }
+        }
+        catch { }
+        if (sheetNames.Count == 0) sheetNames.Add(originalSheetName);
+
+        try
+        {
+            for (int si = 0; si < sheetNames.Count; si++)
+            {
+                string sName = sheetNames[si];
+                if (!string.IsNullOrEmpty(sName))
+                {
+                    try { drwType.InvokeMember("ActivateSheet", BindingFlags.InvokeMethod, null, drwDoc, new object[] { sName }); }
+                    catch { continue; }
+                }
+
+                object view = null;
+                try { view = drwType.InvokeMember("GetFirstView", BindingFlags.InvokeMethod, null, drwDoc, null); } catch { }
+                bool isSheetFormat = true;
+
+                while (view != null)
+                {
+                    Type viewType = view.GetType();
+                    if (!isSheetFormat)
+                    {
+                        try
+                        {
+                            object rawNotes = viewType.InvokeMember("GetNotes", BindingFlags.InvokeMethod, null, view, null);
+                            Array notesArr = rawNotes as Array;
+                            if (notesArr != null)
+                            {
+                                for (int ni = 0; ni < notesArr.Length; ni++)
+                                {
+                                    object note = notesArr.GetValue(ni);
+                                    if (note == null) continue;
+                                    Type noteType = note.GetType();
+
+                                    bool isBalloon = false;
+                                    try
+                                    {
+                                        object bRes = noteType.InvokeMember("IsBomBalloon", BindingFlags.InvokeMethod, null, note, null);
+                                        if (bRes != null) isBalloon = Convert.ToBoolean(bRes);
+                                    }
+                                    catch { }
+                                    if (!isBalloon) continue;
+
+                                    res.Inspected++;
+                                    object attachedComp = null;
+                                    try
+                                    {
+                                        object ann = noteType.InvokeMember("GetAnnotation", BindingFlags.InvokeMethod, null, note, null);
+                                        if (ann != null)
+                                        {
+                                            Type annType = ann.GetType();
+                                            object rawEnts = null;
+                                            try { rawEnts = annType.InvokeMember("GetAttachedEntities3", BindingFlags.InvokeMethod, null, ann, null); }
+                                            catch
+                                            {
+                                                try { rawEnts = annType.InvokeMember("GetAttachedEntities2", BindingFlags.InvokeMethod, null, ann, null); } catch { }
+                                            }
+                                            Array entArr = rawEnts as Array;
+                                            if (entArr != null)
+                                            {
+                                                for (int ei = 0; ei < entArr.Length; ei++)
+                                                {
+                                                    object ent = entArr.GetValue(ei);
+                                                    if (ent == null) continue;
+                                                    try
+                                                    {
+                                                        attachedComp = ent.GetType().InvokeMember("GetComponent", BindingFlags.InvokeMethod, null, ent, null);
+                                                        if (attachedComp != null) break;
+                                                    }
+                                                    catch { }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    catch { }
+
+                                    if (attachedComp == null)
+                                    {
+                                        res.Unmatched++;
+                                        continue;
+                                    }
+
+                                    string targetPos = ResolveDrawingBalloonTargetPos(attachedComp, byFileAndCfg, byFileOnly, byDesigAndName, byDesigOnly, byFileNoExt);
+                                    if (string.IsNullOrEmpty(targetPos))
+                                    {
+                                        res.Unmatched++;
+                                        continue;
+                                    }
+
+                                    string curUpper = string.Empty;
+                                    try
+                                    {
+                                        object uTxt = noteType.InvokeMember("GetBomBalloonText", BindingFlags.InvokeMethod, null, note, new object[] { true });
+                                        if (uTxt != null) curUpper = uTxt.ToString().Trim();
+                                    }
+                                    catch { }
+
+                                    if (string.Equals(curUpper, targetPos, StringComparison.Ordinal))
+                                    {
+                                        res.Unchanged++;
+                                        continue;
+                                    }
+
+                                    int lowerStyle = 0; // swBalloonTextCustom
+                                    string lowerText = string.Empty;
+                                    try
+                                    {
+                                        object ls = noteType.InvokeMember("GetBomBalloonTextStyle", BindingFlags.InvokeMethod, null, note, new object[] { false });
+                                        if (ls != null) lowerStyle = Convert.ToInt32(ls);
+                                    }
+                                    catch { }
+                                    try
+                                    {
+                                        object lt = noteType.InvokeMember("GetBomBalloonText", BindingFlags.InvokeMethod, null, note, new object[] { false });
+                                        if (lt != null) lowerText = lt.ToString().Trim();
+                                    }
+                                    catch { }
+
+                                    try
+                                    {
+                                        object setRes = noteType.InvokeMember("SetBomBalloonText", BindingFlags.InvokeMethod, null, note, new object[] { 0, targetPos, lowerStyle, lowerText });
+                                        if (setRes != null && Convert.ToBoolean(setRes)) res.Updated++;
+                                        else res.Unmatched++;
+                                    }
+                                    catch
+                                    {
+                                        res.Unmatched++;
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+
+                    isSheetFormat = false;
+                    try { view = viewType.InvokeMember("GetNextView", BindingFlags.InvokeMethod, null, view, null); }
+                    catch { view = null; }
+                }
+            }
+
+            if (res.Updated > 0)
+            {
+                try { drwType.InvokeMember("GraphicsRedraw2", BindingFlags.InvokeMethod, null, drwDoc, null); } catch { }
+            }
+
+            res.Ok = true;
+            return res;
+        }
+        catch (Exception ex)
+        {
+            res.Ok = false;
+            res.Error = "EXCEPTION";
+            res.Message = ex.Message;
+            return res;
+        }
+        finally
+        {
+            if (!string.IsNullOrEmpty(originalSheetName))
+            {
+                try { drwType.InvokeMember("ActivateSheet", BindingFlags.InvokeMethod, null, drwDoc, new object[] { originalSheetName }); } catch { }
+            }
+        }
+    }
 }
 "@
 }
@@ -1049,6 +1523,40 @@ function Set-NativeTitleBarTheme($win, [bool]$dark) {
             [SWSpecDwmHelper]::ApplyTitleBar($hwnd, $dark, $capColor, $txtColor)
         }
     } catch {}
+}
+
+function Set-ModalWindowChrome($dlgWin) {
+    if ($null -eq $dlgWin) { return }
+    if ($null -ne $window -and $window.IsLoaded -and $window.IsVisible) {
+        try { $dlgWin.Owner = $window } catch {}
+    }
+    if ($null -ne $window -and $null -ne $window.Icon) {
+        $dlgWin.Icon = $window.Icon
+    } elseif ($script:icoPath -and (Test-Path $script:icoPath)) {
+        try {
+            $uri = New-Object System.Uri(([System.IO.Path]::GetFullPath($script:icoPath)), [System.UriKind]::Absolute)
+            $dlgWin.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create($uri)
+        } catch {}
+    }
+    if ($null -ne $window -and $null -ne $window.Resources) {
+        if (-not $dlgWin.Resources.MergedDictionaries.Contains($window.Resources)) {
+            $dlgWin.Resources.MergedDictionaries.Add($window.Resources)
+        }
+    }
+    $dlgWin.Add_SourceInitialized({
+        param($s, $e)
+        Set-NativeTitleBarTheme $s ([bool]$script:isDark)
+        try {
+            $hwndDlg = (New-Object System.Windows.Interop.WindowInteropHelper($s)).Handle
+            if ($hwndDlg -ne [IntPtr]::Zero -and $script:icoPath -and (Test-Path $script:icoPath)) {
+                $fullIco = [System.IO.Path]::GetFullPath($script:icoPath)
+                $icoBig = New-Object System.Drawing.Icon($fullIco, 32, 32)
+                $icoSmall = New-Object System.Drawing.Icon($fullIco, 16, 16)
+                [SWSpecDwmHelper]::SendMessage($hwndDlg, 0x0080, [IntPtr]1, $icoBig.Handle)
+                [SWSpecDwmHelper]::SendMessage($hwndDlg, 0x0080, [IntPtr]0, $icoSmall.Handle)
+            }
+        } catch {}
+    })
 }
 
 # Native WPF Pure-Vector GOST 2.106-96 / 2.104-2006 Sheet Renderer (Zero Rasterization at 25%..400%!)
@@ -1567,6 +2075,7 @@ $daemonReady          = $false
 $activeSettingsWindow = $null
 $activeStampWindow    = $null
 $activeUpdateWindow   = $null
+$activeMessageWindow  = $null
 $currentFilePath      = ""
 $isDirty              = $false
 $isLoadingDoc         = $false
@@ -2010,6 +2519,128 @@ $lightPalette = [ordered]@{
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Bd" Property="Opacity" Value="0.85" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Unified Fluent Modal Dialog Buttons & CheckBox (Inherited by all dialogs via MergedDictionaries) -->
+        <Style x:Key="ModalPrimaryButton" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource BrushAccent}" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="16,7" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrushAccentHover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.85" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ModalSecondaryButton" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource BrushComboBg}" />
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="14,6" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrushButtonHover}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrushTableSelectedBg}" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ModalCheckBox" TargetType="CheckBox">
+            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <StackPanel Orientation="Horizontal" Background="Transparent" VerticalAlignment="Center">
+                            <Border x:Name="CheckBoxBorder"
+                                    Width="17" Height="17"
+                                    CornerRadius="4"
+                                    Background="{DynamicResource BrushComboBg}"
+                                    BorderBrush="{DynamicResource BrushBorder}"
+                                    BorderThickness="1.3"
+                                    VerticalAlignment="Center"
+                                    SnapsToDevicePixels="True">
+                                <Path x:Name="CheckMark"
+                                      Data="M 3.5,8.5 L 6.8,11.8 L 12.8,4.8"
+                                      Stroke="#FFFFFF"
+                                      StrokeThickness="2"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      Visibility="Collapsed" />
+                            </Border>
+                            <ContentPresenter Margin="8,0,0,0"
+                                              VerticalAlignment="Center"
+                                              RecognizesAccessKey="True" />
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="CheckBoxBorder" Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="CheckBoxBorder" Property="Background" Value="{DynamicResource BrushAccent}" />
+                                <Setter TargetName="CheckBoxBorder" Property="BorderBrush" Value="{DynamicResource BrushAccent}" />
+                                <Setter TargetName="CheckMark" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -3356,8 +3987,16 @@ function New-SpecRow(
     [string]$name, [string]$qty, [string]$note, [int]$rowNum = 0,
     [string]$kind = "", [string]$section = "", [string]$id = "",
     [string]$directive = "", [bool]$locked = $false, [string]$unit = "",
-    [bool]$rowLocked = $false, [string]$cadKey = ""
+    [bool]$rowLocked = $false, [string]$cadKey = "", [object[]]$sourceComponents = $null
 ) {
+    $srcArr = if ($null -ne $sourceComponents -and $sourceComponents.Count -gt 0) {
+        @($sourceComponents | ForEach-Object {
+            [PSCustomObject]@{
+                FilePath      = if ($_.PSObject.Properties["FilePath"])      { [string]$_.FilePath }      else { "" }
+                Configuration = if ($_.PSObject.Properties["Configuration"]) { [string]$_.Configuration } else { "" }
+            }
+        })
+    } else { $null }
     $obj = [PSCustomObject]@{
         Id                = if ($id) { $id } else { [Guid]::NewGuid().ToString("N").Substring(0, 8) }
         RowNum            = $rowNum
@@ -3375,6 +4014,7 @@ function New-SpecRow(
         IsRowLocked       = $rowLocked
         Unit              = $unit
         CadKey            = $cadKey
+        SourceComponents  = $srcArr
         IsSection         = $false
     }
     $obj.IsSection = (Test-IsSectionRow $obj)
@@ -3389,11 +4029,12 @@ function New-SpecRow(
 function Clone-SpecRow($r) {
     $rl = if ($r.PSObject.Properties["IsRowLocked"]) { [bool]$r.IsRowLocked } else { $false }
     $ck = if ($r.PSObject.Properties["CadKey"]) { [string]$r.CadKey } else { "" }
+    $sc = if ($r.PSObject.Properties["SourceComponents"]) { $r.SourceComponents } else { $null }
     return (New-SpecRow `
         ([string]$r.Format) ([string]$r.Zone) ([string]$r.Pos) ([string]$r.Designation) `
         ([string]$r.Name) ([string]$r.Qty) ([string]$r.Note) ([int]$r.RowNum) `
         ([string]$r.Kind) ([string]$r.Section) ([string]$r.Id) `
-        ([string]$r.PositionDirective) ([bool]$r.IsPositionLocked) ([string]$r.Unit) $rl $ck)
+        ([string]$r.PositionDirective) ([bool]$r.IsPositionLocked) ([string]$r.Unit) $rl $ck $sc)
 }
 
 function Get-BlankGostRows([int]$count = 29) {
@@ -3900,6 +4541,15 @@ function Export-LiveSpecJson([string]$jsonPath, [bool]$atomic = $false, [bool]$c
                 if ($item.IsPositionLocked)  { $rowObj["is_position_locked"] = $true }
                 if ($isRowLocked)            { $rowObj["is_row_locked"] = $true }
                 if ($item.Unit)              { $rowObj["unit"] = [string]$item.Unit }
+                if ($item.PSObject.Properties["CadKey"] -and $item.CadKey) { $rowObj["cad_key"] = [string]$item.CadKey }
+                if ($item.PSObject.Properties["SourceComponents"] -and $item.SourceComponents -and $item.SourceComponents.Count -gt 0) {
+                    $rowObj["source_components"] = @($item.SourceComponents | ForEach-Object {
+                        [ordered]@{
+                            file_path     = [string]$_.FilePath
+                            configuration = [string]$_.Configuration
+                        }
+                    })
+                }
                 $rowsList.Add($rowObj) | Out-Null
             }
         }
@@ -4023,7 +4673,17 @@ function Import-SwSpecFile([string]$filePath) {
                 $name  = if ($row.PSObject.Properties["name"])        { [string]$row.name }        else { "" }
                 $qty   = if ($row.PSObject.Properties["qty"])         { [string]$row.qty }         else { "" }
                 $note  = if ($row.PSObject.Properties["note"])        { [string]$row.note }        else { "" }
-                $script:allRows.Add((New-SpecRow $fmt $zone $pos $desig $name $qty $note $idx $rKind $rSec $rId $rDir $rLock $rUnit $rRowLock)) | Out-Null
+                $rCk   = if ($row.PSObject.Properties["cad_key"])     { [string]$row.cad_key }     else { "" }
+                $rSrc  = $null
+                if ($row.PSObject.Properties["source_components"] -and $row.source_components) {
+                    $rSrc = @($row.source_components | ForEach-Object {
+                        [PSCustomObject]@{
+                            FilePath      = if ($_.PSObject.Properties["file_path"])     { [string]$_.file_path }     else { "" }
+                            Configuration = if ($_.PSObject.Properties["configuration"]) { [string]$_.configuration } else { "" }
+                        }
+                    })
+                }
+                $script:allRows.Add((New-SpecRow $fmt $zone $pos $desig $name $qty $note $idx $rKind $rSec $rId $rDir $rLock $rUnit $rRowLock $rCk $rSrc)) | Out-Null
             }
             $idx++
         }
@@ -4040,12 +4700,195 @@ function Import-SwSpecFile([string]$filePath) {
     }
 }
 
+function Show-ThemedMessageDialog(
+    [string]$Message,
+    [string]$Title = "SW-Specification",
+    [string]$Buttons = "OK",
+    [string]$Kind = "Info"
+) {
+    $isRu = ($script:currentLangCode -eq "ru-RU")
+    $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
+
+    $fbOk       = "OK"
+    $fbCancel   = if ($isRu) { New-UnicodeString @(0x041E,0x0442,0x043C,0x0435,0x043D,0x0430) } else { "Cancel" }
+    $fbYes      = if ($isRu) { New-UnicodeString @(0x0414,0x0430) } else { "Yes" }
+    $fbNo       = if ($isRu) { New-UnicodeString @(0x041D,0x0435,0x0442) } else { "No" }
+    $fbSave     = if ($isRu) { New-UnicodeString @(0x0421,0x043E,0x0445,0x0440,0x0430,0x043D,0x0438,0x0442,0x044C) } else { "Save" }
+    $fbDontSave = if ($isRu) { New-UnicodeString @(0x041D,0x0435,0x0020,0x0441,0x043E,0x0445,0x0440,0x0430,0x043D,0x044F,0x0442,0x044C) } else { "Don't Save" }
+
+    $strOk       = Get-LocStr $dl "OkBtn"       $fbOk
+    $strCancel   = Get-LocStr $dl "CancelBtn"   $fbCancel
+    $strYes      = Get-LocStr $dl "YesBtn"      $fbYes
+    $strNo       = Get-LocStr $dl "NoBtn"       $fbNo
+    $strSave     = Get-LocStr $dl "SaveBtn"     $fbSave
+    $strDontSave = Get-LocStr $dl "DontSaveBtn" $fbDontSave
+
+    $badgeBgHex = "#1E3A5F"
+    $iconFgHex  = "#60A5FA"
+    $iconPath   = "M12,2 A10,10 0 1,1 11.99,2 Z M12,11 V16 M12,8 H12.01"
+    if ($Kind -eq "Question") {
+        $badgeBgHex = if ($script:isDark) { "#1E3A5F" } else { "#DBEAFE" }
+        $iconFgHex  = if ($script:isDark) { "#60A5FA" } else { "#2563EB" }
+        $iconPath   = "M12,2 A10,10 0 1,1 11.99,2 Z M9.5,9.2 A2.6,2.6 0 0,1 14.4,10.2 C14.4,12 12,12.2 12,14 M12,17 H12.01"
+    } elseif ($Kind -eq "Warning") {
+        $badgeBgHex = if ($script:isDark) { "#3B2F13" } else { "#FEF3C7" }
+        $iconFgHex  = if ($script:isDark) { "#FBBF24" } else { "#D97706" }
+        $iconPath   = "M12,3 L21.5,19.5 H2.5 Z M12,9.5 V13.5 M12,16.5 H12.01"
+    } elseif ($Kind -eq "Error") {
+        $badgeBgHex = if ($script:isDark) { "#3F1D24" } else { "#FEE2E2" }
+        $iconFgHex  = if ($script:isDark) { "#F87171" } else { "#DC2626" }
+        $iconPath   = "M12,2 A10,10 0 1,1 11.99,2 Z M9,9 L15,15 M15,9 L9,15"
+    } else {
+        $badgeBgHex = if ($script:isDark) { "#1E3A5F" } else { "#DBEAFE" }
+        $iconFgHex  = if ($script:isDark) { "#60A5FA" } else { "#2563EB" }
+        $iconPath   = "M12,2 A10,10 0 1,1 11.99,2 Z M12,11 V16 M12,8 H12.01"
+    }
+
+    [xml]$msgXaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SW-Specification"
+        Width="456"
+        MinWidth="380"
+        MaxWidth="560"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource BrushWindowBg}"
+        Foreground="{DynamicResource BrushTextPrimary}">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0"
+                Background="{DynamicResource BrushSurfaceBg}"
+                BorderBrush="{DynamicResource BrushBorder}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="16,15"
+                Margin="0,0,0,16">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border x:Name="IconBadge"
+                        Grid.Column="0"
+                        Width="38" Height="38"
+                        CornerRadius="19"
+                        Margin="0,0,14,0"
+                        VerticalAlignment="Top">
+                    <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Canvas Width="24" Height="24">
+                            <Path x:Name="IconGlyph"
+                                  StrokeThickness="2"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  Fill="Transparent" />
+                        </Canvas>
+                    </Viewbox>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtDialogTitle"
+                               FontSize="14"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource BrushTextPrimary}"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,4" />
+                    <TextBlock x:Name="TxtDialogMessage"
+                               FontSize="12.5"
+                               LineHeight="19"
+                               Foreground="{DynamicResource BrushTextSecondary}"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <StackPanel x:Name="ButtonsPanel"
+                    Grid.Row="1"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right" />
+    </Grid>
+</Window>
+"@
+
+    $mReader = New-Object System.Xml.XmlNodeReader $msgXaml
+    $msgWin = [System.Windows.Markup.XamlReader]::Load($mReader)
+    Set-ModalWindowChrome $msgWin
+    $msgWin.Title = if ($Title) { $Title } else { "SW-Specification" }
+
+    $bc = New-Object System.Windows.Media.BrushConverter
+    $badge = $msgWin.FindName("IconBadge")
+    $glyph = $msgWin.FindName("IconGlyph")
+    $badge.Background = $bc.ConvertFromString($badgeBgHex)
+    $glyph.Stroke     = $bc.ConvertFromString($iconFgHex)
+    $glyph.Data       = [System.Windows.Media.Geometry]::Parse($iconPath)
+
+    $msgWin.FindName("TxtDialogTitle").Text   = if ($Title) { $Title } else { "SW-Specification" }
+    $msgWin.FindName("TxtDialogMessage").Text = $Message
+
+    $panel = $msgWin.FindName("ButtonsPanel")
+    $resultHolder = [PSCustomObject]@{ Result = [System.Windows.MessageBoxResult]::Cancel }
+
+    $addBtn = {
+        param([string]$text, [System.Windows.MessageBoxResult]$resVal, [bool]$isPrimary, [bool]$isDef, [bool]$isCanc, [bool]$isLast)
+        $b = New-Object System.Windows.Controls.Button
+        $b.Content = $text
+        $b.MinWidth = if ($isPrimary) { 108 } else { 96 }
+        $b.Height = 32
+        $b.Margin = if ($isLast) { New-Object System.Windows.Thickness(0) } else { New-Object System.Windows.Thickness(0, 0, 8, 0) }
+        $b.IsDefault = $isDef
+        $b.IsCancel = $isCanc
+        $styleKey = if ($isPrimary) { "ModalPrimaryButton" } else { "ModalSecondaryButton" }
+        $b.SetResourceReference([System.Windows.FrameworkElement]::StyleProperty, $styleKey)
+        $b.Add_Click({
+            $resultHolder.Result = $resVal
+            $msgWin.Close()
+        }.GetNewClosure())
+        [void]$panel.Children.Add($b)
+    }
+
+    if ($Buttons -eq "SaveDontSaveCancel") {
+        $resultHolder.Result = [System.Windows.MessageBoxResult]::Cancel
+        & $addBtn $strDontSave ([System.Windows.MessageBoxResult]::No)     $false $false $false $false
+        & $addBtn $strCancel   ([System.Windows.MessageBoxResult]::Cancel) $false $false $true  $false
+        & $addBtn $strSave     ([System.Windows.MessageBoxResult]::Yes)    $true  $true  $false $true
+    } elseif ($Buttons -eq "YesNoCancel") {
+        $resultHolder.Result = [System.Windows.MessageBoxResult]::Cancel
+        & $addBtn $strNo     ([System.Windows.MessageBoxResult]::No)     $false $false $false $false
+        & $addBtn $strCancel ([System.Windows.MessageBoxResult]::Cancel) $false $false $true  $false
+        & $addBtn $strYes    ([System.Windows.MessageBoxResult]::Yes)    $true  $true  $false $true
+    } elseif ($Buttons -eq "YesNo") {
+        $resultHolder.Result = [System.Windows.MessageBoxResult]::No
+        & $addBtn $strNo  ([System.Windows.MessageBoxResult]::No)  $false $false $true  $false
+        & $addBtn $strYes ([System.Windows.MessageBoxResult]::Yes) $true  $true  $false $true
+    } else {
+        $resultHolder.Result = [System.Windows.MessageBoxResult]::OK
+        & $addBtn $strOk ([System.Windows.MessageBoxResult]::OK) $true $true $true $true
+    }
+
+    $script:activeMessageWindow = $msgWin
+    $msgWin.Add_Closed({ $script:activeMessageWindow = $null })
+    $msgWin.ShowDialog() | Out-Null
+    return $resultHolder.Result
+}
+
 function Confirm-DiscardChanges() {
     if (-not $script:isDirty) { return $true }
-    $dl = if ($script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
-    $title = Get-LocStr $dl "UnsavedTitle" "Unsaved Changes"
-    $msg   = Get-LocStr $dl "UnsavedPrompt" "The current specification has unsaved changes. Save before continuing?"
-    $res = [System.Windows.MessageBox]::Show($msg, $title, [System.Windows.MessageBoxButton]::YesNoCancel, [System.Windows.MessageBoxImage]::Question)
+    $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
+    $fbTitle = if ($script:currentLangCode -eq "ru-RU") {
+        New-UnicodeString @(0x041D,0x0435,0x0441,0x043E,0x0445,0x0440,0x0430,0x043D,0x0435,0x043D,0x043D,0x044B,0x0435,0x0020,0x0438,0x0437,0x043C,0x0435,0x043D,0x0435,0x043D,0x0438,0x044F)
+    } else { "Unsaved Changes" }
+    $fbMsg = if ($script:currentLangCode -eq "ru-RU") {
+        New-UnicodeString @(0x0412,0x0020,0x0442,0x0435,0x043A,0x0443,0x0449,0x0435,0x0439,0x0020,0x0441,0x043F,0x0435,0x0446,0x0438,0x0444,0x0438,0x043A,0x0430,0x0446,0x0438,0x0438,0x0020,0x0435,0x0441,0x0442,0x044C,0x0020,0x043D,0x0435,0x0441,0x043E,0x0445,0x0440,0x0430,0x043D,0x0435,0x043D,0x043D,0x044B,0x0435,0x0020,0x0438,0x0437,0x043C,0x0435,0x043D,0x0435,0x043D,0x0438,0x044F,0x002E,0x0020,0x0421,0x043E,0x0445,0x0440,0x0430,0x043D,0x0438,0x0442,0x044C,0x0020,0x043F,0x0435,0x0440,0x0435,0x0434,0x0020,0x043F,0x0440,0x043E,0x0434,0x043E,0x043B,0x0436,0x0435,0x043D,0x0438,0x0435,0x043C,0x003F)
+    } else { "The current specification has unsaved changes. Save before continuing?" }
+    $title = Get-LocStr $dl "UnsavedTitle"  $fbTitle
+    $msg   = Get-LocStr $dl "UnsavedPrompt" $fbMsg
+    $res = Show-ThemedMessageDialog -Message $msg -Title $title -Buttons "SaveDontSaveCancel" -Kind "Question"
     if ($res -eq [System.Windows.MessageBoxResult]::Cancel) { return $false }
     if ($res -eq [System.Windows.MessageBoxResult]::Yes) {
         return (Invoke-SaveDocument $false)
@@ -4145,7 +4988,10 @@ function Invoke-SaveDocument([bool]$forceDialog = $false) {
         $txtCadStatus.Text = [string]::Format((Get-LocStr $st "SavedFmt" "Saved: {0}"), $leaf)
         return $true
     } catch {
-        [System.Windows.MessageBox]::Show("Failed to save specification file: $($_.Exception.Message)", "Save", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
+        $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
+        $errTitle = Get-LocStr $dl "SaveErrorTitle" "Save"
+        $errMsg = [string]::Format((Get-LocStr $dl "SaveErrorFmt" "Failed to save specification file: {0}"), $_.Exception.Message)
+        Show-ThemedMessageDialog -Message $errMsg -Title $errTitle -Buttons "OK" -Kind "Error" | Out-Null
         return $false
     }
 }
@@ -4318,6 +5164,9 @@ function Apply-Theme([bool]$dark) {
         if ($null -ne $script:activeUpdateWindow) {
             $script:activeUpdateWindow.Resources[$key] = $brush
         }
+        if ($null -ne $script:activeMessageWindow) {
+            $script:activeMessageWindow.Resources[$key] = $brush
+        }
     }
 
     # Keep TreeView selection highlight brushes harmonized with active theme
@@ -4349,6 +5198,9 @@ function Apply-Theme([bool]$dark) {
     }
     if ($null -ne $script:activeUpdateWindow) {
         Set-NativeTitleBarTheme $script:activeUpdateWindow $dark
+    }
+    if ($null -ne $script:activeMessageWindow) {
+        Set-NativeTitleBarTheme $script:activeMessageWindow $dark
     }
 }
 
@@ -4497,69 +5349,6 @@ function Show-SettingsDialog() {
         Background="{DynamicResource BrushWindowBg}"
         Foreground="{DynamicResource BrushTextPrimary}">
 
-    <Window.Resources>
-        <Style x:Key="ModalPrimaryButton" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource BrushAccent}" />
-            <Setter Property="Foreground" Value="#FFFFFF" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="14,7" />
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                CornerRadius="6"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrushAccentHover}" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.85" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="ModalSecondaryButton" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource BrushComboBg}" />
-            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="12,6" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrushButtonHover}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </Window.Resources>
-
     <StackPanel Margin="20">
         <!-- Appearance Section -->
         <Border Background="{DynamicResource BrushSurfaceBg}"
@@ -4669,13 +5458,11 @@ function Show-SettingsDialog() {
                            Margin="0,0,0,10" />
 
                 <CheckBox x:Name="ChkAutoUpdates"
-                          Foreground="{DynamicResource BrushTextPrimary}"
-                          FontSize="12"
-                          Margin="0,0,0,12"
-                          Cursor="Hand" />
+                          Style="{DynamicResource ModalCheckBox}"
+                          Margin="0,0,0,12" />
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="BtnCheckNow" Style="{StaticResource ModalSecondaryButton}" />
+                    <Button x:Name="BtnCheckNow" Style="{DynamicResource ModalSecondaryButton}" />
                 </StackPanel>
 
                 <TextBlock x:Name="TxtUpdateStatus"
@@ -4690,7 +5477,7 @@ function Show-SettingsDialog() {
         <DockPanel LastChildFill="False">
             <Button x:Name="BtnCloseSettings"
                     DockPanel.Dock="Right"
-                    Style="{StaticResource ModalPrimaryButton}"
+                    Style="{DynamicResource ModalPrimaryButton}"
                     MinWidth="96" />
         </DockPanel>
     </StackPanel>
@@ -4699,23 +5486,8 @@ function Show-SettingsDialog() {
 
     $sReader = New-Object System.Xml.XmlNodeReader $settingsXaml
     $settingsWin = [System.Windows.Markup.XamlReader]::Load($sReader)
-    $settingsWin.Owner = $window
-    if ($null -ne $window.Icon) { $settingsWin.Icon = $window.Icon }
-
-    # Share active brushes & themed ComboBox styles from main window
-    foreach ($key in $script:darkPalette.Keys) {
-        $settingsWin.Resources[$key] = $window.Resources[$key]
-    }
-    $cbType  = [System.Windows.Controls.ComboBox]
-    $cbiType = [System.Windows.Controls.ComboBoxItem]
-    if ($window.Resources.Contains($cbType))  { $settingsWin.Resources[$cbType]  = $window.Resources[$cbType] }
-    if ($window.Resources.Contains($cbiType)) { $settingsWin.Resources[$cbiType] = $window.Resources[$cbiType] }
-
+    Set-ModalWindowChrome $settingsWin
     $script:activeSettingsWindow = $settingsWin
-
-    $settingsWin.Add_SourceInitialized({
-        Set-NativeTitleBarTheme $settingsWin $script:isDark
-    })
 
     # Find settings controls
     $txtAppearanceSection   = $settingsWin.FindName("TxtAppearanceSection")
@@ -4936,8 +5708,8 @@ function Show-ConfigurationSelectorDialog(
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Configurations"
-        Width="490" Height="445"
-        MinWidth="430" MinHeight="360"
+        Width="500" Height="460"
+        MinWidth="440" MinHeight="380"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         Background="{DynamicResource BrushWindowBg}"
@@ -4953,28 +5725,28 @@ function Show-ConfigurationSelectorDialog(
 
         <StackPanel Grid.Row="0" Margin="0,0,0,12">
             <TextBlock x:Name="TxtDlgTitle" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource BrushTextPrimary}" />
-            <TextBlock x:Name="TxtDlgSubtitle" FontSize="11.5" Foreground="{DynamicResource BrushTextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" />
+            <TextBlock x:Name="TxtDlgSubtitle" FontSize="12" Foreground="{DynamicResource BrushTextSecondary}" Margin="0,4,0,0" TextWrapping="Wrap" />
         </StackPanel>
 
         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
-            <Button x:Name="BtnDlgActiveOnly" Style="{DynamicResource SecondaryBtnStyle}" Padding="10,4" FontSize="11.5" Margin="0,0,6,0" />
-            <Button x:Name="BtnDlgSelectAll" Style="{DynamicResource SecondaryBtnStyle}" Padding="10,4" FontSize="11.5" Margin="0,0,6,0" />
-            <Button x:Name="BtnDlgUnselectAll" Style="{DynamicResource SecondaryBtnStyle}" Padding="10,4" FontSize="11.5" />
+            <Button x:Name="BtnDlgActiveOnly" Style="{DynamicResource ModalSecondaryButton}" Padding="11,5" FontSize="11.5" Margin="0,0,6,0" />
+            <Button x:Name="BtnDlgSelectAll" Style="{DynamicResource ModalSecondaryButton}" Padding="11,5" FontSize="11.5" Margin="0,0,6,0" />
+            <Button x:Name="BtnDlgUnselectAll" Style="{DynamicResource ModalSecondaryButton}" Padding="11,5" FontSize="11.5" />
         </StackPanel>
 
-        <Border Grid.Row="2" Background="{DynamicResource BrushSurfaceBg}" BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1" CornerRadius="6" Padding="6">
+        <Border Grid.Row="2" Background="{DynamicResource BrushSurfaceBg}" BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1" CornerRadius="8" Padding="8">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="ConfigItemsPanel" />
             </ScrollViewer>
         </Border>
 
-        <Border Grid.Row="3" Background="{DynamicResource BrushSurfaceBg}" BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,10,0,12">
-            <TextBlock x:Name="TxtDlgSummary" FontSize="11.5" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
+        <Border Grid.Row="3" Background="{DynamicResource BrushSurfaceBg}" BorderBrush="{DynamicResource BrushBorder}" BorderThickness="1" CornerRadius="8" Padding="12,9" Margin="0,10,0,14">
+            <TextBlock x:Name="TxtDlgSummary" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource BrushTextPrimary}" />
         </Border>
 
         <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button x:Name="BtnDlgCancel" Style="{DynamicResource SecondaryBtnStyle}" MinWidth="92" Padding="14,5" Height="30" Margin="0,0,8,0" IsCancel="True" />
-            <Button x:Name="BtnDlgConfirm" Style="{DynamicResource AccentBtnStyle}" MinWidth="105" Padding="14,5" Height="30" IsDefault="True" />
+            <Button x:Name="BtnDlgCancel" Style="{DynamicResource ModalSecondaryButton}" MinWidth="96" Height="32" Margin="0,0,8,0" IsCancel="True" />
+            <Button x:Name="BtnDlgConfirm" Style="{DynamicResource ModalPrimaryButton}" MinWidth="112" Height="32" IsDefault="True" />
         </StackPanel>
     </Grid>
 </Window>
@@ -4982,16 +5754,7 @@ function Show-ConfigurationSelectorDialog(
 
     $configNodeReader = New-Object System.Xml.XmlNodeReader $configXaml
     $configWin = [System.Windows.Markup.XamlReader]::Load($configNodeReader)
-    $configWin.Owner = $window
-    if ($null -ne $window.Icon) {
-        $configWin.Icon = $window.Icon
-    } elseif ($script:icoPath -and (Test-Path $script:icoPath)) {
-        try {
-            $uri = New-Object System.Uri(([System.IO.Path]::GetFullPath($script:icoPath)), [System.UriKind]::Absolute)
-            $configWin.Icon = [System.Windows.Media.Imaging.BitmapFrame]::Create($uri)
-        } catch {}
-    }
-    $configWin.Resources.MergedDictionaries.Add($window.Resources)
+    Set-ModalWindowChrome $configWin
     $configWin.Title = $strTitle
 
     $txtDlgTitle    = $configWin.FindName("TxtDlgTitle")
@@ -5071,8 +5834,14 @@ function Show-ConfigurationSelectorDialog(
         $isActive = [string]::Equals($cfgStr, $activeItem, [System.StringComparison]::OrdinalIgnoreCase)
         $isCheckedInit = $preselectedSet.Contains($cfgStr)
 
+        $itemCard = New-Object System.Windows.Controls.Border
+        $itemCard.CornerRadius = New-Object System.Windows.CornerRadius(6)
+        $itemCard.Padding = New-Object System.Windows.Thickness(8, 6, 8, 6)
+        $itemCard.Margin = New-Object System.Windows.Thickness(0, 1, 0, 2)
+        $itemCard.Background = [System.Windows.Media.Brushes]::Transparent
+        $itemCard.Cursor = [System.Windows.Input.Cursors]::Hand
+
         $rowGrid = New-Object System.Windows.Controls.Grid
-        $rowGrid.Margin = New-Object System.Windows.Thickness(6, 4, 6, 4)
 
         $col1 = New-Object System.Windows.Controls.ColumnDefinition
         $col1.Width = [System.Windows.GridLength]::Auto
@@ -5086,9 +5855,10 @@ function Show-ConfigurationSelectorDialog(
         $rowGrid.ColumnDefinitions.Add($col3) | Out-Null
 
         $chk = New-Object System.Windows.Controls.CheckBox
+        $chk.SetResourceReference([System.Windows.FrameworkElement]::StyleProperty, "ModalCheckBox")
         $chk.IsChecked = $isCheckedInit
         $chk.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
-        $chk.Margin = New-Object System.Windows.Thickness(0, 0, 10, 0)
+        $chk.Margin = New-Object System.Windows.Thickness(0, 0, 2, 0)
         [System.Windows.Controls.Grid]::SetColumn($chk, 0)
         $rowGrid.Children.Add($chk) | Out-Null
         $cbList.Add($chk) | Out-Null
@@ -5104,16 +5874,16 @@ function Show-ConfigurationSelectorDialog(
 
         if ($isActive) {
             $badgeBorder = New-Object System.Windows.Controls.Border
-            $badgeBorder.Background = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.Color]::FromArgb(255, 30, 58, 138))
+            $badgeBorder.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, "BrushSectionRowBg")
             $badgeBorder.CornerRadius = New-Object System.Windows.CornerRadius(4)
-            $badgeBorder.Padding = New-Object System.Windows.Thickness(6, 2, 6, 2)
+            $badgeBorder.Padding = New-Object System.Windows.Thickness(7, 2, 7, 2)
             $badgeBorder.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
 
             $badgeTxt = New-Object System.Windows.Controls.TextBlock
             $badgeTxt.Text = $strActiveBadge
-            $badgeTxt.FontSize = 10
+            $badgeTxt.FontSize = 10.5
             $badgeTxt.FontWeight = [System.Windows.FontWeights]::SemiBold
-            $badgeTxt.Foreground = New-Object System.Windows.Media.SolidColorBrush([System.Windows.Media.Color]::FromArgb(255, 147, 197, 253))
+            $badgeTxt.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, "BrushSectionRowFg")
             $badgeBorder.Child = $badgeTxt
 
             [System.Windows.Controls.Grid]::SetColumn($badgeBorder, 2)
@@ -5122,8 +5892,23 @@ function Show-ConfigurationSelectorDialog(
 
         $chk.Add_Checked({ & $updateSummary })
         $chk.Add_Unchecked({ & $updateSummary })
+        $itemCard.Add_MouseEnter({
+            param($s, $e)
+            $s.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, "BrushButtonHover")
+        })
+        $itemCard.Add_MouseLeave({
+            param($s, $e)
+            $s.Background = [System.Windows.Media.Brushes]::Transparent
+        })
+        $itemCard.Add_MouseLeftButtonUp({
+            param($s, $e)
+            if (-not ($e.OriginalSource -is [System.Windows.Controls.CheckBox])) {
+                $chk.IsChecked = -not [bool]$chk.IsChecked
+            }
+        }.GetNewClosure())
 
-        $itemsPanel.Children.Add($rowGrid) | Out-Null
+        $itemCard.Child = $rowGrid
+        $itemsPanel.Children.Add($itemCard) | Out-Null
     }
 
     & $updateSummary
@@ -5167,20 +5952,6 @@ function Show-ConfigurationSelectorDialog(
         }
     })
 
-    $configWin.Add_SourceInitialized({
-        Set-NativeTitleBarTheme $configWin $script:isDark
-        try {
-            $hwndCfg = (New-Object System.Windows.Interop.WindowInteropHelper($configWin)).Handle
-            if ($hwndCfg -ne [IntPtr]::Zero -and $script:icoPath -and (Test-Path $script:icoPath)) {
-                $fullIco = [System.IO.Path]::GetFullPath($script:icoPath)
-                $icoBig = New-Object System.Drawing.Icon($fullIco, 32, 32)
-                $icoSmall = New-Object System.Drawing.Icon($fullIco, 16, 16)
-                [SWSpecDwmHelper]::SendMessage($hwndCfg, 0x0080, [IntPtr]1, $icoBig.Handle)
-                [SWSpecDwmHelper]::SendMessage($hwndCfg, 0x0080, [IntPtr]0, $icoSmall.Handle)
-            }
-        } catch {}
-    })
-
     $configWin.ShowDialog() | Out-Null
     if ($dlgResult.Confirmed -and $null -ne $dlgResult.Selected -and $dlgResult.Selected.Count -gt 0) {
         return @($dlgResult.Selected)
@@ -5200,69 +5971,6 @@ function Show-UpdateAvailableDialog() {
         ShowInTaskbar="False"
         Background="{DynamicResource BrushWindowBg}"
         Foreground="{DynamicResource BrushTextPrimary}">
-
-    <Window.Resources>
-        <Style x:Key="ModalPrimaryButton" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource BrushAccent}" />
-            <Setter Property="Foreground" Value="#FFFFFF" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="14,7" />
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                CornerRadius="6"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrushAccentHover}" />
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bd" Property="Opacity" Value="0.85" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="ModalSecondaryButton" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource BrushComboBg}" />
-            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="12,6" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd"
-                                Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource BrushButtonHover}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-    </Window.Resources>
 
     <Grid Margin="18">
         <Grid.RowDefinitions>
@@ -5333,18 +6041,17 @@ function Show-UpdateAvailableDialog() {
         <DockPanel Grid.Row="2" LastChildFill="False">
             <CheckBox x:Name="ChkStartupCheck"
                       DockPanel.Dock="Left"
-                      VerticalAlignment="Center"
+                      Style="{DynamicResource ModalCheckBox}"
                       Foreground="{DynamicResource BrushTextSecondary}"
-                      FontSize="11.5"
-                      Cursor="Hand" />
+                      FontSize="11.5" />
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                 <Button x:Name="BtnRemindLater"
-                        Style="{StaticResource ModalSecondaryButton}"
+                        Style="{DynamicResource ModalSecondaryButton}"
                         Margin="0,0,8,0"
                         IsCancel="True"
                         MinWidth="120" />
                 <Button x:Name="BtnInstallNow"
-                        Style="{StaticResource ModalPrimaryButton}"
+                        Style="{DynamicResource ModalPrimaryButton}"
                         IsDefault="True"
                         MinWidth="130" />
             </StackPanel>
@@ -5355,14 +6062,8 @@ function Show-UpdateAvailableDialog() {
 
     $uReader = New-Object System.Xml.XmlNodeReader $updateXaml
     $updateWin = [System.Windows.Markup.XamlReader]::Load($uReader)
-    $updateWin.Owner = $window
-    if ($null -ne $window.Icon) { $updateWin.Icon = $window.Icon }
-
-    foreach ($key in $script:darkPalette.Keys) {
-        $updateWin.Resources[$key] = $window.Resources[$key]
-    }
+    Set-ModalWindowChrome $updateWin
     $script:activeUpdateWindow = $updateWin
-    $updateWin.Add_SourceInitialized({ Set-NativeTitleBarTheme $updateWin $script:isDark })
 
     $upObj = if ($script:lang -and $script:lang.PSObject.Properties["Update"]) { $script:lang.Update } else { $null }
     $stObj = if ($script:lang -and $script:lang.PSObject.Properties["Settings"]) { $script:lang.Settings } else { $null }
@@ -5421,13 +6122,15 @@ function Show-UpdateAvailableDialog() {
 }
 
 function Show-InDevelopmentDialog() {
+    $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
     $title = "SW-Specification"
-    $msg = if ($script:currentLangCode -eq "ru-RU") {
+    $fbMsg = if ($script:currentLangCode -eq "ru-RU") {
         New-UnicodeString @(0x0424,0x0443,0x043D,0x043A,0x0446,0x0438,0x043E,0x043D,0x0430,0x043B,0x0020,0x043D,0x0430,0x0445,0x043E,0x0434,0x0438,0x0442,0x0441,0x044F,0x0020,0x0432,0x0020,0x0440,0x0430,0x0437,0x0440,0x0430,0x0431,0x043E,0x0442,0x043A,0x0435,0x002E)
     } else {
         "Feature is currently under development."
     }
-    [System.Windows.MessageBox]::Show($msg, $title, [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
+    $msg = Get-LocStr $dl "InDevelopment" $fbMsg
+    Show-ThemedMessageDialog -Message $msg -Title $title -Buttons "OK" -Kind "Info" | Out-Null
 }
 
 function Check-ForUpdatesAsync([bool]$silent = $false) {
@@ -5472,14 +6175,16 @@ function Check-ForUpdatesAsync([bool]$silent = $false) {
         $window.Dispatcher.Invoke([Action]{
             if ($status -eq "NET_ERROR") {
                 if (-not $silent) {
+                    $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
                     $txtCadStatus.Text = "Connection error while checking updates"
                     $title = "SW-Specification"
-                    $msg = if ($script:currentLangCode -eq "ru-RU") {
+                    $fbMsg = if ($script:currentLangCode -eq "ru-RU") {
                         New-UnicodeString @(0x041E,0x0448,0x0438,0x0431,0x043A,0x0430,0x0020,0x0441,0x0432,0x044F,0x0437,0x0438,0x0020,0x043F,0x0440,0x0438,0x0020,0x043F,0x0440,0x043E,0x0432,0x0435,0x0440,0x043A,0x0435,0x0020,0x043E,0x0431,0x043D,0x043E,0x0432,0x043B,0x0435,0x043D,0x0438,0x0439,0x002E,0x0020,0x041F,0x0440,0x043E,0x0432,0x0435,0x0440,0x044C,0x0442,0x0435,0x0020,0x043F,0x043E,0x0434,0x043A,0x043B,0x044E,0x0447,0x0435,0x043D,0x0438,0x0435,0x0020,0x043A,0x0020,0x0441,0x0435,0x0442,0x0438,0x0020,0x0438,0x0020,0x043D,0x0430,0x0441,0x0442,0x0440,0x043E,0x0439,0x043A,0x0438,0x0020,0x0431,0x0440,0x0430,0x043D,0x0434,0x043C,0x0430,0x0443,0x044D,0x0440,0x0430,0x002E)
                     } else {
                         "Network connection error while checking for updates. Please check your internet connection and firewall settings."
                     }
-                    [System.Windows.MessageBox]::Show($msg, $title, [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
+                    $msg = Get-LocStr $dl "UpdateNetError" $fbMsg
+                    Show-ThemedMessageDialog -Message $msg -Title $title -Buttons "OK" -Kind "Warning" | Out-Null
                 }
                 return
             }
@@ -5504,13 +6209,15 @@ function Check-ForUpdatesAsync([bool]$silent = $false) {
                 Update-BannerVisibility
                 $txtCadStatus.Text = Get-LocStr $upObj "UpToDate" "You are on the latest version"
                 if (-not $silent) {
+                    $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
                     $title = "SW-Specification"
-                    $msg = if ($script:currentLangCode -eq "ru-RU") {
-                        (New-UnicodeString @(0x0423,0x0020,0x0432,0x0430,0x0441,0x0020,0x0443,0x0441,0x0442,0x0430,0x043D,0x043E,0x0432,0x043B,0x0435,0x043D,0x0430,0x0020,0x0430,0x043A,0x0442,0x0443,0x0430,0x043B,0x044C,0x043D,0x0430,0x044F,0x0020,0x0432,0x0435,0x0440,0x0441,0x0438,0x044F,0x0020,0x0028,0x0076)) + $script:currentAppVersion + ")"
+                    $fbFmt = if ($script:currentLangCode -eq "ru-RU") {
+                        (New-UnicodeString @(0x0423,0x0020,0x0432,0x0430,0x0441,0x0020,0x0443,0x0441,0x0442,0x0430,0x043D,0x043E,0x0432,0x043B,0x0435,0x043D,0x0430,0x0020,0x0430,0x043A,0x0442,0x0443,0x0430,0x043B,0x044C,0x043D,0x0430,0x044F,0x0020,0x0432,0x0435,0x0440,0x0441,0x0438,0x044F,0x0020,0x0028,0x0076)) + "{0})"
                     } else {
-                        "You are on the latest version (v$($script:currentAppVersion))."
+                        "You are on the latest version (v{0})."
                     }
-                    [System.Windows.MessageBox]::Show($msg, $title, [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Information) | Out-Null
+                    $msg = [string]::Format((Get-LocStr $dl "UpToDateFmt" $fbFmt), $script:currentAppVersion)
+                    Show-ThemedMessageDialog -Message $msg -Title $title -Buttons "OK" -Kind "Info" | Out-Null
                 }
             }
         })
@@ -5689,13 +6396,8 @@ function Show-StampEditorDialog() {
 
     $stReader = New-Object System.Xml.XmlNodeReader $stampXaml
     $stampWin = [System.Windows.Markup.XamlReader]::Load($stReader)
-    $stampWin.Owner = $window
-    if ($null -ne $window.Icon) { $stampWin.Icon = $window.Icon }
-    foreach ($key in $script:darkPalette.Keys) { $stampWin.Resources[$key] = $window.Resources[$key] }
-    $stampWin.Resources[[System.Windows.Controls.ComboBox]]     = $window.Resources[[System.Windows.Controls.ComboBox]]
-    $stampWin.Resources[[System.Windows.Controls.ComboBoxItem]] = $window.Resources[[System.Windows.Controls.ComboBoxItem]]
+    Set-ModalWindowChrome $stampWin
     $script:activeStampWindow = $stampWin
-    $stampWin.Add_SourceInitialized({ Set-NativeTitleBarTheme $stampWin $script:isDark })
 
     $se = if ($script:lang.PSObject.Properties["StampEditor"]) { $script:lang.StampEditor } else { $null }
     $stampWin.Title = Get-LocStr $se "Title" "Title Block (Stamp)"
@@ -6446,7 +7148,10 @@ $btnOpen.Add_Click({
                 Update-SheetView $true
             }
         } catch {
-            [System.Windows.MessageBox]::Show("Failed to open specification file: $($_.Exception.Message)", "Open", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
+            $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
+            $errTitle = Get-LocStr $dl "OpenErrorTitle" "Open"
+            $errMsg = [string]::Format((Get-LocStr $dl "OpenErrorFmt" "Failed to open specification file: {0}"), $_.Exception.Message)
+            Show-ThemedMessageDialog -Message $errMsg -Title $errTitle -Buttons "OK" -Kind "Error" | Out-Null
         }
     }
 })
@@ -6899,12 +7604,14 @@ function Invoke-ReadFromSolidWorks([string]$preferredPath = "") {
         $meta = Get-AssemblyMetadataFast $preferredPath
         if ($null -eq $meta -or -not ($meta.PSObject.Properties["Ok"] -and [bool]$meta.Ok)) {
             Hide-CadProgress
-            $msg = if ($script:currentLangCode -eq "ru-RU") {
+            $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
+            $fbMsg = if ($script:currentLangCode -eq "ru-RU") {
                 New-UnicodeString @(0x0412,0x0020,0x0053,0x006F,0x006C,0x0069,0x0064,0x0057,0x006F,0x0072,0x006B,0x0073,0x0020,0x043D,0x0435,0x0020,0x043E,0x0442,0x043A,0x0440,0x044B,0x0442,0x0430,0x0020,0x0441,0x0431,0x043E,0x0440,0x043A,0x0430,0x0020,0x0028,0x002E,0x0073,0x006C,0x0064,0x0061,0x0073,0x006D,0x0029)
             } else {
                 "No assembly document (.sldasm) is open in SolidWorks."
             }
-            [System.Windows.MessageBox]::Show($msg, "SW-Specification", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
+            $msg = Get-LocStr $dl "NoAssemblyOpen" $fbMsg
+            Show-ThemedMessageDialog -Message $msg -Title "SW-Specification" -Buttons "OK" -Kind "Warning" | Out-Null
             return
         }
 
@@ -6927,12 +7634,14 @@ function Invoke-ReadFromSolidWorks([string]$preferredPath = "") {
         $targetPath = if ($meta.PSObject.Properties["FilePath"] -and $meta.FilePath) { [string]$meta.FilePath } else { $preferredPath }
         $snap = Get-AssemblySnapshotForConfigs $targetPath $chosenConfigs
         if ($null -eq $snap) {
-            $msg = if ($script:currentLangCode -eq "ru-RU") {
+            $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
+            $fbMsg = if ($script:currentLangCode -eq "ru-RU") {
                 New-UnicodeString @(0x041D,0x0435,0x0020,0x0443,0x0434,0x0430,0x043B,0x043E,0x0441,0x044C,0x0020,0x043F,0x0440,0x043E,0x0447,0x0438,0x0442,0x0430,0x0442,0x044C,0x0020,0x0441,0x0431,0x043E,0x0440,0x043A,0x0443,0x0020,0x0438,0x0437,0x0020,0x0053,0x006F,0x006C,0x0069,0x0064,0x0057,0x006F,0x0072,0x006B,0x0073,0x002E)
             } else {
                 "Failed to read assembly from SolidWorks."
             }
-            [System.Windows.MessageBox]::Show($msg, "SW-Specification", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
+            $msg = Get-LocStr $dl "AssemblyReadFailed" $fbMsg
+            Show-ThemedMessageDialog -Message $msg -Title "SW-Specification" -Buttons "OK" -Kind "Warning" | Out-Null
             return
         }
 
@@ -7028,22 +7737,42 @@ function Convert-RawComponentsToGrouped($rawComps, $headerObj, $unclMap, [bool]$
         $cNote  = ([string]$c.Note).Trim()
         $gKey   = "$secEnum|$cDesig|$resolvedName|$cFmt|$cNote"
         $qtyAdd = [math]::Max(1, [int]$c.Quantity)
+        $srcFp  = ([string]$c.FilePath).Trim()
+        $srcCfg = ([string]$c.Configuration).Trim()
 
         if ($grouped.Contains($gKey)) {
             $newNum = [int]$grouped[$gKey].NumQty + $qtyAdd
             $grouped[$gKey].NumQty = $newNum
             $grouped[$gKey].Qty = [string]$newNum
+            if ($srcFp) {
+                $existsSrc = $false
+                foreach ($sc in $grouped[$gKey].SourceComponents) {
+                    if ([string]::Equals([string]$sc.FilePath, $srcFp, [System.StringComparison]::OrdinalIgnoreCase) -and
+                        [string]::Equals([string]$sc.Configuration, $srcCfg, [System.StringComparison]::OrdinalIgnoreCase)) {
+                        $existsSrc = $true
+                        break
+                    }
+                }
+                if (-not $existsSrc) {
+                    [void]$grouped[$gKey].SourceComponents.Add([PSCustomObject]@{ FilePath = $srcFp; Configuration = $srcCfg })
+                }
+            }
         } else {
+            $srcList = New-Object System.Collections.ArrayList
+            if ($srcFp) {
+                [void]$srcList.Add([PSCustomObject]@{ FilePath = $srcFp; Configuration = $srcCfg })
+            }
             $grouped[$gKey] = [PSCustomObject]@{
-                CadKey      = "cad:$gKey"
-                Section     = $secEnum
-                Format      = $cFmt
-                Zone        = ""
-                Designation = $cDesig
-                Name        = $resolvedName
-                Qty         = [string]$qtyAdd
-                Note        = $cNote
-                NumQty      = $qtyAdd
+                CadKey           = "cad:$gKey"
+                Section          = $secEnum
+                Format           = $cFmt
+                Zone             = ""
+                Designation      = $cDesig
+                Name             = $resolvedName
+                Qty              = [string]$qtyAdd
+                Note             = $cNote
+                NumQty           = $qtyAdd
+                SourceComponents = $srcList
             }
         }
     }
@@ -7245,14 +7974,15 @@ function Apply-AssemblySnapshot($snap, [string[]]$selectedConfigs = $null) {
                         $item = $dict[$k]
                         $vKey = "$tc|$k"
                         $variableByConfig[$tc][$vKey] = [PSCustomObject]@{
-                            CadKey      = "cad:$vKey"
-                            Section     = $item.Section
-                            Format      = $item.Format
-                            Zone        = $item.Zone
-                            Designation = $item.Designation
-                            Name        = $item.Name
-                            Qty         = $item.Qty
-                            Note        = $item.Note
+                            CadKey           = "cad:$vKey"
+                            Section          = $item.Section
+                            Format           = $item.Format
+                            Zone             = $item.Zone
+                            Designation      = $item.Designation
+                            Name             = $item.Name
+                            Qty              = $item.Qty
+                            Note             = $item.Note
+                            SourceComponents = $item.SourceComponents
                         }
                     }
                 }
@@ -7306,7 +8036,8 @@ function Apply-AssemblySnapshot($snap, [string[]]$selectedConfigs = $null) {
         if ($sec -eq "Documentation" -and $lockedDocExists) { continue }
         if ($lockedKeys.Contains($inc.CadKey) -or $lockedKeys.Contains($incSig)) { continue }
 
-        $newRow = New-SpecRow $inc.Format $inc.Zone "" $inc.Designation $inc.Name $inc.Qty $inc.Note 0 "Component" $sec "" "" $false "" $false $inc.CadKey
+        $incSrc = if ($inc.PSObject.Properties["SourceComponents"] -and $inc.SourceComponents) { @($inc.SourceComponents.ToArray()) } else { $null }
+        $newRow = New-SpecRow $inc.Format $inc.Zone "" $inc.Designation $inc.Name $inc.Qty $inc.Note 0 "Component" $sec "" "" $false "" $false $inc.CadKey $incSrc
         if ($existingByCadKey.ContainsKey($inc.CadKey)) {
             $old = $existingByCadKey[$inc.CadKey]
             $newRow.Id = $old.Id
@@ -7418,7 +8149,8 @@ function Apply-AssemblySnapshot($snap, [string[]]$selectedConfigs = $null) {
                                 $posNum++
                             }
                         }
-                        $vRow = New-SpecRow $inc.Format $inc.Zone $assignedPos $inc.Designation $inc.Name $inc.Qty $inc.Note 0 "Component" $inc.Section "" "" $false "" $false $inc.CadKey
+                        $vIncSrc = if ($inc.PSObject.Properties["SourceComponents"] -and $inc.SourceComponents) { @($inc.SourceComponents.ToArray()) } else { $null }
+                        $vRow = New-SpecRow $inc.Format $inc.Zone $assignedPos $inc.Designation $inc.Name $inc.Qty $inc.Note 0 "Component" $inc.Section "" "" $false "" $false $inc.CadKey $vIncSrc
                         [void]$mergedRows.Add($vRow)
                         $placedCount++
                     }
@@ -7447,14 +8179,255 @@ function Apply-AssemblySnapshot($snap, [string[]]$selectedConfigs = $null) {
     }
 }
 
+function Invoke-SyncDrawingBalloons([string]$targetDrawingPath = "", [bool]$interactive = $true) {
+    Commit-GridEdits
+    Update-CadStatus
+
+    $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
+    $st = if ($script:lang -and $script:lang.PSObject.Properties["Status"])  { $script:lang.Status }  else { $null }
+    $isRu = ($script:currentLangCode -eq "ru-RU")
+
+    $fbDlgTitle = if ($isRu) {
+        New-UnicodeString @(0x041E,0x0431,0x043D,0x043E,0x0432,0x043B,0x0435,0x043D,0x0438,0x0435,0x0020,0x043F,0x043E,0x0437,0x0438,0x0446,0x0438,0x0439,0x0020,0x043D,0x0430,0x0020,0x0447,0x0435,0x0440,0x0442,0x0435,0x0436,0x0435)
+    } else { "Update Drawing Balloons" }
+    $dlgTitle = Get-LocStr $dl "BalloonsTitle" $fbDlgTitle
+
+    # Collect numbered specification rows and reassemble wrapped continuation lines
+    $items = New-Object System.Collections.ArrayList
+    $snapIndex = @{}
+    if ($null -ne $script:lastCadSnapshot) {
+        $snapComps = @()
+        if ($script:lastCadSnapshot.PSObject.Properties["Components"] -and $script:lastCadSnapshot.Components) {
+            $snapComps += @($script:lastCadSnapshot.Components)
+        }
+        if ($script:lastCadSnapshot.PSObject.Properties["ComponentsByConfig"] -and $script:lastCadSnapshot.ComponentsByConfig) {
+            foreach ($prop in $script:lastCadSnapshot.ComponentsByConfig.PSObject.Properties) {
+                if ($prop.Value) { $snapComps += @($prop.Value) }
+            }
+        }
+        foreach ($sc in $snapComps) {
+            if ($null -eq $sc -or [string]::IsNullOrWhiteSpace([string]$sc.FilePath)) { continue }
+            $sd = ([string]$sc.Designation).Trim()
+            $sn = ([string]$sc.Name).Trim()
+            if (-not $sn -and $sc.FileNameWithoutExt) { $sn = ([string]$sc.FileNameWithoutExt).Trim() }
+            $sig = "$sd||$sn"
+            if (-not $snapIndex.ContainsKey($sig)) { $snapIndex[$sig] = New-Object System.Collections.ArrayList }
+            $fp = [string]$sc.FilePath
+            $cfg = [string]$sc.Configuration
+            $dup = $false
+            foreach ($existing in $snapIndex[$sig]) {
+                if ([string]::Equals([string]$existing.FilePath, $fp, [System.StringComparison]::OrdinalIgnoreCase) -and
+                    [string]::Equals([string]$existing.Configuration, $cfg, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $dup = $true; break
+                }
+            }
+            if (-not $dup) {
+                [void]$snapIndex[$sig].Add([PSCustomObject]@{ FilePath = $fp; Configuration = $cfg })
+            }
+        }
+    }
+
+    $rowCount = $script:allRows.Count
+    for ($i = 0; $i -lt $rowCount; $i++) {
+        $r = $script:allRows[$i]
+        if ($null -eq $r) { continue }
+        if ($r.Kind -eq "WrappedContinuation" -or (Test-IsSectionRow $r) -or (Test-IsEmptyRow $r)) { continue }
+
+        $posStr = ([string]$r.Pos).Trim()
+        if (-not $posStr) { continue }
+
+        $fullDesig = ([string]$r.Designation).Trim()
+        $fullName  = ([string]$r.Name).Trim()
+        $j = $i + 1
+        while ($j -lt $rowCount -and $script:allRows[$j].Kind -eq "WrappedContinuation") {
+            $cDesig = ([string]$script:allRows[$j].Designation).Trim()
+            $cName  = ([string]$script:allRows[$j].Name).Trim()
+            if ($cDesig) { $fullDesig = ($fullDesig + " " + $cDesig).Trim() }
+            if ($cName)  { $fullName  = ($fullName  + " " + $cName).Trim() }
+            $j++
+        }
+
+        $srcList = @()
+        if ($r.PSObject.Properties["SourceComponents"] -and $r.SourceComponents -and $r.SourceComponents.Count -gt 0) {
+            $srcList = @($r.SourceComponents)
+        } else {
+            $sig = "$fullDesig||$fullName"
+            if ($snapIndex.ContainsKey($sig)) {
+                $srcList = @($snapIndex[$sig].ToArray())
+            }
+        }
+
+        if ($srcList.Count -gt 0) {
+            foreach ($src in $srcList) {
+                [void]$items.Add([PSCustomObject]@{
+                    pos           = $posStr
+                    designation   = $fullDesig
+                    name          = $fullName
+                    filePath      = if ($src.PSObject.Properties["FilePath"])      { [string]$src.FilePath }      else { "" }
+                    configuration = if ($src.PSObject.Properties["Configuration"]) { [string]$src.Configuration } else { "" }
+                })
+            }
+        } else {
+            [void]$items.Add([PSCustomObject]@{
+                pos           = $posStr
+                designation   = $fullDesig
+                name          = $fullName
+                filePath      = ""
+                configuration = ""
+            })
+        }
+    }
+
+    if ($items.Count -eq 0) {
+        $fbNoPos = if ($isRu) {
+            New-UnicodeString @(0x0412,0x0020,0x0441,0x043F,0x0435,0x0446,0x0438,0x0444,0x0438,0x043A,0x0430,0x0446,0x0438,0x0438,0x0020,0x043E,0x0442,0x0441,0x0443,0x0442,0x0441,0x0442,0x0432,0x0443,0x044E,0x0442,0x0020,0x0441,0x0442,0x0440,0x043E,0x043A,0x0438,0x0020,0x0441,0x0020,0x043D,0x043E,0x043C,0x0435,0x0440,0x0430,0x043C,0x0438,0x0020,0x043F,0x043E,0x0437,0x0438,0x0446,0x0438,0x0439,0x002E)
+        } else { "No numbered specification rows found." }
+        $msg = Get-LocStr $dl "BalloonsNoPositions" $fbNoPos
+        $txtCadStatus.Text = Get-LocStr $st "BalloonsFailed" "No numbered rows to sync"
+        if ($interactive) {
+            Show-ThemedMessageDialog -Message $msg -Title $dlgTitle -Buttons "OK" -Kind "Info" | Out-Null
+        }
+        return $false
+    }
+
+    $asmPath = ""
+    if ($script:docCadSource -and $script:docCadSource.assembly_path) {
+        $asmPath = [string]$script:docCadSource.assembly_path
+    } elseif ($script:lastCadSnapshot -and $script:lastCadSnapshot.PSObject.Properties["FilePath"] -and $script:lastCadSnapshot.FilePath) {
+        $asmPath = [string]$script:lastCadSnapshot.FilePath
+    } elseif ($script:TargetAssemblyPath) {
+        $asmPath = [string]$script:TargetAssemblyPath
+    }
+
+    $drwPath = if ($targetDrawingPath) { $targetDrawingPath.Trim() } else { "" }
+
+    $payload = @{
+        cmd          = "UPDATE_BALLOONS"
+        drawingPath  = $drwPath
+        assemblyPath = $asmPath
+        items        = @($items.ToArray())
+    }
+
+    # 1. Named Pipe UPDATE_BALLOONS (in-proc AddIn STA UI thread)
+    $resp = Invoke-AddInPipeRequest $payload 8000
+
+    # 2. Secondary AddIn COM fallback (UpdateDrawingBalloonsJson)
+    if ($null -eq $resp) {
+        try {
+            $swApp = [SWSpecCadHelper]::GetSolidWorks()
+            if ($null -ne $swApp) {
+                $addin = Get-SwAddInComObject $swApp
+                if ($null -ne $addin) {
+                    $pJson = ($payload | ConvertTo-Json -Compress -Depth 6)
+                    $rJson = ""
+                    try { $rJson = $addin.UpdateDrawingBalloonsJson($pJson) } catch {}
+                    if (-not [string]::IsNullOrWhiteSpace($rJson)) {
+                        $resp = $rJson | ConvertFrom-Json
+                    }
+                }
+
+                # 3. Direct late-bound COM fallback if AddIn pipe/COM isn't loaded
+                if ($null -eq $resp) {
+                    $dtoArr = New-Object 'CadBalloonItemDto[]' $items.Count
+                    for ($k = 0; $k -lt $items.Count; $k++) {
+                        $it = $items[$k]
+                        $dto = New-Object CadBalloonItemDto
+                        $dto.Pos = [string]$it.pos
+                        $dto.Designation = [string]$it.designation
+                        $dto.Name = [string]$it.name
+                        $dto.FilePath = [string]$it.filePath
+                        $dto.Configuration = [string]$it.configuration
+                        $dtoArr[$k] = $dto
+                    }
+                    $directRes = [SWSpecCadHelper]::UpdateDrawingBalloonsDirect($swApp, $drwPath, $asmPath, $dtoArr)
+                    if ($null -ne $directRes) {
+                        $resp = [PSCustomObject]@{
+                            Ok          = $directRes.Ok
+                            Error       = $directRes.Error
+                            DrawingPath = $directRes.DrawingPath
+                            Inspected   = $directRes.Inspected
+                            Updated     = $directRes.Updated
+                            Unchanged   = $directRes.Unchanged
+                            Unmatched   = $directRes.Unmatched
+                            Message     = $directRes.Message
+                        }
+                    }
+                }
+            }
+        } catch {
+            Write-AppLog "WARN " "CAD" "Balloon sync COM fallback failed: $_"
+        }
+    }
+
+    if ($null -eq $resp) {
+        $fbNoSw = if ($isRu) {
+            New-UnicodeString @(0x041F,0x0440,0x0435,0x0434,0x043F,0x0440,0x043E,0x0441,0x043C,0x043E,0x0442,0x0440,0x0020,0x043E,0x0431,0x043D,0x043E,0x0432,0x043B,0x0451,0x043D,0x002E,0x0020,0x0414,0x043B,0x044F,0x0020,0x043E,0x0431,0x043D,0x043E,0x0432,0x043B,0x0435,0x043D,0x0438,0x044F,0x0020,0x0432,0x044B,0x043D,0x043E,0x0441,0x043E,0x043A,0x0020,0x0437,0x0430,0x043F,0x0443,0x0441,0x0442,0x0438,0x0442,0x0435,0x0020,0x0053,0x006F,0x006C,0x0069,0x0064,0x0057,0x006F,0x0072,0x006B,0x0073,0x0020,0x0438,0x0020,0x043E,0x0442,0x043A,0x0440,0x043E,0x0439,0x0442,0x0435,0x0020,0x0447,0x0435,0x0440,0x0442,0x0451,0x0436,0x0020,0x0028,0x002E,0x0073,0x006C,0x0064,0x0064,0x0072,0x0077,0x0029,0x002E)
+        } else { "Preview refreshed. To update drawing balloons, launch SolidWorks and open a drawing (.slddrw)." }
+        $txtCadStatus.Text = Get-LocStr $st "PreviewRefreshed" "Preview refreshed"
+        if ($interactive) {
+            Show-ThemedMessageDialog -Message (Get-LocStr $dl "BalloonsSwNotFound" $fbNoSw) -Title $dlgTitle -Buttons "OK" -Kind "Info" | Out-Null
+        }
+        return $false
+    }
+
+    if ($resp.PSObject.Properties["Ok"] -and [bool]$resp.Ok) {
+        $insp = if ($resp.PSObject.Properties["Inspected"]) { [int]$resp.Inspected } else { 0 }
+        $upd  = if ($resp.PSObject.Properties["Updated"])   { [int]$resp.Updated }   else { 0 }
+        $unch = if ($resp.PSObject.Properties["Unchanged"]) { [int]$resp.Unchanged } else { 0 }
+        $unm  = if ($resp.PSObject.Properties["Unmatched"]) { [int]$resp.Unmatched } else { 0 }
+        $outDrw = if ($resp.PSObject.Properties["DrawingPath"] -and $resp.DrawingPath) { [System.IO.Path]::GetFileName([string]$resp.DrawingPath) } else { "drawing.slddrw" }
+
+        Write-AppLog "INFO " "CAD" "Balloons synced ($outDrw): inspected=$insp, updated=$upd, unchanged=$unch, unmatched=$unm"
+
+        if ($insp -eq 0) {
+            $txtCadStatus.Text = Get-LocStr $st "BalloonsNoneFound" "No balloons found on drawing"
+            if ($interactive) {
+                $fbNone = if ($isRu) {
+                    New-UnicodeString @(0x041D,0x0430,0x0020,0x043E,0x0442,0x043A,0x0440,0x044B,0x0442,0x043E,0x043C,0x0020,0x0447,0x0435,0x0440,0x0442,0x0435,0x0436,0x0435,0x0020,0x043D,0x0435,0x0020,0x043D,0x0430,0x0439,0x0434,0x0435,0x043D,0x043E,0x0020,0x043F,0x043E,0x0437,0x0438,0x0446,0x0438,0x043E,0x043D,0x043D,0x044B,0x0445,0x0020,0x0432,0x044B,0x043D,0x043E,0x0441,0x043E,0x043A,0x0020,0x0028,0x0042,0x004F,0x004D,0x0020,0x0042,0x0061,0x006C,0x006C,0x006F,0x006F,0x006E,0x0073,0x0029,0x002E)
+                } else { "No BOM balloons were found on the open drawing." }
+                Show-ThemedMessageDialog -Message (Get-LocStr $dl "BalloonsNoBalloonsFound" $fbNone) -Title $dlgTitle -Buttons "OK" -Kind "Warning" | Out-Null
+            }
+            return $true
+        }
+
+        $fbStatFmt = if ($isRu) {
+            (New-UnicodeString @(0x0412,0x044B,0x043D,0x043E,0x0441,0x043A,0x0438,0x0020,0x043E,0x0431,0x043D,0x043E,0x0432,0x043B,0x0435,0x043D,0x044B,0x003A,0x0020)) + "{0} / {1} / {2}"
+        } else { "Balloons updated: {0} changed, {1} unchanged, {2} unmatched" }
+        $txtCadStatus.Text = [string]::Format((Get-LocStr $st "BalloonsUpdatedFmt" $fbStatFmt), $upd, $unch, $unm)
+
+        if ($interactive) {
+            $sumFmt = Get-LocStr $dl "BalloonsSummaryFmt" "Drawing: {0}`nBalloons inspected: {1}`nUpdated: {2}`nUnchanged: {3}`nUnmatched: {4}"
+            $sumMsg = [string]::Format($sumFmt, $outDrw, $insp, $upd, $unch, $unm)
+            Show-ThemedMessageDialog -Message $sumMsg -Title $dlgTitle -Buttons "OK" -Kind "Info" | Out-Null
+        }
+        return $true
+    }
+
+    $errCode = if ($resp.PSObject.Properties["Error"]) { [string]$resp.Error } else { "" }
+    $errMsg  = if ($resp.PSObject.Properties["Message"]) { [string]$resp.Message } else { "" }
+    $txtCadStatus.Text = Get-LocStr $st "BalloonsFailed" "Failed to update drawing balloons"
+    if ($interactive) {
+        if ($errCode -eq "NO_DRAWING") {
+            $fbNoDrw = if ($isRu) {
+                New-UnicodeString @(0x0412,0x0020,0x0053,0x006F,0x006C,0x0069,0x0064,0x0057,0x006F,0x0072,0x006B,0x0073,0x0020,0x043D,0x0435,0x0020,0x043D,0x0430,0x0439,0x0434,0x0435,0x043D,0x0020,0x043E,0x0442,0x043A,0x0440,0x044B,0x0442,0x044B,0x0439,0x0020,0x0447,0x0435,0x0440,0x0442,0x0451,0x0436,0x0020,0x0028,0x002E,0x0073,0x006C,0x0064,0x0064,0x0072,0x0077,0x0029,0x002E)
+            } else { "No open SolidWorks drawing (.slddrw) found for this assembly." }
+            $displayErr = Get-LocStr $dl "BalloonsNoDrawing" $fbNoDrw
+        } else {
+            $errFmt = Get-LocStr $dl "BalloonsErrorFmt" "Failed to update drawing balloons: {0}"
+            $displayErr = [string]::Format($errFmt, $(if ($errMsg) { $errMsg } else { $errCode }))
+        }
+        Show-ThemedMessageDialog -Message $displayErr -Title $dlgTitle -Buttons "OK" -Kind "Warning" | Out-Null
+    }
+    return $false
+}
+
 $btnReadSw.Add_Click({
     Invoke-ReadFromSolidWorks
 })
 
 $btnRefreshDrw.Add_Click({
     Update-SheetView $true
-    $st = if ($script:lang.PSObject.Properties["Status"]) { $script:lang.Status } else { $null }
-    $txtCadStatus.Text = Get-LocStr $st "PreviewRefreshed" "Preview & drawing balloons refreshed"
+    Invoke-SyncDrawingBalloons "" $true | Out-Null
 })
 
 $btnSettings.Add_Click({
@@ -7662,15 +8635,24 @@ $btnPdf.Add_Click({
                     $txtCadStatus.Text = [string]::Format((Get-LocStr $st "PdfSavedFmt" "PDF saved: {0}"), $leaf)
                     Start-Process $pdfPath
                 } catch {
-                    [System.Windows.MessageBox]::Show("Cannot overwrite target PDF file (it may be open in another program). Close it or choose another filename.", "Export PDF", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
+                    $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
+                    $pdfTitle = Get-LocStr $dl "PdfTitle" "Export PDF"
+                    $pdfMsg = Get-LocStr $dl "PdfLocked" "Cannot overwrite target PDF file (it may be open in another program). Close it or choose another filename."
+                    Show-ThemedMessageDialog -Message $pdfMsg -Title $pdfTitle -Buttons "OK" -Kind "Warning" | Out-Null
                 }
             } else {
+                $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
+                $pdfTitle = Get-LocStr $dl "PdfTitle" "Export PDF"
                 $errDetail = if ($pErr) { "`n`n" + $pErr.Trim() } else { "" }
                 Write-AppLog "ERROR" "PDF" "PDF generation failed for $pdfPath. $pErr"
-                [System.Windows.MessageBox]::Show("PDF generation failed.$errDetail", "Export PDF", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
+                $pdfFail = (Get-LocStr $dl "PdfFailed" "PDF generation failed.") + $errDetail
+                Show-ThemedMessageDialog -Message $pdfFail -Title $pdfTitle -Buttons "OK" -Kind "Error" | Out-Null
             }
         } else {
-            [System.Windows.MessageBox]::Show("export_pdf.py not found in: $($script:pyScript)", "Export PDF", [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Warning) | Out-Null
+            $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
+            $pdfTitle = Get-LocStr $dl "PdfTitle" "Export PDF"
+            $pdfMiss = [string]::Format((Get-LocStr $dl "PdfScriptMissingFmt" "export_pdf.py not found in: {0}"), $script:pyScript)
+            Show-ThemedMessageDialog -Message $pdfMiss -Title $pdfTitle -Buttons "OK" -Kind "Warning" | Out-Null
         }
     }
 })
@@ -7746,11 +8728,10 @@ if ($null -ne $pnlSwStatus) {
     $pnlSwStatus.Add_MouseDown({
         Update-CadStatus
         if ($txtSwStatus.Text -match "не запущен") {
-            [System.Windows.MessageBox]::Show(
-                "Процесс SolidWorks в данный момент не запущен.`n`nЗапустите SolidWorks (2020-2026+) и откройте сборочный узел (.sldasm) или чертеж (.slddrw).`nПосле запуска индикатор автоматически станет зеленым.",
-                "Состояние SolidWorks",
-                [System.Windows.MessageBoxButton]::OK,
-                [System.Windows.MessageBoxImage]::Information)
+            $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
+            $t = Get-LocStr $dl "SwNotRunningTitle" "SolidWorks"
+            $m = Get-LocStr $dl "SwNotRunningBody" "SolidWorks is not running. Launch SolidWorks (2020-2026+) and open an assembly (.sldasm) or drawing (.slddrw)."
+            Show-ThemedMessageDialog -Message $m -Title $t -Buttons "OK" -Kind "Info" | Out-Null
         }
     })
 }
@@ -7759,17 +8740,15 @@ if ($null -ne $pnlAddinStatus) {
     $pnlAddinStatus.Add_MouseDown({
         Update-CadStatus
         if ($txtAddinStatus.Text -match "не загружен") {
-            [System.Windows.MessageBox]::Show(
-                "SolidWorks открыт, но надстройка SW-Specification еще не включена в текущем сеансе CAD.`n`nДля включения надстройки:`n1. В SolidWorks перейдите в меню «Инструменты» -> «Добавления...» (Tools -> Add-Ins)`n2. Установите галочки напротив «SW-Specification»:`n   - в столбце «Активные добавления»`n   - в столбце «Старт» (для автозапуска)`n3. Нажмите ОК.`n`nПосле этого статус изменится на «🟢 Аддон активен».",
-                "Активация надстройки в SolidWorks",
-                [System.Windows.MessageBoxButton]::OK,
-                [System.Windows.MessageBoxImage]::Information)
+            $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
+            $t = Get-LocStr $dl "AddinNotLoadedTitle" "SolidWorks Add-In"
+            $m = Get-LocStr $dl "AddinNotLoadedBody" "SolidWorks is open, but the SW-Specification add-in is not enabled in Tools -> Add-Ins."
+            Show-ThemedMessageDialog -Message $m -Title $t -Buttons "OK" -Kind "Info" | Out-Null
         } elseif ($txtAddinStatus.Text -match "не активен") {
-            [System.Windows.MessageBox]::Show(
-                "Надстройка SW-Specification зарегистрирована в системе и загружается автоматически вместе с запуском SolidWorks.`n`nДля начала работы запустите SolidWorks.",
-                "Надстройка SW-Specification",
-                [System.Windows.MessageBoxButton]::OK,
-                [System.Windows.MessageBoxImage]::Information)
+            $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
+            $t = Get-LocStr $dl "AddinRegisteredTitle" "SW-Specification"
+            $m = Get-LocStr $dl "AddinRegisteredBody" "The SW-Specification add-in loads automatically when SolidWorks starts."
+            Show-ThemedMessageDialog -Message $m -Title $t -Buttons "OK" -Kind "Info" | Out-Null
         }
     })
 }
@@ -7823,6 +8802,8 @@ $window.Add_Loaded({
                         Invoke-LoadCadTransfer $ipcCmd.targetPath
                     } elseif ($ipcCmd.action -eq "read-assembly") {
                         Invoke-ReadFromSolidWorks $ipcCmd.targetPath
+                    } elseif ($ipcCmd.action -eq "sync-drawing") {
+                        Invoke-SyncDrawingBalloons ([string]$ipcCmd.targetPath) $true | Out-Null
                     } elseif ($ipcCmd.action -eq "open-spec" -and $ipcCmd.targetPath -and (Test-Path $ipcCmd.targetPath)) {
                         if ($ipcCmd.targetPath.EndsWith(".json", [System.StringComparison]::OrdinalIgnoreCase) -and ($ipcCmd.targetPath -match "cad_transfer" -or $ipcCmd.targetPath -match "transfer")) {
                             Invoke-LoadCadTransfer $ipcCmd.targetPath
@@ -7856,6 +8837,11 @@ $window.Add_Loaded({
         Write-AppLog "INFO " "App" "Auto-reading assembly as requested by command line arguments ($($clArgs -join ' ')), target='$script:TargetAssemblyPath'."
         $window.Dispatcher.BeginInvoke([Action]{
             Invoke-ReadFromSolidWorks $script:TargetAssemblyPath
+        }, [System.Windows.Threading.DispatcherPriority]::Background)
+    } elseif ($script:RunSyncDrawingOnLoad -or $clArgs -contains "--sync-drawing" -or $clArgs -contains "-sync-drawing" -or $clArgs -contains "/sync-drawing") {
+        Write-AppLog "INFO " "App" "Auto-syncing drawing balloons as requested by command line arguments ($($clArgs -join ' ')), target='$($script:TargetDrawingPath)'."
+        $window.Dispatcher.BeginInvoke([Action]{
+            Invoke-SyncDrawingBalloons $script:TargetDrawingPath $true | Out-Null
         }, [System.Windows.Threading.DispatcherPriority]::Background)
     }
 

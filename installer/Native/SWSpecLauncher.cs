@@ -182,7 +182,7 @@ namespace SWSpec.Launcher
                     System.Text.StringBuilder sb = new System.Text.StringBuilder(512);
                     GetWindowText(hWnd, sb, sb.Capacity);
                     string title = sb.ToString();
-                    if (!string.IsNullOrEmpty(title) && title.StartsWith("SW-Specification", StringComparison.OrdinalIgnoreCase))
+                    if (!string.IsNullOrEmpty(title) && title.IndexOf("SW-Specification", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
                         uint pid = 0;
                         GetWindowThreadProcessId(hWnd, out pid);
@@ -267,6 +267,15 @@ namespace SWSpec.Launcher
                                  string.Equals(a, "--from-cad", StringComparison.OrdinalIgnoreCase))
                         {
                             action = "read-assembly";
+                            if (i + 1 < args.Length && !args[i + 1].StartsWith("-") && !args[i + 1].StartsWith("/"))
+                            {
+                                targetPath = args[++i];
+                            }
+                        }
+                        else if (string.Equals(a, "--sync-drawing", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(a, "/sync-drawing", StringComparison.OrdinalIgnoreCase))
+                        {
+                            action = "sync-drawing";
                             if (i + 1 < args.Length && !args[i + 1].StartsWith("-") && !args[i + 1].StartsWith("/"))
                             {
                                 targetPath = args[++i];
