@@ -156,7 +156,15 @@
     "BalloonsNoDrawing": "No open SolidWorks drawing (.slddrw) found for this assembly.",
     "BalloonsNoBalloonsFound": "No BOM balloons were found on the open drawing.",
     "BalloonsSummaryFmt": "Drawing: {0}\nBalloons inspected: {1}\nUpdated: {2}\nUnchanged: {3}\nUnmatched: {4}",
-    "BalloonsErrorFmt": "Failed to update drawing balloons: {0}"
+    "BalloonsAllPlacedFmt": "All specification positions are placed on the drawing.\n\nDrawing: {0}\nBalloons inspected: {1}\nUpdated: {2}\nUnchanged: {3}",
+    "BalloonsErrorFmt": "Failed to update drawing balloons: {0}",
+    "MissingPosTitle": "Unplaced Drawing Positions",
+    "MissingPosHeader": "Not all positions are placed on the drawing",
+    "MissingPosSubtitleFmt": "Drawing: {0} — missing balloons for positions ({1}):",
+    "MissingPosPrefix": "Pos.",
+    "MissingPosUnnamed": "(Unnamed part)",
+    "MissingPosSummaryFmt": "Balloons inspected: {0} | Updated: {1} | Unchanged: {2} | Missing positions: {3}",
+    "CloseBtn": "Close"
   },
   "ConfigSelector": {
     "Title": "Configurations & Executions",

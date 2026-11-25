@@ -273,7 +273,8 @@ namespace SWSpec.Launcher
                             }
                         }
                         else if (string.Equals(a, "--sync-drawing", StringComparison.OrdinalIgnoreCase) ||
-                                 string.Equals(a, "/sync-drawing", StringComparison.OrdinalIgnoreCase))
+                                 string.Equals(a, "/sync-drawing", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(a, "-sync-drawing", StringComparison.OrdinalIgnoreCase))
                         {
                             action = "sync-drawing";
                             if (i + 1 < args.Length && !args[i + 1].StartsWith("-") && !args[i + 1].StartsWith("/"))
@@ -366,13 +367,24 @@ namespace SWSpec.Launcher
                 }
             }
 
-            // Single-Instance Check: If SW-Specification is already running, forward IPC command & bring to front
+            bool isSyncDrawing = HasFlag(args, "--sync-drawing") ||
+                                 HasFlag(args, "/sync-drawing") ||
+                                 HasFlag(args, "-sync-drawing");
+
+            // Single-Instance Check: If SW-Specification is already running, forward IPC command & bring to front (except --sync-drawing)
             IntPtr existingHwnd = FindExistingAppWindow();
             if (existingHwnd != IntPtr.Zero)
             {
-                LauncherLogger.Info("Launcher", "Existing SW-Specification window found (hWnd=0x" + existingHwnd.ToString("X") + "). Forwarding IPC command and activating.");
                 SendIpcCommand(args);
-                ActivateWindow(existingHwnd);
+                if (isSyncDrawing)
+                {
+                    LauncherLogger.Info("Launcher", "Existing SW-Specification window found (hWnd=0x" + existingHwnd.ToString("X") + "). Forwarded sync-drawing IPC without activating SWSpec window.");
+                }
+                else
+                {
+                    LauncherLogger.Info("Launcher", "Existing SW-Specification window found (hWnd=0x" + existingHwnd.ToString("X") + "). Forwarding IPC command and activating.");
+                    ActivateWindow(existingHwnd);
+                }
                 return 0;
             }
 
@@ -398,6 +410,7 @@ namespace SWSpec.Launcher
             psi.WorkingDirectory = baseDir;
             psi.UseShellExecute = false;
             psi.CreateNoWindow = true;
+            psi.WindowStyle = ProcessWindowStyle.Hidden;
 
             try
             {

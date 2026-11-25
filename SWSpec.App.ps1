@@ -40,6 +40,17 @@ for ($i = 0; $i -lt $script:CommandLineArgs.Count; $i++) {
     }
 }
 
+$script:IsSyncDrawingOnlyStartup = (
+    $script:RunSyncDrawingOnLoad -and
+    -not ($script:CommandLineArgs -contains "--load-transfer") -and
+    -not ($script:CommandLineArgs -contains "--read-assembly") -and
+    -not ($script:CommandLineArgs -contains "-read-assembly") -and
+    -not ($script:CommandLineArgs -contains "/read-assembly") -and
+    -not ($script:CommandLineArgs -contains "--from-cad") -and
+    -not ($script:CommandLineArgs -contains "--transfer") -and
+    -not $script:TargetAssemblyPath
+)
+
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 
 # Native Windows Dark/Light Title Bar Helper (Windows 10 20H1+ & Windows 11 DWM)
@@ -83,6 +94,7 @@ if (-not ([System.Management.Automation.PSTypeName]"SWSpecCadHelper").Type) {
     Add-Type -TypeDefinition @"
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Reflection;
@@ -128,6 +140,13 @@ public class CadBalloonItemDto
     public string Configuration;
 }
 
+public class CadMissingBalloonItemDto
+{
+    public string Pos;
+    public string Designation;
+    public string Name;
+}
+
 public class CadBalloonUpdateResultDto
 {
     public bool Ok;
@@ -138,6 +157,7 @@ public class CadBalloonUpdateResultDto
     public int Unchanged;
     public int Unmatched;
     public string Message;
+    public CadMissingBalloonItemDto[] MissingItems;
 }
 
 public static class SWSpecCadHelper
@@ -147,6 +167,125 @@ public static class SWSpecCadHelper
 
     [DllImport("ole32.dll")]
     private static extern int GetRunningObjectTable(int reserved, out IRunningObjectTable prot);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool BringWindowToTop(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    [DllImport("user32.dll")]
+    private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    public static bool ActivateSolidWorksWindow(object swApp)
+    {
+        IntPtr hwnd = IntPtr.Zero;
+        if (swApp != null)
+        {
+            try
+            {
+                object frame = null;
+                try { frame = swApp.GetType().InvokeMember("IFrame", BindingFlags.InvokeMethod, null, swApp, null); } catch { }
+                if (frame == null)
+                {
+                    try { frame = swApp.GetType().InvokeMember("Frame", BindingFlags.InvokeMethod, null, swApp, null); } catch { }
+                }
+                if (frame != null)
+                {
+                    object hVal = null;
+                    try { hVal = frame.GetType().InvokeMember("GetHWndx64", BindingFlags.InvokeMethod, null, frame, null); } catch { }
+                    if (hVal == null)
+                    {
+                        try { hVal = frame.GetType().InvokeMember("GetHWnd", BindingFlags.InvokeMethod, null, frame, null); } catch { }
+                    }
+                    if (hVal != null)
+                    {
+                        long raw = Convert.ToInt64(hVal);
+                        if (raw != 0) hwnd = new IntPtr(raw);
+                    }
+                }
+            }
+            catch { }
+        }
+
+        if (hwnd == IntPtr.Zero)
+        {
+            try
+            {
+                Process[] procs = Process.GetProcesses();
+                for (int i = 0; i < procs.Length; i++)
+                {
+                    try
+                    {
+                        if (procs[i].ProcessName.IndexOf("sldworks", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                            procs[i].MainWindowHandle != IntPtr.Zero)
+                        {
+                            hwnd = procs[i].MainWindowHandle;
+                            break;
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+
+        if (hwnd == IntPtr.Zero) return false;
+
+        try
+        {
+            if (IsIconic(hwnd))
+            {
+                ShowWindow(hwnd, 9);
+            }
+            else
+            {
+                ShowWindow(hwnd, 5);
+            }
+
+            IntPtr fg = GetForegroundWindow();
+            uint curTid = GetCurrentThreadId();
+            uint fgPid;
+            uint fgTid = (fg != IntPtr.Zero) ? GetWindowThreadProcessId(fg, out fgPid) : 0;
+            bool attached = false;
+            try
+            {
+                if (fgTid != 0 && fgTid != curTid)
+                {
+                    attached = AttachThreadInput(curTid, fgTid, true);
+                }
+                BringWindowToTop(hwnd);
+                SetForegroundWindow(hwnd);
+            }
+            finally
+            {
+                if (attached)
+                {
+                    try { AttachThreadInput(curTid, fgTid, false); } catch { }
+                }
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
 
     private static readonly string[] CandidateProgIds = new string[]
     {
@@ -1189,6 +1328,7 @@ public static class SWSpecCadHelper
         res.DrawingPath = string.Empty;
         res.Error = string.Empty;
         res.Message = string.Empty;
+        res.MissingItems = new CadMissingBalloonItemDto[0];
 
         if (swApp == null)
         {
@@ -1275,6 +1415,7 @@ public static class SWSpecCadHelper
         catch { }
 
         List<string> sheetNames = new List<string>();
+        HashSet<string> matchedPositions = new HashSet<string>(StringComparer.Ordinal);
         try
         {
             object rawSheets = drwType.InvokeMember("GetSheetNames", BindingFlags.InvokeMethod, null, drwDoc, null);
@@ -1389,6 +1530,7 @@ public static class SWSpecCadHelper
                                     if (string.Equals(curUpper, targetPos, StringComparison.Ordinal))
                                     {
                                         res.Unchanged++;
+                                        matchedPositions.Add(targetPos);
                                         continue;
                                     }
 
@@ -1410,8 +1552,15 @@ public static class SWSpecCadHelper
                                     try
                                     {
                                         object setRes = noteType.InvokeMember("SetBomBalloonText", BindingFlags.InvokeMethod, null, note, new object[] { 0, targetPos, lowerStyle, lowerText });
-                                        if (setRes != null && Convert.ToBoolean(setRes)) res.Updated++;
-                                        else res.Unmatched++;
+                                        if (setRes != null && Convert.ToBoolean(setRes))
+                                        {
+                                            res.Updated++;
+                                            matchedPositions.Add(targetPos);
+                                        }
+                                        else
+                                        {
+                                            res.Unmatched++;
+                                        }
                                     }
                                     catch
                                     {
@@ -1433,6 +1582,38 @@ public static class SWSpecCadHelper
             {
                 try { drwType.InvokeMember("GraphicsRedraw2", BindingFlags.InvokeMethod, null, drwDoc, null); } catch { }
             }
+
+            List<CadMissingBalloonItemDto> missingList = new List<CadMissingBalloonItemDto>();
+            HashSet<string> seenMissingKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < items.Length; i++)
+            {
+                CadBalloonItemDto it = items[i];
+                if (it == null || string.IsNullOrEmpty(it.Pos)) continue;
+                string pos = it.Pos.Trim();
+                if (string.IsNullOrEmpty(pos) || matchedPositions.Contains(pos)) continue;
+
+                string desig = (it.Designation ?? string.Empty).Trim();
+                string nm = (it.Name ?? string.Empty).Trim();
+                string mKey = pos + "|" + desig + "|" + nm;
+                if (!seenMissingKeys.Add(mKey)) continue;
+
+                CadMissingBalloonItemDto mDto = new CadMissingBalloonItemDto();
+                mDto.Pos = pos;
+                mDto.Designation = desig;
+                mDto.Name = nm;
+                missingList.Add(mDto);
+            }
+            missingList.Sort(delegate(CadMissingBalloonItemDto a, CadMissingBalloonItemDto b)
+            {
+                int pa, pb;
+                bool oka = int.TryParse(a.Pos, out pa);
+                bool okb = int.TryParse(b.Pos, out pb);
+                if (oka && okb && pa != pb) return pa.CompareTo(pb);
+                if (oka && !okb) return -1;
+                if (!oka && okb) return 1;
+                return string.Compare(a.Pos, b.Pos, StringComparison.OrdinalIgnoreCase);
+            });
+            res.MissingItems = missingList.ToArray();
 
             res.Ok = true;
             return res;
@@ -1525,10 +1706,12 @@ function Set-NativeTitleBarTheme($win, [bool]$dark) {
     } catch {}
 }
 
-function Set-ModalWindowChrome($dlgWin) {
+function Set-ModalWindowChrome($dlgWin, [bool]$setOwner = $true) {
     if ($null -eq $dlgWin) { return }
-    if ($null -ne $window -and $window.IsLoaded -and $window.IsVisible) {
+    if ($setOwner -and $null -ne $window -and $window.IsLoaded -and $window.IsVisible) {
         try { $dlgWin.Owner = $window } catch {}
+    } elseif (-not $setOwner) {
+        try { $dlgWin.Owner = $null } catch {}
     }
     if ($null -ne $window -and $null -ne $window.Icon) {
         $dlgWin.Icon = $window.Icon
@@ -3682,11 +3865,11 @@ $lightPalette = [ordered]@{
         <Border Grid.Row="3" Background="{DynamicResource BrushStatusBg}" Padding="10,4">
             <DockPanel LastChildFill="False">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border x:Name="PnlSwStatus" Background="Transparent" Cursor="Hand" Padding="4,2" CornerRadius="3" ToolTip="Состояние SolidWorks (клик для проверки)">
+                    <Border x:Name="PnlSwStatus" Background="Transparent" Padding="4,2" CornerRadius="3" ToolTip="Состояние SolidWorks">
                         <TextBlock x:Name="TxtSwStatus" Foreground="{DynamicResource BrushStatusFg}" VerticalAlignment="Center" FontSize="11" Text="○ SolidWorks не запущен" />
                     </Border>
                     <TextBlock Text="•" Foreground="{DynamicResource BrushStatusFg}" VerticalAlignment="Center" Margin="4,0" Opacity="0.5" />
-                    <Border x:Name="PnlAddinStatus" Background="Transparent" Cursor="Hand" Padding="4,2" CornerRadius="3" ToolTip="Состояние надстройки SWSpec (клик для проверки)">
+                    <Border x:Name="PnlAddinStatus" Background="Transparent" Padding="4,2" CornerRadius="3" ToolTip="Состояние надстройки SWSpec">
                         <TextBlock x:Name="TxtAddinStatus" Foreground="{DynamicResource BrushStatusFg}" VerticalAlignment="Center" FontSize="11" Text="○ Аддон не активен" />
                     </Border>
                     <Border x:Name="BtnRefreshStatus" Margin="6,0,0,0" Padding="3,2" Background="Transparent" Cursor="Hand" CornerRadius="3" BorderThickness="0" ToolTip="Обновить статус подключения к SolidWorks (клик)">
@@ -3710,6 +3893,17 @@ $lightPalette = [ordered]@{
 # 5. Parse XAML & Apply App Icon + Font
 $reader = New-Object System.Xml.XmlNodeReader $xaml
 $window = [System.Windows.Markup.XamlReader]::Load($reader)
+
+if ($script:IsSyncDrawingOnlyStartup) {
+    $window.ShowInTaskbar = $false
+    $window.WindowState = [System.Windows.WindowState]::Normal
+    $window.Width = 1
+    $window.Height = 1
+    $window.Left = -32000
+    $window.Top = -32000
+    $window.ShowActivated = $false
+    $window.WindowStyle = [System.Windows.WindowStyle]::ToolWindow
+}
 
 if (Test-Path $icoPath) {
     try {
@@ -4181,7 +4375,7 @@ function Update-CadStatus() {
         Write-AppLog "INFO " "CAD" "SolidWorks $swVersion detected (Addin active: $addinActive)"
         $txtSwStatus.Text = "● SolidWorks $swVersion открыт"
         $txtSwStatus.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#4ADE80")
-        $pnlSwStatus.ToolTip = "SolidWorks $swVersion запущен и подключен (клик для проверки)"
+        $pnlSwStatus.ToolTip = "SolidWorks $swVersion запущен и подключен"
 
         if ($addinActive) {
             $txtAddinStatus.Text = "● Аддон активен"
@@ -4195,7 +4389,7 @@ function Update-CadStatus() {
     } else {
         $txtSwStatus.Text = "○ SolidWorks не запущен"
         $txtSwStatus.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#94A3B8")
-        $pnlSwStatus.ToolTip = "SolidWorks не обнаружен среди запущенных процессов. Запустите CAD или кликните кнопку обновления"
+        $pnlSwStatus.ToolTip = "SolidWorks не обнаружен среди запущенных процессов"
 
         $txtAddinStatus.Text = "○ Аддон не активен"
         $txtAddinStatus.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString("#94A3B8")
@@ -4704,7 +4898,8 @@ function Show-ThemedMessageDialog(
     [string]$Message,
     [string]$Title = "SW-Specification",
     [string]$Buttons = "OK",
-    [string]$Kind = "Info"
+    [string]$Kind = "Info",
+    [bool]$ShowOverExternal = $false
 ) {
     $isRu = ($script:currentLangCode -eq "ru-RU")
     $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
@@ -4818,7 +5013,14 @@ function Show-ThemedMessageDialog(
 
     $mReader = New-Object System.Xml.XmlNodeReader $msgXaml
     $msgWin = [System.Windows.Markup.XamlReader]::Load($mReader)
-    Set-ModalWindowChrome $msgWin
+    if ($ShowOverExternal) {
+        $msgWin.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterScreen
+        $msgWin.ShowInTaskbar = $true
+        $msgWin.Topmost = $true
+        Set-ModalWindowChrome $msgWin $false
+    } else {
+        Set-ModalWindowChrome $msgWin $true
+    }
     $msgWin.Title = if ($Title) { $Title } else { "SW-Specification" }
 
     $bc = New-Object System.Windows.Media.BrushConverter
@@ -4875,6 +5077,254 @@ function Show-ThemedMessageDialog(
     $msgWin.Add_Closed({ $script:activeMessageWindow = $null })
     $msgWin.ShowDialog() | Out-Null
     return $resultHolder.Result
+}
+
+function Show-MissingPositionsDialog(
+    [object[]]$MissingItems,
+    [string]$DrawingName = "",
+    [int]$Inspected = 0,
+    [int]$Updated = 0,
+    [int]$Unchanged = 0,
+    [bool]$ShowOverExternal = $false
+) {
+    $isRu = ($script:currentLangCode -eq "ru-RU")
+    $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
+
+    $fbTitle = if ($isRu) {
+        New-UnicodeString @(0x041D,0x0435,0x043F,0x0440,0x043E,0x0441,0x0442,0x0430,0x0432,0x043B,0x0435,0x043D,0x043D,0x044B,0x0435,0x0020,0x043F,0x043E,0x0437,0x0438,0x0446,0x0438,0x0438,0x0020,0x043D,0x0430,0x0020,0x0447,0x0435,0x0440,0x0442,0x0435,0x0436,0x0435)
+    } else { "Unplaced Drawing Positions" }
+    $fbHeader = if ($isRu) {
+        New-UnicodeString @(0x041D,0x0435,0x0020,0x0432,0x0441,0x0435,0x0020,0x043F,0x043E,0x0437,0x0438,0x0446,0x0438,0x0438,0x0020,0x043F,0x0440,0x043E,0x0441,0x0442,0x0430,0x0432,0x043B,0x0435,0x043D,0x044B,0x0020,0x043D,0x0430,0x0020,0x0447,0x0435,0x0440,0x0442,0x0435,0x0436,0x0435)
+    } else { "Not all positions are placed on the drawing" }
+    $fbSubFmt = if ($isRu) {
+        (New-UnicodeString @(0x0427,0x0435,0x0440,0x0442,0x0451,0x0436,0x003A,0x0020)) + "{0} " + [char]0x2014 + " " + (New-UnicodeString @(0x043E,0x0442,0x0441,0x0443,0x0442,0x0441,0x0442,0x0432,0x0443,0x044E,0x0442,0x0020,0x0432,0x044B,0x043D,0x043E,0x0441,0x043A,0x0438,0x0020,0x0434,0x043B,0x044F,0x0020,0x043F,0x043E,0x0437,0x0438,0x0446,0x0438,0x0439,0x0020,0x0028)) + "{1}):"
+    } else { "Drawing: {0} - missing balloons for positions ({1}):" }
+    $fbPosPrefix = if ($isRu) { New-UnicodeString @(0x041F,0x043E,0x0437,0x002E) } else { "Pos." }
+    $fbUnnamed   = if ($isRu) { New-UnicodeString @(0x0028,0x0411,0x0435,0x0437,0x0020,0x043D,0x0430,0x0438,0x043C,0x0435,0x043D,0x043E,0x0432,0x0430,0x043D,0x0438,0x044F,0x0029) } else { "(Unnamed part)" }
+    $fbSumFmt = if ($isRu) {
+        (New-UnicodeString @(0x0412,0x044B,0x043D,0x043E,0x0441,0x043E,0x043A,0x0020,0x043F,0x0440,0x043E,0x0432,0x0435,0x0440,0x0435,0x043D,0x043E,0x003A,0x0020)) + "{0} | " +
+        (New-UnicodeString @(0x041E,0x0431,0x043D,0x043E,0x0432,0x043B,0x0435,0x043D,0x043E,0x003A,0x0020)) + "{1} | " +
+        (New-UnicodeString @(0x0411,0x0435,0x0437,0x0020,0x0438,0x0437,0x043C,0x0435,0x043D,0x0435,0x043D,0x0438,0x0439,0x003A,0x0020)) + "{2} | " +
+        (New-UnicodeString @(0x041D,0x0435,0x0020,0x043F,0x0440,0x043E,0x0441,0x0442,0x0430,0x0432,0x043B,0x0435,0x043D,0x043E,0x0020,0x043F,0x043E,0x0437,0x002E,0x003A,0x0020)) + "{3}"
+    } else { "Balloons inspected: {0} | Updated: {1} | Unchanged: {2} | Missing positions: {3}" }
+    $fbClose = if ($isRu) { New-UnicodeString @(0x0417,0x0430,0x043A,0x0440,0x044B,0x0442,0x044C) } else { "Close" }
+
+    $strTitle     = Get-LocStr $dl "MissingPosTitle"       $fbTitle
+    $strHeader    = Get-LocStr $dl "MissingPosHeader"      $fbHeader
+    $strSubFmt    = Get-LocStr $dl "MissingPosSubtitleFmt" $fbSubFmt
+    $strPosPrefix = Get-LocStr $dl "MissingPosPrefix"      $fbPosPrefix
+    $strUnnamed   = Get-LocStr $dl "MissingPosUnnamed"     $fbUnnamed
+    $strSumFmt    = Get-LocStr $dl "MissingPosSummaryFmt"  $fbSumFmt
+    $strClose     = Get-LocStr $dl "CloseBtn"              $fbClose
+
+    $badgeBgHex = if ($script:isDark) { "#3B2F13" } else { "#FEF3C7" }
+    $iconFgHex  = if ($script:isDark) { "#FBBF24" } else { "#D97706" }
+    $iconPath   = "M12,3 L21.5,19.5 H2.5 Z M12,9.5 V13.5 M12,16.5 H12.01"
+
+    [xml]$missXaml = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SW-Specification"
+        Width="580" Height="460"
+        MinWidth="460" MinHeight="340"
+        ResizeMode="CanResizeWithGrip"
+        WindowStartupLocation="CenterScreen"
+        ShowInTaskbar="False"
+        Background="{DynamicResource BrushWindowBg}"
+        Foreground="{DynamicResource BrushTextPrimary}">
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0"
+                Background="{DynamicResource BrushSurfaceBg}"
+                BorderBrush="{DynamicResource BrushBorder}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="14,12"
+                Margin="0,0,0,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border x:Name="IconBadge"
+                        Grid.Column="0"
+                        Width="38" Height="38"
+                        CornerRadius="19"
+                        Margin="0,0,14,0"
+                        VerticalAlignment="Center">
+                    <Viewbox Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Canvas Width="24" Height="24">
+                            <Path x:Name="IconGlyph"
+                                  StrokeThickness="2"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round"
+                                  Fill="Transparent" />
+                        </Canvas>
+                    </Viewbox>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtDlgHeader"
+                               FontSize="14.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource BrushTextPrimary}"
+                               TextWrapping="Wrap" />
+                    <TextBlock x:Name="TxtDlgSubtitle"
+                               FontSize="12"
+                               Foreground="{DynamicResource BrushTextSecondary}"
+                               Margin="0,3,0,0"
+                               TextWrapping="Wrap" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="1"
+                Background="{DynamicResource BrushSurfaceBg}"
+                BorderBrush="{DynamicResource BrushBorder}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="8">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="MissingItemsPanel" />
+            </ScrollViewer>
+        </Border>
+
+        <Border Grid.Row="2"
+                Background="{DynamicResource BrushSurfaceBg}"
+                BorderBrush="{DynamicResource BrushBorder}"
+                BorderThickness="1"
+                CornerRadius="8"
+                Padding="12,9"
+                Margin="0,10,0,14">
+            <TextBlock x:Name="TxtDlgSummary"
+                       FontSize="12"
+                       FontWeight="Medium"
+                       Foreground="{DynamicResource BrushTextSecondary}"
+                       TextWrapping="Wrap" />
+        </Border>
+
+        <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="BtnCloseMissing"
+                    Style="{DynamicResource ModalPrimaryButton}"
+                    MinWidth="112"
+                    Height="32"
+                    IsDefault="True"
+                    IsCancel="True" />
+        </StackPanel>
+    </Grid>
+</Window>
+"@
+
+    $xReader = New-Object System.Xml.XmlNodeReader $missXaml
+    $missWin = [System.Windows.Markup.XamlReader]::Load($xReader)
+    if ($ShowOverExternal) {
+        $missWin.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterScreen
+        $missWin.ShowInTaskbar = $true
+        $missWin.Topmost = $true
+        Set-ModalWindowChrome $missWin $false
+    } else {
+        $missWin.WindowStartupLocation = [System.Windows.WindowStartupLocation]::CenterOwner
+        $missWin.ShowInTaskbar = $false
+        $missWin.Topmost = $false
+        Set-ModalWindowChrome $missWin $true
+    }
+    $missWin.Title = $strTitle
+
+    $bc = New-Object System.Windows.Media.BrushConverter
+    $badge = $missWin.FindName("IconBadge")
+    $glyph = $missWin.FindName("IconGlyph")
+    $badge.Background = $bc.ConvertFromString($badgeBgHex)
+    $glyph.Stroke     = $bc.ConvertFromString($iconFgHex)
+    $glyph.Data       = [System.Windows.Media.Geometry]::Parse($iconPath)
+
+    $drwDisplay = if (-not [string]::IsNullOrWhiteSpace($DrawingName)) { $DrawingName } else { "drawing.slddrw" }
+    $missCount = if ($null -ne $MissingItems) { @($MissingItems).Count } else { 0 }
+
+    $missWin.FindName("TxtDlgHeader").Text   = $strHeader
+    $missWin.FindName("TxtDlgSubtitle").Text = [string]::Format($strSubFmt, $drwDisplay, $missCount)
+    $missWin.FindName("TxtDlgSummary").Text  = [string]::Format($strSumFmt, $Inspected, $Updated, $Unchanged, $missCount)
+    $btnClose = $missWin.FindName("BtnCloseMissing")
+    $btnClose.Content = $strClose
+    $btnClose.Add_Click({ $missWin.Close() })
+
+    $itemsPanel = $missWin.FindName("MissingItemsPanel")
+    if ($null -ne $MissingItems) {
+        foreach ($mi in $MissingItems) {
+            if ($null -eq $mi) { continue }
+            $pVal = if ($mi.PSObject.Properties["Pos"])         { ([string]$mi.Pos).Trim() }         elseif ($mi.PSObject.Properties["pos"])         { ([string]$mi.pos).Trim() }         else { "" }
+            $dVal = if ($mi.PSObject.Properties["Designation"]) { ([string]$mi.Designation).Trim() } elseif ($mi.PSObject.Properties["designation"]) { ([string]$mi.designation).Trim() } else { "" }
+            $nVal = if ($mi.PSObject.Properties["Name"])        { ([string]$mi.Name).Trim() }        elseif ($mi.PSObject.Properties["name"])        { ([string]$mi.name).Trim() }        else { "" }
+
+            $rowCard = New-Object System.Windows.Controls.Border
+            $rowCard.CornerRadius = New-Object System.Windows.CornerRadius(6)
+            $rowCard.Padding = New-Object System.Windows.Thickness(10, 8, 10, 8)
+            $rowCard.Margin = New-Object System.Windows.Thickness(0, 1, 0, 4)
+            $rowCard.BorderThickness = New-Object System.Windows.Thickness(1)
+            $rowCard.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, "BrushWindowBg")
+            $rowCard.SetResourceReference([System.Windows.Controls.Border]::BorderBrushProperty, "BrushBorder")
+
+            $rowGrid = New-Object System.Windows.Controls.Grid
+            $c1 = New-Object System.Windows.Controls.ColumnDefinition
+            $c1.Width = [System.Windows.GridLength]::Auto
+            $c2 = New-Object System.Windows.Controls.ColumnDefinition
+            $c2.Width = New-Object System.Windows.GridLength(1, [System.Windows.GridUnitType]::Star)
+            $rowGrid.ColumnDefinitions.Add($c1) | Out-Null
+            $rowGrid.ColumnDefinitions.Add($c2) | Out-Null
+
+            $posBadge = New-Object System.Windows.Controls.Border
+            $posBadge.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, "BrushSectionRowBg")
+            $posBadge.CornerRadius = New-Object System.Windows.CornerRadius(4)
+            $posBadge.Padding = New-Object System.Windows.Thickness(8, 3, 8, 3)
+            $posBadge.Margin = New-Object System.Windows.Thickness(0, 0, 10, 0)
+            $posBadge.MinWidth = 64
+            $posBadge.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+
+            $posTxt = New-Object System.Windows.Controls.TextBlock
+            $posTxt.Text = if ($pVal) { "$strPosPrefix $pVal" } else { $strPosPrefix }
+            $posTxt.FontSize = 11.5
+            $posTxt.FontWeight = [System.Windows.FontWeights]::Bold
+            $posTxt.HorizontalAlignment = [System.Windows.HorizontalAlignment]::Center
+            $posTxt.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, "BrushSectionRowFg")
+            $posBadge.Child = $posTxt
+            [System.Windows.Controls.Grid]::SetColumn($posBadge, 0)
+            $rowGrid.Children.Add($posBadge) | Out-Null
+
+            $infoStack = New-Object System.Windows.Controls.StackPanel
+            $infoStack.VerticalAlignment = [System.Windows.VerticalAlignment]::Center
+            if ($dVal) {
+                $desigTxt = New-Object System.Windows.Controls.TextBlock
+                $desigTxt.Text = $dVal
+                $desigTxt.FontSize = 11.5
+                $desigTxt.FontWeight = [System.Windows.FontWeights]::SemiBold
+                $desigTxt.TextWrapping = [System.Windows.TextWrapping]::Wrap
+                $desigTxt.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, "BrushTextSecondary")
+                $infoStack.Children.Add($desigTxt) | Out-Null
+            }
+            $nameTxt = New-Object System.Windows.Controls.TextBlock
+            $nameTxt.Text = if ($nVal) { $nVal } else { $strUnnamed }
+            $nameTxt.FontSize = 12.5
+            $nameTxt.FontWeight = [System.Windows.FontWeights]::Medium
+            $nameTxt.TextWrapping = [System.Windows.TextWrapping]::Wrap
+            $nameTxt.SetResourceReference([System.Windows.Controls.TextBlock]::ForegroundProperty, "BrushTextPrimary")
+            $infoStack.Children.Add($nameTxt) | Out-Null
+
+            [System.Windows.Controls.Grid]::SetColumn($infoStack, 1)
+            $rowGrid.Children.Add($infoStack) | Out-Null
+
+            $rowCard.Child = $rowGrid
+            $itemsPanel.Children.Add($rowCard) | Out-Null
+        }
+    }
+
+    $script:activeMissingWindow = $missWin
+    $missWin.Add_Closed({ $script:activeMissingWindow = $null })
+    $missWin.ShowDialog() | Out-Null
 }
 
 function Confirm-DiscardChanges() {
@@ -5167,6 +5617,9 @@ function Apply-Theme([bool]$dark) {
         if ($null -ne $script:activeMessageWindow) {
             $script:activeMessageWindow.Resources[$key] = $brush
         }
+        if ($null -ne $script:activeMissingWindow) {
+            $script:activeMissingWindow.Resources[$key] = $brush
+        }
     }
 
     # Keep TreeView selection highlight brushes harmonized with active theme
@@ -5201,6 +5654,9 @@ function Apply-Theme([bool]$dark) {
     }
     if ($null -ne $script:activeMessageWindow) {
         Set-NativeTitleBarTheme $script:activeMessageWindow $dark
+    }
+    if ($null -ne $script:activeMissingWindow) {
+        Set-NativeTitleBarTheme $script:activeMissingWindow $dark
     }
 }
 
@@ -5433,7 +5889,7 @@ function Show-SettingsDialog() {
                               Margin="0,0,8,0" />
                     <Button x:Name="BtnEditStampProfile"
                             Grid.Column="1"
-                            Style="{StaticResource ModalSecondaryButton}" />
+                            Style="{DynamicResource ModalSecondaryButton}" />
                 </Grid>
             </StackPanel>
         </Border>
@@ -6258,24 +6714,6 @@ function Show-StampEditorDialog() {
             <Setter Property="FontSize" Value="12.5" />
             <Setter Property="Margin" Value="0,3" />
         </Style>
-        <Style x:Key="StampPrimaryBtn" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource BrushAccent}" />
-            <Setter Property="Foreground" Value="#FFFFFF" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="16,6" />
-            <Setter Property="FontSize" Value="12.5" />
-            <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Cursor" Value="Hand" />
-        </Style>
-        <Style x:Key="StampSecBtn" TargetType="Button">
-            <Setter Property="Background" Value="{DynamicResource BrushComboBg}" />
-            <Setter Property="Foreground" Value="{DynamicResource BrushTextPrimary}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource BrushBorder}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="12,5" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="Cursor" Value="Hand" />
-        </Style>
     </Window.Resources>
     <Grid Margin="16">
         <Grid.RowDefinitions>
@@ -6295,9 +6733,9 @@ function Show-StampEditorDialog() {
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <ComboBox x:Name="CmbProfiles" Grid.Column="0" Margin="0,0,8,0" Height="28" />
-                    <Button x:Name="BtnApplyProfile" Grid.Column="1" Style="{StaticResource StampSecBtn}" Margin="0,0,10,0" />
-                    <TextBox x:Name="TbNewProfileName" Grid.Column="2" Style="{StaticResource StampInput}" Margin="0,0,8,0" />
-                    <Button x:Name="BtnSaveProfile" Grid.Column="3" Style="{StaticResource StampSecBtn}" />
+                    <Button x:Name="BtnApplyProfile" Grid.Column="1" Style="{DynamicResource ModalSecondaryButton}" Padding="12,5" Margin="0,0,10,0" />
+                    <TextBox x:Name="TbNewProfileName" Grid.Column="2" Style="{DynamicResource StampInput}" Margin="0,0,8,0" />
+                    <Button x:Name="BtnSaveProfile" Grid.Column="3" Style="{DynamicResource ModalSecondaryButton}" Padding="12,5" />
                 </Grid>
                 <TextBlock x:Name="TxtProfileStatus" Foreground="{DynamicResource BrushAccent}" FontSize="11" Margin="0,5,0,0" Visibility="Collapsed" />
             </StackPanel>
@@ -6318,19 +6756,19 @@ function Show-StampEditorDialog() {
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <TextBlock x:Name="LblDesig" Grid.Row="0" Grid.Column="0" Style="{StaticResource StampLabel}" />
-                        <TextBox x:Name="TbDesig" Grid.Row="0" Grid.Column="1" Style="{StaticResource StampInput}" />
-                        <TextBlock x:Name="LblName" Grid.Row="1" Grid.Column="0" Style="{StaticResource StampLabel}" />
-                        <TextBox x:Name="TbName" Grid.Row="1" Grid.Column="1" Style="{StaticResource StampInput}" />
-                        <TextBlock x:Name="LblCompany" Grid.Row="2" Grid.Column="0" Style="{StaticResource StampLabel}" />
-                        <TextBox x:Name="TbCompany" Grid.Row="2" Grid.Column="1" Style="{StaticResource StampInput}" />
-                        <TextBlock x:Name="LblDept" Grid.Row="3" Grid.Column="0" Style="{StaticResource StampLabel}" />
-                        <TextBox x:Name="TbDept" Grid.Row="3" Grid.Column="1" Style="{StaticResource StampInput}" />
-                        <TextBlock x:Name="LblLetters" Grid.Row="4" Grid.Column="0" Style="{StaticResource StampLabel}" />
+                        <TextBlock x:Name="LblDesig" Grid.Row="0" Grid.Column="0" Style="{DynamicResource StampLabel}" />
+                        <TextBox x:Name="TbDesig" Grid.Row="0" Grid.Column="1" Style="{DynamicResource StampInput}" />
+                        <TextBlock x:Name="LblName" Grid.Row="1" Grid.Column="0" Style="{DynamicResource StampLabel}" />
+                        <TextBox x:Name="TbName" Grid.Row="1" Grid.Column="1" Style="{DynamicResource StampInput}" />
+                        <TextBlock x:Name="LblCompany" Grid.Row="2" Grid.Column="0" Style="{DynamicResource StampLabel}" />
+                        <TextBox x:Name="TbCompany" Grid.Row="2" Grid.Column="1" Style="{DynamicResource StampInput}" />
+                        <TextBlock x:Name="LblDept" Grid.Row="3" Grid.Column="0" Style="{DynamicResource StampLabel}" />
+                        <TextBox x:Name="TbDept" Grid.Row="3" Grid.Column="1" Style="{DynamicResource StampInput}" />
+                        <TextBlock x:Name="LblLetters" Grid.Row="4" Grid.Column="0" Style="{DynamicResource StampLabel}" />
                         <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal">
-                            <TextBox x:Name="TbLit1" Width="48" Style="{StaticResource StampInput}" Margin="0,3,8,3" />
-                            <TextBox x:Name="TbLit2" Width="48" Style="{StaticResource StampInput}" Margin="0,3,8,3" />
-                            <TextBox x:Name="TbLit3" Width="48" Style="{StaticResource StampInput}" Margin="0,3,0,3" />
+                            <TextBox x:Name="TbLit1" Width="48" Style="{DynamicResource StampInput}" Margin="0,3,8,3" />
+                            <TextBox x:Name="TbLit2" Width="48" Style="{DynamicResource StampInput}" Margin="0,3,8,3" />
+                            <TextBox x:Name="TbLit3" Width="48" Style="{DynamicResource StampInput}" Margin="0,3,0,3" />
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -6348,16 +6786,16 @@ function Show-StampEditorDialog() {
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <TextBlock x:Name="LblDev" Grid.Row="0" Grid.Column="0" Style="{StaticResource StampLabel}" />
-                        <TextBox x:Name="TbDev" Grid.Row="0" Grid.Column="1" Style="{StaticResource StampInput}" />
-                        <TextBlock x:Name="LblChk" Grid.Row="1" Grid.Column="0" Style="{StaticResource StampLabel}" />
-                        <TextBox x:Name="TbChk" Grid.Row="1" Grid.Column="1" Style="{StaticResource StampInput}" />
-                        <TextBlock x:Name="LblTech" Grid.Row="2" Grid.Column="0" Style="{StaticResource StampLabel}" />
-                        <TextBox x:Name="TbTech" Grid.Row="2" Grid.Column="1" Style="{StaticResource StampInput}" />
-                        <TextBlock x:Name="LblNorm" Grid.Row="3" Grid.Column="0" Style="{StaticResource StampLabel}" />
-                        <TextBox x:Name="TbNorm" Grid.Row="3" Grid.Column="1" Style="{StaticResource StampInput}" />
-                        <TextBlock x:Name="LblAppr" Grid.Row="4" Grid.Column="0" Style="{StaticResource StampLabel}" />
-                        <TextBox x:Name="TbAppr" Grid.Row="4" Grid.Column="1" Style="{StaticResource StampInput}" />
+                        <TextBlock x:Name="LblDev" Grid.Row="0" Grid.Column="0" Style="{DynamicResource StampLabel}" />
+                        <TextBox x:Name="TbDev" Grid.Row="0" Grid.Column="1" Style="{DynamicResource StampInput}" />
+                        <TextBlock x:Name="LblChk" Grid.Row="1" Grid.Column="0" Style="{DynamicResource StampLabel}" />
+                        <TextBox x:Name="TbChk" Grid.Row="1" Grid.Column="1" Style="{DynamicResource StampInput}" />
+                        <TextBlock x:Name="LblTech" Grid.Row="2" Grid.Column="0" Style="{DynamicResource StampLabel}" />
+                        <TextBox x:Name="TbTech" Grid.Row="2" Grid.Column="1" Style="{DynamicResource StampInput}" />
+                        <TextBlock x:Name="LblNorm" Grid.Row="3" Grid.Column="0" Style="{DynamicResource StampLabel}" />
+                        <TextBox x:Name="TbNorm" Grid.Row="3" Grid.Column="1" Style="{DynamicResource StampInput}" />
+                        <TextBlock x:Name="LblAppr" Grid.Row="4" Grid.Column="0" Style="{DynamicResource StampLabel}" />
+                        <TextBox x:Name="TbAppr" Grid.Row="4" Grid.Column="1" Style="{DynamicResource StampInput}" />
                     </Grid>
                 </Border>
 
@@ -6372,22 +6810,22 @@ function Show-StampEditorDialog() {
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <TextBlock x:Name="LblPrimApp" Grid.Row="0" Grid.Column="0" Style="{StaticResource StampLabel}" />
-                        <TextBox x:Name="TbPrimApp" Grid.Row="0" Grid.Column="1" Style="{StaticResource StampInput}" />
-                        <TextBlock x:Name="LblRefNum" Grid.Row="1" Grid.Column="0" Style="{StaticResource StampLabel}" />
-                        <TextBox x:Name="TbRefNum" Grid.Row="1" Grid.Column="1" Style="{StaticResource StampInput}" />
-                        <TextBlock x:Name="LblInvOrig" Grid.Row="2" Grid.Column="0" Style="{StaticResource StampLabel}" />
-                        <TextBox x:Name="TbInvOrig" Grid.Row="2" Grid.Column="1" Style="{StaticResource StampInput}" />
+                        <TextBlock x:Name="LblPrimApp" Grid.Row="0" Grid.Column="0" Style="{DynamicResource StampLabel}" />
+                        <TextBox x:Name="TbPrimApp" Grid.Row="0" Grid.Column="1" Style="{DynamicResource StampInput}" />
+                        <TextBlock x:Name="LblRefNum" Grid.Row="1" Grid.Column="0" Style="{DynamicResource StampLabel}" />
+                        <TextBox x:Name="TbRefNum" Grid.Row="1" Grid.Column="1" Style="{DynamicResource StampInput}" />
+                        <TextBlock x:Name="LblInvOrig" Grid.Row="2" Grid.Column="0" Style="{DynamicResource StampLabel}" />
+                        <TextBox x:Name="TbInvOrig" Grid.Row="2" Grid.Column="1" Style="{DynamicResource StampInput}" />
                     </Grid>
                 </Border>
             </StackPanel>
         </ScrollViewer>
 
         <DockPanel Grid.Row="2" Margin="0,12,0,0" LastChildFill="False">
-            <Button x:Name="BtnClearStamp" DockPanel.Dock="Left" Style="{StaticResource StampSecBtn}" />
+            <Button x:Name="BtnClearStamp" DockPanel.Dock="Left" Style="{DynamicResource ModalSecondaryButton}" Padding="12,5" />
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <Button x:Name="BtnStampCancel" Style="{StaticResource StampSecBtn}" Margin="0,0,8,0" IsCancel="True" />
-                <Button x:Name="BtnStampApply" Style="{StaticResource StampPrimaryBtn}" IsDefault="True" />
+                <Button x:Name="BtnStampCancel" Style="{DynamicResource ModalSecondaryButton}" MinWidth="96" Height="32" Margin="0,0,8,0" IsCancel="True" />
+                <Button x:Name="BtnStampApply" Style="{DynamicResource ModalPrimaryButton}" MinWidth="112" Height="32" IsDefault="True" />
             </StackPanel>
         </DockPanel>
     </Grid>
@@ -8179,9 +8617,13 @@ function Apply-AssemblySnapshot($snap, [string[]]$selectedConfigs = $null) {
     }
 }
 
-function Invoke-SyncDrawingBalloons([string]$targetDrawingPath = "", [bool]$interactive = $true) {
+function Invoke-SyncDrawingBalloons([string]$targetDrawingPath = "", [bool]$interactive = $true, [bool]$fromSolidWorks = $false) {
     Commit-GridEdits
     Update-CadStatus
+
+    if ($fromSolidWorks) {
+        try { [SWSpecCadHelper]::ActivateSolidWorksWindow($null) | Out-Null } catch {}
+    }
 
     $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
     $st = if ($script:lang -and $script:lang.PSObject.Properties["Status"])  { $script:lang.Status }  else { $null }
@@ -8285,7 +8727,7 @@ function Invoke-SyncDrawingBalloons([string]$targetDrawingPath = "", [bool]$inte
         $msg = Get-LocStr $dl "BalloonsNoPositions" $fbNoPos
         $txtCadStatus.Text = Get-LocStr $st "BalloonsFailed" "No numbered rows to sync"
         if ($interactive) {
-            Show-ThemedMessageDialog -Message $msg -Title $dlgTitle -Buttons "OK" -Kind "Info" | Out-Null
+            Show-ThemedMessageDialog -Message $msg -Title $dlgTitle -Buttons "OK" -Kind "Info" -ShowOverExternal:$fromSolidWorks | Out-Null
         }
         return $false
     }
@@ -8305,10 +8747,13 @@ function Invoke-SyncDrawingBalloons([string]$targetDrawingPath = "", [bool]$inte
         cmd          = "UPDATE_BALLOONS"
         drawingPath  = $drwPath
         assemblyPath = $asmPath
+        fromApp      = (-not $fromSolidWorks)
+        bringToFront = $true
         items        = @($items.ToArray())
     }
 
     # 1. Named Pipe UPDATE_BALLOONS (in-proc AddIn STA UI thread)
+    $swApp = $null
     $resp = Invoke-AddInPipeRequest $payload 8000
 
     # 2. Secondary AddIn COM fallback (UpdateDrawingBalloonsJson)
@@ -8342,14 +8787,15 @@ function Invoke-SyncDrawingBalloons([string]$targetDrawingPath = "", [bool]$inte
                     $directRes = [SWSpecCadHelper]::UpdateDrawingBalloonsDirect($swApp, $drwPath, $asmPath, $dtoArr)
                     if ($null -ne $directRes) {
                         $resp = [PSCustomObject]@{
-                            Ok          = $directRes.Ok
-                            Error       = $directRes.Error
-                            DrawingPath = $directRes.DrawingPath
-                            Inspected   = $directRes.Inspected
-                            Updated     = $directRes.Updated
-                            Unchanged   = $directRes.Unchanged
-                            Unmatched   = $directRes.Unmatched
-                            Message     = $directRes.Message
+                            Ok           = $directRes.Ok
+                            Error        = $directRes.Error
+                            DrawingPath  = $directRes.DrawingPath
+                            Inspected    = $directRes.Inspected
+                            Updated      = $directRes.Updated
+                            Unchanged    = $directRes.Unchanged
+                            Unmatched    = $directRes.Unmatched
+                            Message      = $directRes.Message
+                            MissingItems = $directRes.MissingItems
                         }
                     }
                 }
@@ -8365,7 +8811,7 @@ function Invoke-SyncDrawingBalloons([string]$targetDrawingPath = "", [bool]$inte
         } else { "Preview refreshed. To update drawing balloons, launch SolidWorks and open a drawing (.slddrw)." }
         $txtCadStatus.Text = Get-LocStr $st "PreviewRefreshed" "Preview refreshed"
         if ($interactive) {
-            Show-ThemedMessageDialog -Message (Get-LocStr $dl "BalloonsSwNotFound" $fbNoSw) -Title $dlgTitle -Buttons "OK" -Kind "Info" | Out-Null
+            Show-ThemedMessageDialog -Message (Get-LocStr $dl "BalloonsSwNotFound" $fbNoSw) -Title $dlgTitle -Buttons "OK" -Kind "Info" -ShowOverExternal:$fromSolidWorks | Out-Null
         }
         return $false
     }
@@ -8377,7 +8823,38 @@ function Invoke-SyncDrawingBalloons([string]$targetDrawingPath = "", [bool]$inte
         $unm  = if ($resp.PSObject.Properties["Unmatched"]) { [int]$resp.Unmatched } else { 0 }
         $outDrw = if ($resp.PSObject.Properties["DrawingPath"] -and $resp.DrawingPath) { [System.IO.Path]::GetFileName([string]$resp.DrawingPath) } else { "drawing.slddrw" }
 
-        Write-AppLog "INFO " "CAD" "Balloons synced ($outDrw): inspected=$insp, updated=$upd, unchanged=$unch, unmatched=$unm"
+        $missingList = New-Object System.Collections.ArrayList
+        $seenMissing = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+        if ($resp.PSObject.Properties["MissingItems"] -and $null -ne $resp.MissingItems) {
+            foreach ($mi in @($resp.MissingItems)) {
+                if ($null -eq $mi) { continue }
+                $mp = if ($mi.PSObject.Properties["Pos"]) { ([string]$mi.Pos).Trim() } elseif ($mi.PSObject.Properties["pos"]) { ([string]$mi.pos).Trim() } else { "" }
+                if (-not $mp) { continue }
+                $md = if ($mi.PSObject.Properties["Designation"]) { ([string]$mi.Designation).Trim() } elseif ($mi.PSObject.Properties["designation"]) { ([string]$mi.designation).Trim() } else { "" }
+                $mn = if ($mi.PSObject.Properties["Name"]) { ([string]$mi.Name).Trim() } elseif ($mi.PSObject.Properties["name"]) { ([string]$mi.name).Trim() } else { "" }
+                $mk = "$mp|$md|$mn"
+                if ($seenMissing.Add($mk)) {
+                    [void]$missingList.Add([PSCustomObject]@{ Pos = $mp; Designation = $md; Name = $mn })
+                }
+            }
+        }
+
+        Write-AppLog "INFO " "CAD" "Balloons synced ($outDrw): inspected=$insp, updated=$upd, unchanged=$unch, unmatched=$unm, missing=$($missingList.Count)"
+
+        # Keep/switch SolidWorks in foreground (never restore/pull main SWSpec window over SolidWorks)
+        try { [SWSpecCadHelper]::ActivateSolidWorksWindow($swApp) | Out-Null } catch {}
+
+        if ($missingList.Count -gt 0) {
+            $fbStatFmt = if ($isRu) {
+                (New-UnicodeString @(0x0412,0x044B,0x043D,0x043E,0x0441,0x043A,0x0438,0x0020,0x043E,0x0431,0x043D,0x043E,0x0432,0x043B,0x0435,0x043D,0x044B,0x003A,0x0020)) + "{0} / {1} / {2}"
+            } else { "Balloons updated: {0} changed, {1} unchanged, {2} unmatched" }
+            $txtCadStatus.Text = [string]::Format((Get-LocStr $st "BalloonsUpdatedFmt" $fbStatFmt), $upd, $unch, $unm)
+
+            if ($interactive) {
+                Show-MissingPositionsDialog -MissingItems @($missingList.ToArray()) -DrawingName $outDrw -Inspected $insp -Updated $upd -Unchanged $unch -ShowOverExternal $true
+            }
+            return $true
+        }
 
         if ($insp -eq 0) {
             $txtCadStatus.Text = Get-LocStr $st "BalloonsNoneFound" "No balloons found on drawing"
@@ -8385,7 +8862,7 @@ function Invoke-SyncDrawingBalloons([string]$targetDrawingPath = "", [bool]$inte
                 $fbNone = if ($isRu) {
                     New-UnicodeString @(0x041D,0x0430,0x0020,0x043E,0x0442,0x043A,0x0440,0x044B,0x0442,0x043E,0x043C,0x0020,0x0447,0x0435,0x0440,0x0442,0x0435,0x0436,0x0435,0x0020,0x043D,0x0435,0x0020,0x043D,0x0430,0x0439,0x0434,0x0435,0x043D,0x043E,0x0020,0x043F,0x043E,0x0437,0x0438,0x0446,0x0438,0x043E,0x043D,0x043D,0x044B,0x0445,0x0020,0x0432,0x044B,0x043D,0x043E,0x0441,0x043E,0x043A,0x0020,0x0028,0x0042,0x004F,0x004D,0x0020,0x0042,0x0061,0x006C,0x006C,0x006F,0x006F,0x006E,0x0073,0x0029,0x002E)
                 } else { "No BOM balloons were found on the open drawing." }
-                Show-ThemedMessageDialog -Message (Get-LocStr $dl "BalloonsNoBalloonsFound" $fbNone) -Title $dlgTitle -Buttons "OK" -Kind "Warning" | Out-Null
+                Show-ThemedMessageDialog -Message (Get-LocStr $dl "BalloonsNoBalloonsFound" $fbNone) -Title $dlgTitle -Buttons "OK" -Kind "Warning" -ShowOverExternal $true | Out-Null
             }
             return $true
         }
@@ -8396,9 +8873,15 @@ function Invoke-SyncDrawingBalloons([string]$targetDrawingPath = "", [bool]$inte
         $txtCadStatus.Text = [string]::Format((Get-LocStr $st "BalloonsUpdatedFmt" $fbStatFmt), $upd, $unch, $unm)
 
         if ($interactive) {
-            $sumFmt = Get-LocStr $dl "BalloonsSummaryFmt" "Drawing: {0}`nBalloons inspected: {1}`nUpdated: {2}`nUnchanged: {3}`nUnmatched: {4}"
-            $sumMsg = [string]::Format($sumFmt, $outDrw, $insp, $upd, $unch, $unm)
-            Show-ThemedMessageDialog -Message $sumMsg -Title $dlgTitle -Buttons "OK" -Kind "Info" | Out-Null
+            $fbAllPlaced = if ($isRu) {
+                (New-UnicodeString @(0x0412,0x0441,0x0435,0x0020,0x043F,0x043E,0x0437,0x0438,0x0446,0x0438,0x0438,0x0020,0x0441,0x043F,0x0435,0x0446,0x0438,0x0444,0x0438,0x043A,0x0430,0x0446,0x0438,0x0438,0x0020,0x043F,0x0440,0x043E,0x0441,0x0442,0x0430,0x0432,0x043B,0x0435,0x043D,0x044B,0x0020,0x043D,0x0430,0x0020,0x0447,0x0435,0x0440,0x0442,0x0435,0x0436,0x0435,0x002E)) +
+                "`n`n{0}`n{1} / {2} / {3}"
+            } else {
+                "All specification positions are placed on the drawing.`n`nDrawing: {0}`nBalloons inspected: {1}`nUpdated: {2}`nUnchanged: {3}"
+            }
+            $sumFmt = Get-LocStr $dl "BalloonsAllPlacedFmt" $fbAllPlaced
+            $sumMsg = [string]::Format($sumFmt, $outDrw, $insp, $upd, $unch)
+            Show-ThemedMessageDialog -Message $sumMsg -Title $dlgTitle -Buttons "OK" -Kind "Info" -ShowOverExternal $true | Out-Null
         }
         return $true
     }
@@ -8416,7 +8899,7 @@ function Invoke-SyncDrawingBalloons([string]$targetDrawingPath = "", [bool]$inte
             $errFmt = Get-LocStr $dl "BalloonsErrorFmt" "Failed to update drawing balloons: {0}"
             $displayErr = [string]::Format($errFmt, $(if ($errMsg) { $errMsg } else { $errCode }))
         }
-        Show-ThemedMessageDialog -Message $displayErr -Title $dlgTitle -Buttons "OK" -Kind "Warning" | Out-Null
+        Show-ThemedMessageDialog -Message $displayErr -Title $dlgTitle -Buttons "OK" -Kind "Warning" -ShowOverExternal:$fromSolidWorks | Out-Null
     }
     return $false
 }
@@ -8427,7 +8910,7 @@ $btnReadSw.Add_Click({
 
 $btnRefreshDrw.Add_Click({
     Update-SheetView $true
-    Invoke-SyncDrawingBalloons "" $true | Out-Null
+    Invoke-SyncDrawingBalloons "" $true $false | Out-Null
 })
 
 $btnSettings.Add_Click({
@@ -8724,35 +9207,6 @@ $window.Add_Activated({
     Update-CadStatus
 })
 
-if ($null -ne $pnlSwStatus) {
-    $pnlSwStatus.Add_MouseDown({
-        Update-CadStatus
-        if ($txtSwStatus.Text -match "не запущен") {
-            $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
-            $t = Get-LocStr $dl "SwNotRunningTitle" "SolidWorks"
-            $m = Get-LocStr $dl "SwNotRunningBody" "SolidWorks is not running. Launch SolidWorks (2020-2026+) and open an assembly (.sldasm) or drawing (.slddrw)."
-            Show-ThemedMessageDialog -Message $m -Title $t -Buttons "OK" -Kind "Info" | Out-Null
-        }
-    })
-}
-
-if ($null -ne $pnlAddinStatus) {
-    $pnlAddinStatus.Add_MouseDown({
-        Update-CadStatus
-        if ($txtAddinStatus.Text -match "не загружен") {
-            $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
-            $t = Get-LocStr $dl "AddinNotLoadedTitle" "SolidWorks Add-In"
-            $m = Get-LocStr $dl "AddinNotLoadedBody" "SolidWorks is open, but the SW-Specification add-in is not enabled in Tools -> Add-Ins."
-            Show-ThemedMessageDialog -Message $m -Title $t -Buttons "OK" -Kind "Info" | Out-Null
-        } elseif ($txtAddinStatus.Text -match "не активен") {
-            $dl = if ($script:lang -and $script:lang.PSObject.Properties["Dialogs"]) { $script:lang.Dialogs } else { $null }
-            $t = Get-LocStr $dl "AddinRegisteredTitle" "SW-Specification"
-            $m = Get-LocStr $dl "AddinRegisteredBody" "The SW-Specification add-in loads automatically when SolidWorks starts."
-            Show-ThemedMessageDialog -Message $m -Title $t -Buttons "OK" -Kind "Info" | Out-Null
-        }
-    })
-}
-
 if ($null -ne $btnRefreshStatus) {
     $btnRefreshStatus.Add_MouseDown({
         Update-CadStatus
@@ -8776,9 +9230,12 @@ $window.Add_Closed({
 
 $window.Add_Loaded({
     Write-AppLog "INFO " "App" "MainWindow loaded and displayed."
+    if ($script:IsSyncDrawingOnlyStartup) {
+        try { $window.Hide() } catch {}
+    }
     Update-CadStatus
 
-    # IPC Command Listener (Single-instance communication for 'Передать данные в спецификацию')
+    # IPC Command Listener (Single-instance communication for SolidWorks commands)
     $script:IpcTimer = New-Object System.Windows.Threading.DispatcherTimer
     $script:IpcTimer.Interval = [TimeSpan]::FromMilliseconds(350)
     $script:IpcTimer.Add_Tick({
@@ -8790,29 +9247,33 @@ $window.Add_Loaded({
                 if ($raw) {
                     $ipcCmd = $raw | ConvertFrom-Json
                     Write-AppLog "INFO " "IPC" "Received IPC command: action=$($ipcCmd.action), targetPath=$($ipcCmd.targetPath)"
-                    
-                    if ($window.WindowState -eq [System.Windows.WindowState]::Minimized) {
-                        $window.WindowState = [System.Windows.WindowState]::Normal
-                    }
-                    $window.Activate()
-                    $window.Focus()
-                    Update-CadStatus
 
-                    if ($ipcCmd.action -eq "load-transfer") {
-                        Invoke-LoadCadTransfer $ipcCmd.targetPath
-                    } elseif ($ipcCmd.action -eq "read-assembly") {
-                        Invoke-ReadFromSolidWorks $ipcCmd.targetPath
-                    } elseif ($ipcCmd.action -eq "sync-drawing") {
-                        Invoke-SyncDrawingBalloons ([string]$ipcCmd.targetPath) $true | Out-Null
-                    } elseif ($ipcCmd.action -eq "open-spec" -and $ipcCmd.targetPath -and (Test-Path $ipcCmd.targetPath)) {
-                        if ($ipcCmd.targetPath.EndsWith(".json", [System.StringComparison]::OrdinalIgnoreCase) -and ($ipcCmd.targetPath -match "cad_transfer" -or $ipcCmd.targetPath -match "transfer")) {
+                    if ($ipcCmd.action -eq "sync-drawing") {
+                        # Never restore/activate/focus main SWSpec window during drawing balloon sync
+                        Update-CadStatus
+                        Invoke-SyncDrawingBalloons ([string]$ipcCmd.targetPath) $true $true | Out-Null
+                    } else {
+                        if ($window.WindowState -eq [System.Windows.WindowState]::Minimized) {
+                            $window.WindowState = [System.Windows.WindowState]::Normal
+                        }
+                        $window.Activate()
+                        $window.Focus()
+                        Update-CadStatus
+
+                        if ($ipcCmd.action -eq "load-transfer") {
                             Invoke-LoadCadTransfer $ipcCmd.targetPath
-                        } else {
-                            try {
-                                Import-SwSpecFile $ipcCmd.targetPath
-                                if ($mainTabs.SelectedItem -eq $tabSheet) { Update-SheetView $true }
-                            } catch {
-                                Write-AppLog "ERROR" "IPC" "Failed to open spec file from IPC: $_"
+                        } elseif ($ipcCmd.action -eq "read-assembly") {
+                            Invoke-ReadFromSolidWorks $ipcCmd.targetPath
+                        } elseif ($ipcCmd.action -eq "open-spec" -and $ipcCmd.targetPath -and (Test-Path $ipcCmd.targetPath)) {
+                            if ($ipcCmd.targetPath.EndsWith(".json", [System.StringComparison]::OrdinalIgnoreCase) -and ($ipcCmd.targetPath -match "cad_transfer" -or $ipcCmd.targetPath -match "transfer")) {
+                                Invoke-LoadCadTransfer $ipcCmd.targetPath
+                            } else {
+                                try {
+                                    Import-SwSpecFile $ipcCmd.targetPath
+                                    if ($mainTabs.SelectedItem -eq $tabSheet) { Update-SheetView $true }
+                                } catch {
+                                    Write-AppLog "ERROR" "IPC" "Failed to open spec file from IPC: $_"
+                                }
                             }
                         }
                     }
@@ -8841,7 +9302,14 @@ $window.Add_Loaded({
     } elseif ($script:RunSyncDrawingOnLoad -or $clArgs -contains "--sync-drawing" -or $clArgs -contains "-sync-drawing" -or $clArgs -contains "/sync-drawing") {
         Write-AppLog "INFO " "App" "Auto-syncing drawing balloons as requested by command line arguments ($($clArgs -join ' ')), target='$($script:TargetDrawingPath)'."
         $window.Dispatcher.BeginInvoke([Action]{
-            Invoke-SyncDrawingBalloons $script:TargetDrawingPath $true | Out-Null
+            try {
+                try { [SWSpecCadHelper]::ActivateSolidWorksWindow($null) | Out-Null } catch {}
+                Invoke-SyncDrawingBalloons $script:TargetDrawingPath $true $true | Out-Null
+            } finally {
+                if ($script:IsSyncDrawingOnlyStartup) {
+                    try { $window.Close() } catch {}
+                }
+            }
         }, [System.Windows.Threading.DispatcherPriority]::Background)
     }
 

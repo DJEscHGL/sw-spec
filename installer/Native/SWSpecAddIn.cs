@@ -224,6 +224,7 @@ namespace SWSpec.AddIn
         string GetAssemblySnapshotForConfigsJson(string configsCsv);
         bool ExtractSnapshotToFile(string outputPath, string configsCsv);
         string UpdateDrawingBalloonsJson(string payloadJson);
+        bool BringSolidWorksToForeground();
     }
 
     [Guid("4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10")]
@@ -243,6 +244,30 @@ namespace SWSpec.AddIn
         private Thread _pipeThread;
         private volatile bool _pipeRunning;
         private string _activePipeName = BasePipeName;
+
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool BringWindowToTop(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32.dll")]
+        private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+        [DllImport("user32.dll")]
+        private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
 
         public bool IsLoaded() { return true; }
         public string GetVersion() { return "1.0.0"; }
@@ -295,6 +320,85 @@ namespace SWSpec.AddIn
             {
                 return UpdateDrawingBalloonsJsonInternal(payloadJson);
             }, 30000);
+        }
+
+        private IntPtr GetSolidWorksMainWindowHandle()
+        {
+            IntPtr hwnd = IntPtr.Zero;
+            if (_swApp != null)
+            {
+                try
+                {
+                    IFrame frame = _swApp.IFrameObject() as IFrame;
+                    if (frame == null) frame = _swApp.Frame() as IFrame;
+                    if (frame != null)
+                    {
+                        try
+                        {
+                            long h64 = frame.GetHWndx64();
+                            if (h64 != 0L) hwnd = new IntPtr(h64);
+                        }
+                        catch { }
+
+                        if (hwnd == IntPtr.Zero)
+                        {
+                            int rawHwnd = frame.GetHWnd();
+                            if (rawHwnd != 0) hwnd = new IntPtr(rawHwnd);
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            if (hwnd == IntPtr.Zero)
+            {
+                try { hwnd = Process.GetCurrentProcess().MainWindowHandle; } catch { }
+            }
+            return hwnd;
+        }
+
+        [ComVisible(true)]
+        public bool BringSolidWorksToForeground()
+        {
+            try
+            {
+                IntPtr swHwnd = GetSolidWorksMainWindowHandle();
+                if (swHwnd == IntPtr.Zero) return false;
+
+                if (IsIconic(swHwnd))
+                {
+                    ShowWindow(swHwnd, 9); // SW_RESTORE
+                }
+                else
+                {
+                    ShowWindow(swHwnd, 5); // SW_SHOW
+                }
+
+                BringWindowToTop(swHwnd);
+                IntPtr foreHwnd = GetForegroundWindow();
+                if (foreHwnd != swHwnd)
+                {
+                    uint forePid;
+                    uint foreThread = (foreHwnd != IntPtr.Zero) ? GetWindowThreadProcessId(foreHwnd, out forePid) : 0;
+                    uint currentThread = GetCurrentThreadId();
+                    if (foreThread != 0 && foreThread != currentThread)
+                    {
+                        AttachThreadInput(currentThread, foreThread, true);
+                        SetForegroundWindow(swHwnd);
+                        AttachThreadInput(currentThread, foreThread, false);
+                    }
+                    else
+                    {
+                        SetForegroundWindow(swHwnd);
+                    }
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                AddInLogger.Warn("AddIn", "BringSolidWorksToForeground failed: " + ex.Message);
+                return false;
+            }
         }
 
         private static List<string> SplitCsvConfigs(string configsCsv)
@@ -583,6 +687,101 @@ namespace SWSpec.AddIn
             }
         }
 
+        private sealed class MissingBalloonItem
+        {
+            public string Pos = "";
+            public string Designation = "";
+            public string Name = "";
+            public int OriginalIndex;
+        }
+
+        private static int CompareMissingItemsByPos(MissingBalloonItem a, MissingBalloonItem b)
+        {
+            if (ReferenceEquals(a, b)) return 0;
+            if (a == null) return -1;
+            if (b == null) return 1;
+
+            int numA, numB;
+            bool isNumA = int.TryParse(a.Pos, out numA);
+            bool isNumB = int.TryParse(b.Pos, out numB);
+            if (isNumA && isNumB)
+            {
+                int cmpNum = numA.CompareTo(numB);
+                if (cmpNum != 0) return cmpNum;
+            }
+            else if (isNumA != isNumB)
+            {
+                return isNumA ? -1 : 1;
+            }
+            else
+            {
+                int cmpStr = string.Compare(a.Pos, b.Pos, StringComparison.OrdinalIgnoreCase);
+                if (cmpStr != 0) return cmpStr;
+            }
+
+            return a.OriginalIndex.CompareTo(b.OriginalIndex);
+        }
+
+        private static List<MissingBalloonItem> CollectMissingItems(List<BalloonTargetItem> items, HashSet<string> matchedPositions)
+        {
+            List<MissingBalloonItem> missing = new List<MissingBalloonItem>();
+            if (items == null || items.Count == 0) return missing;
+
+            HashSet<string> seenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < items.Count; i++)
+            {
+                BalloonTargetItem it = items[i];
+                if (it == null) continue;
+
+                string pos = (it.Pos ?? "").Trim();
+                if (string.IsNullOrEmpty(pos)) continue;
+
+                if (matchedPositions != null && matchedPositions.Contains(pos)) continue;
+
+                string desig = (it.Designation ?? "").Trim();
+                string name = (it.Name ?? "").Trim();
+                string dedupKey = pos + "|" + desig + "|" + name;
+                if (!seenKeys.Add(dedupKey)) continue;
+
+                MissingBalloonItem mi = new MissingBalloonItem();
+                mi.Pos = pos;
+                mi.Designation = desig;
+                mi.Name = name;
+                mi.OriginalIndex = missing.Count;
+                missing.Add(mi);
+            }
+
+            if (missing.Count > 1)
+            {
+                missing.Sort(CompareMissingItemsByPos);
+            }
+
+            return missing;
+        }
+
+        private static string BuildMissingItemsJson(List<MissingBalloonItem> missingItems)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append("[");
+            if (missingItems != null)
+            {
+                for (int i = 0; i < missingItems.Count; i++)
+                {
+                    if (i > 0) sb.Append(",");
+                    MissingBalloonItem m = missingItems[i];
+                    sb.Append("{\"Pos\":\"");
+                    sb.Append(EscapeJson(m.Pos));
+                    sb.Append("\",\"Designation\":\"");
+                    sb.Append(EscapeJson(m.Designation));
+                    sb.Append("\",\"Name\":\"");
+                    sb.Append(EscapeJson(m.Name));
+                    sb.Append("\"}");
+                }
+            }
+            sb.Append("]");
+            return sb.ToString();
+        }
+
         private string UpdateDrawingBalloonsJsonInternal(string payloadJson)
         {
             try
@@ -615,78 +814,7 @@ namespace SWSpec.AddIn
                     return "{\"Ok\":false,\"Error\":\"NO_DRAWING\",\"Message\":\"В SolidWorks не найден активный или связанный открытый чертеж (.slddrw).\"}";
                 }
 
-                string drawingPath = SafeGetModelPath(drawingModel);
-                IDrawingDoc drawingDoc = (IDrawingDoc)drawingModel;
-                string originalSheetName = SafeGetCurrentSheetName(drawingDoc);
-                List<string> sheetNames = GetDrawingSheetNames(drawingDoc);
-                Dictionary<string, CachedCompProps> propCache = new Dictionary<string, CachedCompProps>(StringComparer.OrdinalIgnoreCase);
-
-                int inspected = 0;
-                int updated = 0;
-                int unchanged = 0;
-                int unmatched = 0;
-
-                try
-                {
-                    for (int s = 0; s < sheetNames.Count; s++)
-                    {
-                        string sheetName = sheetNames[s];
-                        if (!string.IsNullOrEmpty(sheetName))
-                        {
-                            string curSheet = SafeGetCurrentSheetName(drawingDoc);
-                            if (!string.Equals(curSheet, sheetName, StringComparison.Ordinal))
-                            {
-                                try
-                                {
-                                    drawingDoc.ActivateSheet(sheetName);
-                                }
-                                catch (COMException exSheet)
-                                {
-                                    AddInLogger.Warn("Balloons", "Could not activate sheet '" + sheetName + "': " + exSheet.Message);
-                                    continue;
-                                }
-                            }
-                        }
-
-                        ProcessActiveSheetBalloons(
-                            drawingDoc,
-                            lookup,
-                            propCache,
-                            ref inspected,
-                            ref updated,
-                            ref unchanged,
-                            ref unmatched);
-                    }
-                }
-                finally
-                {
-                    if (!string.IsNullOrEmpty(originalSheetName))
-                    {
-                        try
-                        {
-                            string curSheet = SafeGetCurrentSheetName(drawingDoc);
-                            if (!string.Equals(curSheet, originalSheetName, StringComparison.Ordinal))
-                            {
-                                drawingDoc.ActivateSheet(originalSheetName);
-                            }
-                        }
-                        catch { }
-                    }
-                }
-
-                try { drawingModel.GraphicsRedraw2(); } catch { }
-
-                string msg = string.Format(
-                    "Выноски чертежа обработаны: проверено {0}, обновлено {1}, без изменений {2}, не сопоставлено {3}.",
-                    inspected, updated, unchanged, unmatched);
-
-                AddInLogger.Info("Balloons", string.Format(
-                    "UpdateDrawingBalloons completed on '{0}': inspected={1}, updated={2}, unchanged={3}, unmatched={4}",
-                    drawingPath, inspected, updated, unchanged, unmatched));
-
-                return string.Format(
-                    "{{\"Ok\":true,\"DrawingPath\":\"{0}\",\"Inspected\":{1},\"Updated\":{2},\"Unchanged\":{3},\"Unmatched\":{4},\"Message\":\"{5}\"}}",
-                    EscapeJson(drawingPath), inspected, updated, unchanged, unmatched, EscapeJson(msg));
+                return UpdateBalloonsCore(drawingModel, payload, lookup);
             }
             catch (Exception ex)
             {
@@ -695,10 +823,97 @@ namespace SWSpec.AddIn
             }
         }
 
+        private string UpdateBalloonsCore(ModelDoc2 drawingModel, UpdateBalloonPayload payload, BalloonLookupIndex lookup)
+        {
+            string drawingPath = SafeGetModelPath(drawingModel);
+            IDrawingDoc drawingDoc = (IDrawingDoc)drawingModel;
+            string originalSheetName = SafeGetCurrentSheetName(drawingDoc);
+            List<string> sheetNames = GetDrawingSheetNames(drawingDoc);
+            Dictionary<string, CachedCompProps> propCache = new Dictionary<string, CachedCompProps>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> matchedPositions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            int inspected = 0;
+            int updated = 0;
+            int unchanged = 0;
+            int unmatched = 0;
+
+            try
+            {
+                for (int s = 0; s < sheetNames.Count; s++)
+                {
+                    string sheetName = sheetNames[s];
+                    if (!string.IsNullOrEmpty(sheetName))
+                    {
+                        string curSheet = SafeGetCurrentSheetName(drawingDoc);
+                        if (!string.Equals(curSheet, sheetName, StringComparison.Ordinal))
+                        {
+                            try
+                            {
+                                drawingDoc.ActivateSheet(sheetName);
+                            }
+                            catch (COMException exSheet)
+                            {
+                                AddInLogger.Warn("Balloons", "Could not activate sheet '" + sheetName + "': " + exSheet.Message);
+                                continue;
+                            }
+                        }
+                    }
+
+                    ProcessActiveSheetBalloons(
+                        drawingDoc,
+                        lookup,
+                        propCache,
+                        matchedPositions,
+                        ref inspected,
+                        ref updated,
+                        ref unchanged,
+                        ref unmatched);
+                }
+            }
+            finally
+            {
+                if (!string.IsNullOrEmpty(originalSheetName))
+                {
+                    try
+                    {
+                        string curSheet = SafeGetCurrentSheetName(drawingDoc);
+                        if (!string.Equals(curSheet, originalSheetName, StringComparison.Ordinal))
+                        {
+                            drawingDoc.ActivateSheet(originalSheetName);
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            try { drawingModel.GraphicsRedraw2(); } catch { }
+
+            if (payload.FromApp || payload.BringToFront)
+            {
+                BringSolidWorksToForeground();
+            }
+
+            List<MissingBalloonItem> missingItems = CollectMissingItems(payload.Items, matchedPositions);
+            string missingJson = BuildMissingItemsJson(missingItems);
+
+            string msg = string.Format(
+                "Выноски чертежа обработаны: проверено {0}, обновлено {1}, без изменений {2}, не сопоставлено {3}.",
+                inspected, updated, unchanged, unmatched);
+
+            AddInLogger.Info("Balloons", string.Format(
+                "UpdateDrawingBalloons completed on '{0}': inspected={1}, updated={2}, unchanged={3}, unmatched={4}, missing={5}",
+                drawingPath, inspected, updated, unchanged, unmatched, missingItems.Count));
+
+            return string.Format(
+                "{{\"Ok\":true,\"DrawingPath\":\"{0}\",\"Inspected\":{1},\"Updated\":{2},\"Unchanged\":{3},\"Unmatched\":{4},\"MissingItems\":{5},\"Message\":\"{6}\"}}",
+                EscapeJson(drawingPath), inspected, updated, unchanged, unmatched, missingJson, EscapeJson(msg));
+        }
+
         private void ProcessActiveSheetBalloons(
             IDrawingDoc drawingDoc,
             BalloonLookupIndex lookup,
             Dictionary<string, CachedCompProps> propCache,
+            HashSet<string> matchedPositions,
             ref int inspected,
             ref int updated,
             ref int unchanged,
@@ -730,6 +945,11 @@ namespace SWSpec.AddIn
                             {
                                 unmatched++;
                                 continue;
+                            }
+
+                            if (matchedPositions != null)
+                            {
+                                matchedPositions.Add(targetPosition.Trim());
                             }
 
                             string currentUpper = SafeGetBomBalloonText(note, true);
@@ -1813,6 +2033,15 @@ namespace SWSpec.AddIn
                 }, 30000);
             }
 
+            if (cmdUpper == "BRING_TO_FRONT")
+            {
+                return ExecuteOnSwUiThread(delegate
+                {
+                    bool brought = BringSolidWorksToForeground();
+                    return brought ? "{\"Ok\":true}" : "{\"Ok\":false,\"Error\":\"HWND_NOT_FOUND\"}";
+                }, 5000);
+            }
+
             return "{\"Ok\":false,\"Error\":\"UNKNOWN_COMMAND\",\"Message\":\"" + EscapeJson(cmd) + "\"}";
         }
 
@@ -2244,6 +2473,8 @@ namespace SWSpec.AddIn
         {
             public string DrawingPath = "";
             public string AssemblyPath = "";
+            public bool FromApp = false;
+            public bool BringToFront = false;
             public List<BalloonTargetItem> Items = new List<BalloonTargetItem>();
         }
 
@@ -2333,6 +2564,14 @@ namespace SWSpec.AddIn
                 else if (string.Equals(key, "assemblyPath", StringComparison.OrdinalIgnoreCase))
                 {
                     payload.AssemblyPath = ReadJsonTokenString(json, ref pos);
+                }
+                else if (string.Equals(key, "fromApp", StringComparison.OrdinalIgnoreCase))
+                {
+                    payload.FromApp = string.Equals(ReadJsonTokenString(json, ref pos), "true", StringComparison.OrdinalIgnoreCase);
+                }
+                else if (string.Equals(key, "bringToFront", StringComparison.OrdinalIgnoreCase))
+                {
+                    payload.BringToFront = string.Equals(ReadJsonTokenString(json, ref pos), "true", StringComparison.OrdinalIgnoreCase);
                 }
                 else if (string.Equals(key, "items", StringComparison.OrdinalIgnoreCase))
                 {
@@ -3203,7 +3442,9 @@ namespace SWSpec.AddIn
                     string args = !string.IsNullOrEmpty(drawingPath) ? "--sync-drawing \"" + drawingPath + "\"" : "--sync-drawing";
                     ProcessStartInfo psi = new ProcessStartInfo(exe, args)
                     {
-                        WorkingDirectory = Path.GetDirectoryName(exe)
+                        WorkingDirectory = Path.GetDirectoryName(exe),
+                        WindowStyle = ProcessWindowStyle.Hidden,
+                        CreateNoWindow = true
                     };
                     Process p = Process.Start(psi);
                     AddInLogger.Info("AddIn", "Started SWSpec.exe with " + args + " (single-instance launcher handles IPC or fresh start). PID=" + (p != null ? p.Id : -1));
