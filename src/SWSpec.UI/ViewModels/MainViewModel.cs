@@ -1215,7 +1215,9 @@ public class MainViewModel : ViewModelBase
         }
 
         var targetVersion = AvailableUpdateResult.LatestVersion;
-        var downloadUrl = AvailableUpdateResult.DownloadUrl;
+        var downloadUrl = !string.IsNullOrWhiteSpace(AvailableUpdateResult.UpdatePackageUrl)
+            ? AvailableUpdateResult.UpdatePackageUrl
+            : AvailableUpdateResult.DownloadUrl;
 
         if (string.IsNullOrWhiteSpace(downloadUrl))
         {
@@ -1227,7 +1229,11 @@ public class MainViewModel : ViewModelBase
             return;
         }
 
-        var tempZipPath = Path.Combine(Path.GetTempPath(), $"swspec_update_{targetVersion}.zip");
+        var cleanPathUrl = downloadUrl.Split('?', '#')[0];
+        var isInstallerExe = cleanPathUrl.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+        var tempPackagePath = Path.Combine(
+            Path.GetTempPath(),
+            isInstallerExe ? $"SWSpec_Setup_{targetVersion}.exe" : $"swspec_update_{targetVersion}.zip");
 
         try
         {
@@ -1242,7 +1248,7 @@ public class MainViewModel : ViewModelBase
 
                 var totalBytes = response.Content.Headers.ContentLength;
                 await using var contentStream = await response.Content.ReadAsStreamAsync().ConfigureAwait(true);
-                await using var fileStream = new FileStream(tempZipPath, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true);
+                await using var fileStream = new FileStream(tempPackagePath, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true);
 
                 var buffer = new byte[8192];
                 long totalRead = 0;
@@ -1261,16 +1267,31 @@ public class MainViewModel : ViewModelBase
                 }
             }
 
+            var appDir = AppContext.BaseDirectory.TrimEnd('\\', '/');
+
+            if (isInstallerExe)
+            {
+                StatusMessage = "Загружен установщик обновления. Запуск...";
+                var setupPsi = new ProcessStartInfo
+                {
+                    FileName = tempPackagePath,
+                    Arguments = $"/dir=\"{appDir}\"",
+                    UseShellExecute = true
+                };
+                Process.Start(setupPsi);
+                Application.Current?.Shutdown();
+                return;
+            }
+
             StatusMessage = "Пакет обновления загружен. Запуск программы обновления...";
 
-            var appDir = AppContext.BaseDirectory.TrimEnd('\\', '/');
             var curVer = GetCurrentAppVersion();
             var updaterExe = FindUpdaterExecutable();
 
             if (!File.Exists(updaterExe))
             {
                 ThemedMessageDialog.Show(
-                    $"Пакет обновления успешно загружен:\n{tempZipPath}\n\n" +
+                    $"Пакет обновления успешно загружен:\n{tempPackagePath}\n\n" +
                     $"Программа установки SWSpec.Updater.exe не найдена по пути:\n{updaterExe}\n\n" +
                     "Вы можете обновить приложение вручную, распаковав архив в каталог программы.",
                     "Обновление SW-Specification",
@@ -1282,9 +1303,13 @@ public class MainViewModel : ViewModelBase
             var psi = new ProcessStartInfo
             {
                 FileName = updaterExe,
-                Arguments = $"--target-dir \"{appDir}\" --package \"{tempZipPath}\" --current-version \"{curVer}\" --new-version \"{targetVersion}\" --auto-restart",
+                Arguments = $"--target-dir \"{appDir}\" --package \"{tempPackagePath}\" --current-version \"{curVer}\" --new-version \"{targetVersion}\" --auto-restart",
                 UseShellExecute = true
             };
+            if (!CanWriteToDirectory(appDir))
+            {
+                psi.Verb = "runas";
+            }
 
             Process.Start(psi);
             Application.Current?.Shutdown();
@@ -1361,6 +1386,22 @@ public class MainViewModel : ViewModelBase
         }
 
         return directPath;
+    }
+
+    private static bool CanWriteToDirectory(string directoryPath)
+    {
+        try
+        {
+            var probePath = Path.Combine(directoryPath, $".swspec_write_probe_{Guid.NewGuid():N}");
+            using (File.Create(probePath, 1, FileOptions.DeleteOnClose))
+            {
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     #endregion

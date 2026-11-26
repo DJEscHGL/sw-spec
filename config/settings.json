@@ -10,9 +10,9 @@
     "AutoCheckOnStartup": true,
     "CheckFrequencyDays": 1,
     "LastCheckDate": null,
-    "RepositoryOwner": "",
-    "RepositoryName": "",
-    "UpdateChannel": "stable"
+    "RepositoryOwner": "DJEscHGL",
+    "RepositoryName": "sw-spec",
+    "UpdateChannel": "prerelease"
   },
   "Pagination": {
     "EmptyLinesAfterHeader": 1,

@@ -20,8 +20,26 @@ namespace SWSpec.Installer
     public class SetupApp : Application
     {
         private const string AppTitle = "SW-Specification";
-        private const string AppVersion = "0.2.0-alpha";
+        private static readonly string AppVersion = ResolveAppVersion();
         private const string AddInGuid = "4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10";
+
+        private static string ResolveAppVersion()
+        {
+            try
+            {
+                var attr = Assembly.GetExecutingAssembly()
+                    .GetCustomAttribute<AssemblyInformationalVersionAttribute>();
+                if (attr != null && !string.IsNullOrWhiteSpace(attr.InformationalVersion))
+                {
+                    var plusIdx = attr.InformationalVersion.IndexOf('+');
+                    return plusIdx > 0
+                        ? attr.InformationalVersion.Substring(0, plusIdx)
+                        : attr.InformationalVersion;
+                }
+            }
+            catch { }
+            return "1.0.0-alpha";
+        }
 
         [DllImport("gdi32.dll", EntryPoint = "AddFontResourceW", SetLastError = true)]
         private static extern int AddFontResource([In, MarshalAs(UnmanagedType.LPWStr)] string lpFileName);

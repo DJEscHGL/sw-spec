@@ -191,7 +191,48 @@ public sealed class MaterialsAndConfigTests
         result.IsUpdateAvailable.Should().BeTrue();
         result.LatestVersion.Should().Be("1.2.0");
         result.DownloadUrl.Should().Be("https://example.invalid/SWSpec_Setup.exe");
+        result.UpdatePackageUrl.Should().Be("https://example.invalid/SWSpec.zip");
         result.ReleaseNotes.Should().Contain("групповых бланков");
+    }
+
+    [Fact]
+    public async Task UpdateCheckerService_ShouldSelectUpdateZipForPackageUrl_AndIncludePrereleasesWhenConfigured()
+    {
+        const string fakeReleasesJson = """
+            [
+              {
+                "tag_name": "v1.0.1-alpha",
+                "name": "SW-Specification v1.0.1-alpha",
+                "body": "Исправление автообновления",
+                "html_url": "https://github.com/DJEscHGL/sw-spec/releases/tag/v1.0.1-alpha",
+                "draft": false,
+                "prerelease": true,
+                "assets": [
+                  { "name": "SWSpec_Setup.exe", "browser_download_url": "https://example.invalid/SWSpec_Setup.exe" },
+                  { "name": "SWSpec_Update.zip", "browser_download_url": "https://example.invalid/SWSpec_Update.zip" }
+                ]
+              }
+            ]
+            """;
+
+        using var handler = new StubHttpMessageHandler(HttpStatusCode.OK, fakeReleasesJson);
+        using var client = new HttpClient(handler);
+        var checker = new UpdateCheckerService(client);
+
+        var settings = new UpdateSettings
+        {
+            RepositoryOwner = "DJEscHGL",
+            RepositoryName  = "sw-spec",
+            UpdateChannel   = "prerelease"
+        };
+
+        var result = await checker.CheckForUpdatesAsync("1.0.0-alpha", settings);
+
+        result.IsSuccess.Should().BeTrue();
+        result.IsUpdateAvailable.Should().BeTrue();
+        result.LatestVersion.Should().Be("1.0.1-alpha");
+        result.DownloadUrl.Should().Be("https://example.invalid/SWSpec_Setup.exe");
+        result.UpdatePackageUrl.Should().Be("https://example.invalid/SWSpec_Update.zip");
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler

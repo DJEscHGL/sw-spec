@@ -1,5 +1,7 @@
 # build_native_setup.ps1 - Native Single-File GUI Installer Builder for SW-Specification
 param(
+    [string]$Version = "",
+    [switch]$CreateUpdateZip,
     [switch]$SkipTest
 )
 
@@ -13,6 +15,27 @@ $stageDir  = Join-Path $distDir "payload_stage"
 $zipPath   = Join-Path $distDir "payload.zip"
 $outExe    = Join-Path $distDir "SWSpec_Setup.exe"
 $rootExe   = Join-Path $rootDir "SWSpec_Setup.exe"
+$updateZip = Join-Path $distDir "SWSpec_Update.zip"
+
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    $propsPath = Join-Path $repoDir "Directory.Build.props"
+    if (Test-Path $propsPath) {
+        [xml]$propsXml = Get-Content -Path $propsPath -Raw -Encoding UTF8
+        $Version = $propsXml.Project.PropertyGroup.InformationalVersion
+        if ([string]::IsNullOrWhiteSpace($Version)) {
+            $Version = $propsXml.Project.PropertyGroup.Version
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($Version)) {
+        $Version = "1.0.0-alpha"
+    }
+}
+$Version = $Version.Trim().TrimStart('v', 'V')
+$numericVersion = ($Version -split '[-+]')[0]
+if ($numericVersion -notmatch '^\d+\.\d+\.\d+$') {
+    $numericVersion = "1.0.0"
+}
+$assemblyVersion = "$numericVersion.0"
 
 $csc = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (-not (Test-Path $csc)) {
@@ -45,14 +68,14 @@ if (-not (Test-Path $distDir)) { New-Item -ItemType Directory -Path $distDir -Fo
 New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 
 # 2. Publish native .NET 11 WPF applications (SWSpec.exe & SWSpec.Updater.exe)
-Write-Host "Publishing native .NET 11 SWSpec.App and SWSpec.Updater..." -ForegroundColor Yellow
+Write-Host "Publishing native .NET 11 SWSpec.App and SWSpec.Updater (v$Version)..." -ForegroundColor Yellow
 $appCsproj = Join-Path $repoDir "src\SWSpec.App\SWSpec.App.csproj"
 $updaterCsproj = Join-Path $repoDir "src\SWSpec.Updater\SWSpec.Updater.csproj"
 
-dotnet publish "$appCsproj" -c Release -m:1 --disable-build-servers -o "$stageDir"
+dotnet publish "$appCsproj" -c Release -m:1 --disable-build-servers -p:Version=$numericVersion -p:AssemblyVersion=$assemblyVersion -p:FileVersion=$assemblyVersion -p:InformationalVersion=$Version -o "$stageDir"
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish SWSpec.App failed!" }
 
-dotnet publish "$updaterCsproj" -c Release -m:1 --disable-build-servers -o "$stageDir"
+dotnet publish "$updaterCsproj" -c Release -m:1 --disable-build-servers -p:Version=$numericVersion -p:AssemblyVersion=$assemblyVersion -p:FileVersion=$assemblyVersion -p:InformationalVersion=$Version -o "$stageDir"
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish SWSpec.Updater failed!" }
 
 # Remove debug symbols and unused .NET comhost (we ship the .NET Framework 4.8 COM Add-In below for SolidWorks compatibility)
@@ -97,6 +120,19 @@ if (-not (Test-Path $swInterop)) {
     $swConstInterop = Join-Path $swDefaultDir "SolidWorks.Interop.swconst.dll"
 }
 
+if (-not (Test-Path $swInterop)) {
+    $nugetRoot = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $env:USERPROFILE ".nuget\packages" }
+    if (Test-Path $nugetRoot) {
+        $swInterop = Get-ChildItem -Path (Join-Path $nugetRoot "solidworks.interop.sldworks") -Filter "SolidWorks.Interop.sldworks.dll" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+        $swPubInterop = Get-ChildItem -Path (Join-Path $nugetRoot "solidworks.interop.swpublished") -Filter "SolidWorks.Interop.swpublished.dll" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+        $swConstInterop = Get-ChildItem -Path (Join-Path $nugetRoot "solidworks.interop.swconst") -Filter "SolidWorks.Interop.swconst.dll" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+    }
+}
+
+if (-not ($swInterop -and (Test-Path $swInterop))) {
+    throw "SolidWorks Interop assemblies not found in installer/Native/lib, SolidWorks install directory, or NuGet cache."
+}
+
 $cscArgs = @(
     "/target:library",
     "/optimize+",
@@ -120,10 +156,13 @@ if ($regProc.ExitCode -ne 0) { throw "Failed to generate registry scripts (exit 
 # 6. Populate Payload
 Write-Host "Populating installation payload..." -ForegroundColor Yellow
 
-# Emergency Add-In removal scripts
-Copy-Item -Path (Join-Path $rootDir "unregister_addin.bat") -Destination (Join-Path $stageDir "unregister_addin.bat") -Force
-Copy-Item -Path (Join-Path $rootDir "unregister_addin.ps1") -Destination (Join-Path $stageDir "unregister_addin.ps1") -Force
-Copy-Item -Path (Join-Path $rootDir "unregister_addin.reg") -Destination (Join-Path $stageDir "unregister_addin.reg") -Force
+# Emergency Add-In removal scripts (copy only when present outside repo)
+foreach ($unregName in @("unregister_addin.bat", "unregister_addin.ps1", "unregister_addin.reg")) {
+    $unregSrc = Join-Path $rootDir $unregName
+    if (Test-Path $unregSrc) {
+        Copy-Item -Path $unregSrc -Destination (Join-Path $stageDir $unregName) -Force
+    }
+}
 
 # Icon and Fonts
 Copy-Item -Path $icoPath -Destination (Join-Path $stageDir "SWSpec.ico") -Force
@@ -149,44 +188,83 @@ Copy-Item -Path (Join-Path $repoDir "CHANGELOG.md") -Destination (Join-Path $sta
 Copy-Item -Path (Join-Path $repoDir "README.md") -Destination (Join-Path $stageDir "README.md") -Force
 Copy-Item -Path (Join-Path $repoDir "LICENSE") -Destination (Join-Path $stageDir "LICENSE") -Force
 
-# 7. Compress Payload into payload.zip
+# 7. Compress Payload into payload.zip (and optional SWSpec_Update.zip)
 Write-Host "Compressing payload to archive..." -ForegroundColor Yellow
 [System.Reflection.Assembly]::LoadWithPartialName("System.IO.Compression.FileSystem") | Out-Null
 [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 $zipSizeKb = [math]::Round((Get-Item $zipPath).Length / 1KB, 1)
 Write-Host "Payload archive created: $zipPath ($zipSizeKb KB)" -ForegroundColor Green
 
+if ($CreateUpdateZip) {
+    Write-Host "Creating auto-update package SWSpec_Update.zip..." -ForegroundColor Yellow
+    $updateStage = Join-Path $distDir "update_stage"
+    if (Test-Path $updateStage) { Remove-Item -Path $updateStage -Recurse -Force }
+    New-Item -ItemType Directory -Path $updateStage -Force | Out-Null
+    Copy-Item -Path "$stageDir\*" -Destination $updateStage -Recurse -Force
+
+    $updateUserSettings = Join-Path $updateStage "config\user_settings.json"
+    if (Test-Path $updateUserSettings) { Remove-Item -Path $updateUserSettings -Force -ErrorAction SilentlyContinue }
+    $updateProfilesDir = Join-Path $updateStage "config\profiles"
+    if (Test-Path $updateProfilesDir) {
+        Get-ChildItem -Path $updateProfilesDir -Filter "*.json" | Where-Object { $_.Name -ne "default.json" } | Remove-Item -Force -ErrorAction SilentlyContinue
+    }
+
+    if (Test-Path $updateZip) { Remove-Item -Path $updateZip -Force }
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($updateStage, $updateZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+    Remove-Item -Path $updateStage -Recurse -Force -ErrorAction SilentlyContinue
+    $updateSizeMb = [math]::Round((Get-Item $updateZip).Length / 1MB, 2)
+    Write-Host "Update package created: $updateZip ($updateSizeMb MB)" -ForegroundColor Green
+}
+
 # 8. Compile SWSpec_Setup.exe (Single-file self-extracting GUI installer)
-Write-Host "Compiling SWSpec_Setup.exe..." -ForegroundColor Yellow
+Write-Host "Compiling SWSpec_Setup.exe (v$Version)..." -ForegroundColor Yellow
 $setupCs = Join-Path $scriptDir "SWSpecSetup.cs"
-$cscArgs = @(
-    "/target:winexe",
-    "/optimize+",
-    "/platform:x64",
-    "/win32icon:$icoPath",
-    "/win32manifest:$manifestPath",
-    "/resource:$icoPath,AppIcon",
-    "/resource:$zipPath,Payload",
-    "/r:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationCore.dll",
-    "/r:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationFramework.dll",
-    "/r:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll",
-    "/r:System.Xaml.dll",
-    "/r:System.dll",
-    "/r:System.IO.Compression.dll",
-    "/r:System.IO.Compression.FileSystem.dll",
-    "/r:Microsoft.CSharp.dll",
-    "/out:$outExe",
-    "$setupCs"
-)
-& $csc $cscArgs
-if ($LASTEXITCODE -ne 0) { throw "Compilation of SWSpec_Setup.exe failed!" }
+$versionInfoCs = Join-Path ([System.IO.Path]::GetTempPath()) "SWSpecSetupVersion_$([Guid]::NewGuid().ToString('N').Substring(0,8)).g.cs"
+@"
+using System.Reflection;
+[assembly: AssemblyVersion("$assemblyVersion")]
+[assembly: AssemblyFileVersion("$assemblyVersion")]
+[assembly: AssemblyInformationalVersion("$Version")]
+"@ | Set-Content -Path $versionInfoCs -Encoding UTF8
+
+try {
+    $cscArgs = @(
+        "/target:winexe",
+        "/optimize+",
+        "/platform:x64",
+        "/win32icon:$icoPath",
+        "/win32manifest:$manifestPath",
+        "/resource:$icoPath,AppIcon",
+        "/resource:$zipPath,Payload",
+        "/r:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationCore.dll",
+        "/r:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationFramework.dll",
+        "/r:C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll",
+        "/r:System.Xaml.dll",
+        "/r:System.dll",
+        "/r:System.IO.Compression.dll",
+        "/r:System.IO.Compression.FileSystem.dll",
+        "/r:Microsoft.CSharp.dll",
+        "/out:$outExe",
+        "$setupCs",
+        "$versionInfoCs"
+    )
+    & $csc $cscArgs
+    if ($LASTEXITCODE -ne 0) { throw "Compilation of SWSpec_Setup.exe failed!" }
+}
+finally {
+    if (Test-Path $versionInfoCs) { Remove-Item -Path $versionInfoCs -Force -ErrorAction SilentlyContinue }
+}
 
 $exeSizeKb = [math]::Round((Get-Item $outExe).Length / 1KB, 1)
 Write-Host "Installer executable created successfully: $outExe ($exeSizeKb KB)" -ForegroundColor Green
 
-# 9. Copy to workspace root for quick access
-Copy-Item -Path $outExe -Destination $rootExe -Force
-Write-Host "Copied installer to workspace root: $rootExe" -ForegroundColor Green
+# 9. Copy to workspace root when parent directory differs from repo root
+if ($rootDir -and (Test-Path $rootDir) -and ($rootDir -ne $distDir)) {
+    Copy-Item -Path $outExe -Destination $rootExe -Force -ErrorAction SilentlyContinue
+    if (Test-Path $rootExe) {
+        Write-Host "Copied installer to workspace root: $rootExe" -ForegroundColor Green
+    }
+}
 
 # 10. Clean up staging directory and intermediate zip
 Remove-Item -Path $stageDir -Recurse -Force

@@ -24,6 +24,7 @@ public sealed class UpdateCheckResult
     public string ReleaseNotes { get; init; } = string.Empty;
     public string ReleasePageUrl { get; init; } = string.Empty;
     public string DownloadUrl { get; init; } = string.Empty;
+    public string UpdatePackageUrl { get; init; } = string.Empty;
     public DateTimeOffset? PublishedAt { get; init; }
     public string ErrorMessage { get; init; } = string.Empty;
 
@@ -245,6 +246,7 @@ public sealed class UpdateCheckerService
 
             var isNewer = latestSemVer.CompareTo(currentSemVer) > 0;
             var downloadUrl = SelectBestAssetUrl(selectedRelease.Assets) ?? selectedRelease.HtmlUrl ?? string.Empty;
+            var updatePackageUrl = SelectUpdatePackageUrl(selectedRelease.Assets) ?? string.Empty;
 
             return new UpdateCheckResult
             {
@@ -256,6 +258,7 @@ public sealed class UpdateCheckerService
                 ReleaseNotes      = selectedRelease.Body ?? string.Empty,
                 ReleasePageUrl    = selectedRelease.HtmlUrl ?? string.Empty,
                 DownloadUrl       = downloadUrl,
+                UpdatePackageUrl  = updatePackageUrl,
                 PublishedAt       = selectedRelease.PublishedAt
             };
         }
@@ -294,6 +297,31 @@ public sealed class UpdateCheckerService
         }
 
         return assets.FirstOrDefault(a => !string.IsNullOrWhiteSpace(a.BrowserDownloadUrl))?.BrowserDownloadUrl;
+    }
+
+    private static string? SelectUpdatePackageUrl(List<GitHubAssetDto>? assets)
+    {
+        if (assets == null || assets.Count == 0)
+        {
+            return null;
+        }
+
+        // Предпочитаем архив обновлений SWSpec_Update*.zip, затем любой .zip
+        var namedUpdateZip = assets.FirstOrDefault(a =>
+            !string.IsNullOrWhiteSpace(a.Name) &&
+            a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
+            a.Name.Contains("update", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(a.BrowserDownloadUrl));
+        if (namedUpdateZip != null)
+        {
+            return namedUpdateZip.BrowserDownloadUrl;
+        }
+
+        var anyZip = assets.FirstOrDefault(a =>
+            !string.IsNullOrWhiteSpace(a.Name) &&
+            a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(a.BrowserDownloadUrl));
+        return anyZip?.BrowserDownloadUrl;
     }
 
     private static HttpClient CreateDefaultHttpClient()

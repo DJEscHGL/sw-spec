@@ -15,16 +15,16 @@ jobs:
     - name: Checkout Repository
       uses: actions/checkout@v4
 
-    - name: Setup .NET 8 SDK
+    - name: Setup .NET 11 SDK
       uses: actions/setup-dotnet@v4
       with:
-        dotnet-version: '8.0.x'
+        dotnet-version: '11.0.x'
 
     - name: Restore NuGet Packages
       run: dotnet restore SWSpec.sln
 
     - name: Build Solution
-      run: dotnet build SWSpec.sln --configuration Release --no-restore
+      run: dotnet build SWSpec.sln --configuration Release --no-restore -m:1 --disable-build-servers
 
     - name: Run Unit Tests
-      run: dotnet test SWSpec.sln --configuration Release --no-build --verbosity normal
+      run: dotnet test SWSpec.sln --configuration Release --no-build --verbosity normal -m:1 --disable-build-servers
