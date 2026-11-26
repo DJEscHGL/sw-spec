@@ -1,6 +1,6 @@
 name: Release Packages & Assets
 
-'on':
+on:
   push:
     tags:
       - 'v*'

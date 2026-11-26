@@ -62,8 +62,15 @@ New-Item -ItemType Directory -Path $distDir -Force | Out-Null
 
 # 2. Restore and Build
 Write-Host "`n[2/5] Восстановление зависимостей и сборка решения ($Configuration)..." -ForegroundColor Yellow
+$assetsCheck = Join-Path $repoRoot "tests\SWSpec.Core.Tests\obj\project.assets.json"
 dotnet restore $solution
-if ($LASTEXITCODE -ne 0) { throw "Ошибка восстановления NuGet зависимостей." }
+if ($LASTEXITCODE -ne 0) {
+    if ($env:GITHUB_ACTIONS -ne "true" -and (Test-Path $assetsCheck)) {
+        Write-Warning "dotnet restore не удалось (возможно, локальный firewall). Используем существующий кэш (--no-restore)."
+    } else {
+        throw "Ошибка восстановления NuGet зависимостей."
+    }
+}
 
 dotnet build $solution --configuration $Configuration --no-restore -m:1 --disable-build-servers `
     -p:Version=$numericVersion -p:AssemblyVersion=$assemblyVersion -p:FileVersion=$assemblyVersion -p:InformationalVersion=$Version

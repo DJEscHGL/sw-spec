@@ -11,7 +11,11 @@
   </ItemGroup>
 
   <!-- SolidWorks Interop Assemblies (prefer bundled NoPIA/local DLLs if present) -->
-  <ItemGroup Condition="Exists('..\..\installer\Native\lib\SolidWorks.Interop.sldworks.dll')">
+  <PropertyGroup>
+    <UseBundledSwInterop Condition="Exists('..\..\installer\Native\lib\SolidWorks.Interop.sldworks.dll') AND '$(ForceNuGetInterop)' != 'true'">true</UseBundledSwInterop>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(UseBundledSwInterop)' == 'true'">
     <Reference Include="SolidWorks.Interop.sldworks">
       <HintPath>..\..\installer\Native\lib\SolidWorks.Interop.sldworks.dll</HintPath>
       <EmbedInteropTypes>true</EmbedInteropTypes>
@@ -26,10 +30,10 @@
     </Reference>
   </ItemGroup>
 
-  <ItemGroup Condition="!Exists('..\..\installer\Native\lib\SolidWorks.Interop.sldworks.dll')">
-    <PackageReference Include="SolidWorks.Interop.sldworks" Version="28.1.0" Condition="'$(UseLocalSolidWorksInterop)' != 'true'" />
-    <PackageReference Include="SolidWorks.Interop.swconst" Version="28.1.0" Condition="'$(UseLocalSolidWorksInterop)' != 'true'" />
-    <PackageReference Include="SolidWorks.Interop.swpublished" Version="28.1.0" Condition="'$(UseLocalSolidWorksInterop)' != 'true'" />
+  <ItemGroup Condition="'$(UseBundledSwInterop)' != 'true'">
+    <PackageReference Include="SolidWorks.Interop.sldworks" Version="29.4.1" />
+    <PackageReference Include="SolidWorks.Interop.swconst" Version="29.4.1" />
+    <PackageReference Include="SolidWorks.Interop.swpublished" Version="29.4.1" />
   </ItemGroup>
 
 </Project>
