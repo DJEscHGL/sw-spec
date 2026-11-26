@@ -1,9 +1,18 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Management.Automation;
+using System.Management.Automation.Runspaces;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Win32;
+
+[assembly: AssemblyTitle("SW-Specification")]
+[assembly: AssemblyDescription("SW-Specification")]
+[assembly: AssemblyProduct("SW-Specification")]
+[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyFileVersion("0.2.0.0")]
 
 namespace SWSpec.Launcher
 {
@@ -174,6 +183,7 @@ namespace SWSpec.Launcher
         private static IntPtr FindExistingAppWindow()
         {
             IntPtr foundHwnd = IntPtr.Zero;
+            int currentPid = Process.GetCurrentProcess().Id;
             try
             {
                 EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
@@ -186,20 +196,25 @@ namespace SWSpec.Launcher
                     {
                         uint pid = 0;
                         GetWindowThreadProcessId(hWnd, out pid);
-                        if (pid != 0)
+                        if (pid == 0 || (int)pid == currentPid) return true;
+                        try
                         {
-                            try
+                            Process proc = Process.GetProcessById((int)pid);
+                            string pname = proc.ProcessName ?? "";
+                            if (pname.IndexOf("Setup", StringComparison.OrdinalIgnoreCase) >= 0)
                             {
-                                Process proc = Process.GetProcessById((int)pid);
-                                string pname = proc.ProcessName ?? "";
-                                if (pname.IndexOf("powershell", StringComparison.OrdinalIgnoreCase) < 0 &&
-                                    pname.IndexOf("pwsh", StringComparison.OrdinalIgnoreCase) < 0 &&
-                                    pname.IndexOf("SWSpec", StringComparison.OrdinalIgnoreCase) < 0)
-                                {
-                                    return true;
-                                }
+                                return true;
                             }
-                            catch { }
+                            if (!string.Equals(pname, "SWSpec", StringComparison.OrdinalIgnoreCase) &&
+                                pname.IndexOf("powershell", StringComparison.OrdinalIgnoreCase) < 0 &&
+                                pname.IndexOf("pwsh", StringComparison.OrdinalIgnoreCase) < 0)
+                            {
+                                return true;
+                            }
+                        }
+                        catch
+                        {
+                            return true;
                         }
                         foundHwnd = hWnd;
                         return false;
@@ -403,25 +418,72 @@ namespace SWSpec.Launcher
 
             try { RegisterFileAssociation(baseDir); } catch { }
 
-            string extraArgs = FormatCommandLineArguments(args);
-            ProcessStartInfo psi = new ProcessStartInfo();
-            psi.FileName = "powershell.exe";
-            psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + scriptPath + "\"" + extraArgs;
-            psi.WorkingDirectory = baseDir;
-            psi.UseShellExecute = false;
-            psi.CreateNoWindow = true;
-            psi.WindowStyle = ProcessWindowStyle.Hidden;
-
             try
             {
-                LauncherLogger.Info("Launcher", "Spawning PowerShell runner: " + psi.Arguments);
-                Process p = Process.Start(psi);
-                LauncherLogger.Info("Launcher", "PowerShell process launched successfully. PID=" + (p != null ? p.Id : -1));
+                Environment.CurrentDirectory = baseDir;
+                InitialSessionState iss = InitialSessionState.CreateDefault();
+                iss.AuthorizationManager = new AuthorizationManager("SWSpec");
+
+                using (Runspace runspace = RunspaceFactory.CreateRunspace(iss))
+                {
+                    runspace.ApartmentState = System.Threading.ApartmentState.STA;
+                    runspace.ThreadOptions = PSThreadOptions.UseCurrentThread;
+                    runspace.Open();
+
+                    using (System.Management.Automation.PowerShell ps = System.Management.Automation.PowerShell.Create())
+                    {
+                        ps.Runspace = runspace;
+                        ps.AddCommand(scriptPath);
+                        if (args != null)
+                        {
+                            for (int i = 0; i < args.Length; i++)
+                            {
+                                ps.AddArgument(args[i]);
+                            }
+                        }
+
+                        LauncherLogger.Info("Launcher", "Executing SWSpec.App.ps1 in-process via native host. PID=" + Process.GetCurrentProcess().Id);
+                        ps.Invoke();
+
+                        if (ps.HadErrors && ps.Streams != null && ps.Streams.Error != null && ps.Streams.Error.Count > 0)
+                        {
+                            System.Text.StringBuilder errSb = new System.Text.StringBuilder();
+                            foreach (ErrorRecord er in ps.Streams.Error)
+                            {
+                                if (er != null)
+                                {
+                                    errSb.AppendLine(er.ToString());
+                                    if (!string.IsNullOrEmpty(er.ScriptStackTrace))
+                                    {
+                                        errSb.AppendLine(er.ScriptStackTrace);
+                                    }
+                                }
+                            }
+                            string errText = errSb.ToString().Trim();
+                            if (!string.IsNullOrEmpty(errText))
+                            {
+                                LauncherLogger.Error("Launcher", "Runtime error in SWSpec.App.ps1:\r\n" + errText);
+                                MessageBox.Show("Ошибка выполнения SW-Specification:\n\n" + errText, "SW-Specification", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                                return 1;
+                            }
+                        }
+
+                        try
+                        {
+                            object lastExit = runspace.SessionStateProxy.GetVariable("LASTEXITCODE");
+                            if (lastExit is int && (int)lastExit != 0)
+                            {
+                                return (int)lastExit;
+                            }
+                        }
+                        catch { }
+                    }
+                }
                 return 0;
             }
             catch (Exception ex)
             {
-                LauncherLogger.Error("Launcher", "Failed to start PowerShell process", ex);
+                LauncherLogger.Error("Launcher", "Failed to execute SWSpec.App.ps1 in-process", ex);
                 MessageBox.Show("Ошибка запуска SW-Specification:\n" + ex.Message, "SW-Specification", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
@@ -676,31 +738,6 @@ namespace SWSpec.Launcher
                 if (string.Equals(args[i], flag, StringComparison.OrdinalIgnoreCase)) return true;
             }
             return false;
-        }
-
-        private static string FormatCommandLineArguments(string[] args)
-        {
-            if (args == null || args.Length == 0) return string.Empty;
-            System.Text.StringBuilder sb = new System.Text.StringBuilder();
-            for (int i = 0; i < args.Length; i++)
-            {
-                string arg = args[i];
-                if (string.IsNullOrEmpty(arg))
-                {
-                    sb.Append(" \"\"");
-                    continue;
-                }
-                sb.Append(' ');
-                if (arg.IndexOfAny(new char[] { ' ', '\t', '\"' }) >= 0)
-                {
-                    sb.Append('\"').Append(arg.Replace("\"", "\\\"")).Append('\"');
-                }
-                else
-                {
-                    sb.Append(arg);
-                }
-            }
-            return sb.ToString();
         }
 
         public static void GenerateRegScripts(string outDir)

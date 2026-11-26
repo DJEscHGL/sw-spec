@@ -48,6 +48,11 @@ New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 Write-Host "Compiling SWSpec.exe launcher..." -ForegroundColor Yellow
 $launcherCs = Join-Path $scriptDir "SWSpecLauncher.cs"
 $launcherOut = Join-Path $stageDir "SWSpec.exe"
+$smaPath = [System.Management.Automation.PowerShell].Assembly.Location
+if (-not $smaPath -or -not (Test-Path $smaPath)) {
+    $smaPath = "C:\Windows\Microsoft.NET\assembly\GAC_MSIL\System.Management.Automation\v4.0_3.0.0.0__31bf3856ad364e35\System.Management.Automation.dll"
+}
+
 $cscArgs = @(
     "/target:winexe",
     "/optimize+",
@@ -55,7 +60,7 @@ $cscArgs = @(
     "/win32icon:$icoPath",
     "/win32manifest:$manifestPath",
     "/out:$launcherOut",
-    "/r:System.Windows.Forms.dll,System.Drawing.dll",
+    "/r:System.Windows.Forms.dll,System.Drawing.dll,$smaPath",
     "$launcherCs"
 )
 & $csc $cscArgs

@@ -5047,10 +5047,18 @@ function Show-ThemedMessageDialog(
         $b.IsCancel = $isCanc
         $styleKey = if ($isPrimary) { "ModalPrimaryButton" } else { "ModalSecondaryButton" }
         $b.SetResourceReference([System.Windows.FrameworkElement]::StyleProperty, $styleKey)
+        $b.Tag = [PSCustomObject]@{
+            Result = $resVal
+            Holder = $resultHolder
+            Win    = $msgWin
+        }
         $b.Add_Click({
-            $resultHolder.Result = $resVal
-            $msgWin.Close()
-        }.GetNewClosure())
+            param($sender, $e)
+            if ($null -ne $sender -and $null -ne $sender.Tag) {
+                $sender.Tag.Holder.Result = $sender.Tag.Result
+                $sender.Tag.Win.Close()
+            }
+        })
         [void]$panel.Children.Add($b)
     }
 
@@ -5341,7 +5349,7 @@ function Confirm-DiscardChanges() {
     $res = Show-ThemedMessageDialog -Message $msg -Title $title -Buttons "SaveDontSaveCancel" -Kind "Question"
     if ($res -eq [System.Windows.MessageBoxResult]::Cancel) { return $false }
     if ($res -eq [System.Windows.MessageBoxResult]::Yes) {
-        return (Invoke-SaveDocument $false)
+        return [bool](Invoke-SaveDocument $false)
     }
     return $true
 }
@@ -6356,12 +6364,13 @@ function Show-ConfigurationSelectorDialog(
             param($s, $e)
             $s.Background = [System.Windows.Media.Brushes]::Transparent
         })
+        $itemCard.Tag = $chk
         $itemCard.Add_MouseLeftButtonUp({
             param($s, $e)
-            if (-not ($e.OriginalSource -is [System.Windows.Controls.CheckBox])) {
-                $chk.IsChecked = -not [bool]$chk.IsChecked
+            if (-not ($e.OriginalSource -is [System.Windows.Controls.CheckBox]) -and $null -ne $s -and $null -ne $s.Tag) {
+                $s.Tag.IsChecked = -not [bool]$s.Tag.IsChecked
             }
-        }.GetNewClosure())
+        })
 
         $itemCard.Child = $rowGrid
         $itemsPanel.Children.Add($itemCard) | Out-Null
