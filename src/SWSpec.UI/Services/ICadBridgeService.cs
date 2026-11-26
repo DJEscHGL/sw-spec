@@ -1,0 +1,87 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using SWSpec.Core.Models;
+
+namespace SWSpec.UI.Services;
+
+/// <summary>
+/// Состояние подключения к SolidWorks и внутрипроцессному Add-In.
+/// </summary>
+public sealed record CadConnectionStatus(
+    bool IsSolidWorksOpen,
+    bool IsAddInActive,
+    string SolidWorksVersion = "");
+
+/// <summary>
+/// Метаданные и список конфигураций активной сборки SolidWorks.
+/// </summary>
+public sealed record CadMetadataResponse(
+    bool Ok,
+    string ErrorCode,
+    string ErrorMessage,
+    string FilePath,
+    string ActiveConfiguration,
+    string SolidWorksVersion,
+    IReadOnlyList<string> Configurations);
+
+/// <summary>
+/// Непроставленная позиция спецификации на чертеже SolidWorks.
+/// </summary>
+public sealed record CadBalloonMissingItem(
+    string Pos,
+    string Designation,
+    string Name);
+
+/// <summary>
+/// Результат синхронизации выносок чертежа SolidWorks.
+/// </summary>
+public sealed record CadBalloonSyncResponse(
+    bool Success,
+    string DrawingFilePath,
+    int Inspected,
+    int Updated,
+    int Unchanged,
+    int Unmatched,
+    string Message,
+    IReadOnlyList<CadBalloonMissingItem> MissingItems);
+
+/// <summary>
+/// Результат чтения сборки SolidWorks с поддержкой нескольких конфигураций.
+/// </summary>
+public sealed record CadReadAssemblyResponse(
+    bool Ok,
+    string ErrorCode,
+    string ErrorMessage,
+    SwAssemblySnapshot? PrimarySnapshot,
+    IReadOnlyDictionary<string, SwAssemblySnapshot> SnapshotsByConfig,
+    IReadOnlyList<string> SelectedConfigurations);
+
+/// <summary>
+/// Контракт моста между UI/ViewModel и интеграцией SolidWorks + внешними инструментами (PDF-экспорт).
+/// </summary>
+public interface ICadBridgeService
+{
+    CadConnectionStatus CheckStatus();
+
+    CadMetadataResponse? TryGetMetadata(string? preferredPath = null);
+
+    Task<CadReadAssemblyResponse> ReadAssemblyAsync(
+        string? preferredPath,
+        IReadOnlyList<string>? selectedConfigs,
+        IProgress<(int Current, int Total, string Name)>? progress);
+
+    CadReadAssemblyResponse LoadTransferFile(string transferFilePath);
+
+    Task<CadBalloonSyncResponse> UpdateDrawingBalloonsAsync(
+        SpecificationDocument document,
+        string? targetDrawingPath,
+        bool fromApp);
+
+    (bool Success, string? ErrorMessage) ExportPdf(
+        SpecificationDocument document,
+        string outputPdfPath,
+        string languageCode);
+
+    bool ActivateSolidWorksWindow();
+}

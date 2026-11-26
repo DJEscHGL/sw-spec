@@ -34,7 +34,57 @@ public sealed class SolidWorksAssemblyReader
     /// активную сборку (.SLDASM). Возвращает <c>null</c> и текст причины, если SW не запущен
     /// или активный документ не является сборкой.
     /// </summary>
+    public CadMetadataResult? TryGetMetadataForActiveOrPreferred(string? preferredPath = null)
+    {
+        var pipeClient = new CadPipeClient();
+        var pipeMeta = pipeClient.TryGetMetadata(preferredPath, 1500);
+        if (pipeMeta != null)
+        {
+            return pipeMeta;
+        }
+
+        if (!_connector.IsConnected && !_connector.TryConnect(out _))
+        {
+            return null;
+        }
+
+        var assemblyModel = ResolveAssemblyDocument(preferredPath);
+        if (assemblyModel == null)
+        {
+            return new CadMetadataResult
+            {
+                Ok = false,
+                ErrorCode = "NO_ACTIVE_ASSEMBLY",
+                ErrorMessage = "В SolidWorks не открыта активная сборка (.SLDASM).",
+                SolidWorksVersion = _connector.SolidWorksVersion
+            };
+        }
+
+        var activeConfig = GetActiveConfigurationName(assemblyModel);
+        var allConfigs = GetAllConfigurationNames(assemblyModel, activeConfig);
+        return new CadMetadataResult
+        {
+            Ok = true,
+            FilePath = SafeGetPathName(assemblyModel),
+            ActiveConfiguration = activeConfig,
+            SolidWorksVersion = _connector.SolidWorksVersion,
+            Configurations = allConfigs
+        };
+    }
+
     public SwAssemblySnapshot? TryReadActiveAssembly(out string? errorMessage)
+    {
+        return TryReadActiveAssembly(preferredPath: null, progress: null, out errorMessage);
+    }
+
+    /// <summary>
+    /// Подключается к запущенному экземпляру SolidWorks (при необходимости) и считывает
+    /// активную сборку (.SLDASM) с отчётом о прогрессе.
+    /// </summary>
+    public SwAssemblySnapshot? TryReadActiveAssembly(
+        string? preferredPath,
+        IProgress<(int Current, int Total, string Name)>? progress,
+        out string? errorMessage)
     {
         errorMessage = null;
 
@@ -43,7 +93,7 @@ public sealed class SolidWorksAssemblyReader
             return null;
         }
 
-        var assemblyModel = _connector.GetActiveAssemblyDocument();
+        var assemblyModel = ResolveAssemblyDocument(preferredPath);
         if (assemblyModel is null)
         {
             errorMessage = "В SolidWorks не открыта активная сборка (.SLDASM).";
@@ -52,7 +102,108 @@ public sealed class SolidWorksAssemblyReader
 
         try
         {
-            return ReadAssembly(assemblyModel, _connector.SolidWorksVersion);
+            return ReadAssembly(assemblyModel, _connector.SolidWorksVersion, progress);
+        }
+        catch (COMException ex)
+        {
+            errorMessage = $"Ошибка COM при чтении сборки SolidWorks: {ex.Message}";
+            return null;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Не удалось считать сборку SolidWorks: {ex.Message}";
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Считывает сборку для указанных конфигураций: сначала через быстрый Named Pipe Add-In,
+    /// при недоступности — через прямой COM API с прогрессом.
+    /// </summary>
+    public CadSnapshotResult? TryReadActiveAssemblyForConfigs(
+        string? preferredPath,
+        IReadOnlyList<string>? selectedConfigs,
+        IProgress<(int Current, int Total, string Name)>? progress,
+        out string? errorMessage)
+    {
+        errorMessage = null;
+
+        var pipeClient = new CadPipeClient();
+        var pipeResult = pipeClient.TryGetSnapshot(preferredPath, selectedConfigs);
+        if (pipeResult != null)
+        {
+            if (pipeResult.Ok && pipeResult.PrimarySnapshot != null)
+            {
+                return pipeResult;
+            }
+            if (!string.IsNullOrWhiteSpace(pipeResult.ErrorMessage))
+            {
+                errorMessage = pipeResult.ErrorMessage;
+                if (string.Equals(pipeResult.ErrorCode, "NO_ACTIVE_ASSEMBLY", StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
+            }
+        }
+
+        if (!_connector.IsConnected && !_connector.TryConnect(out errorMessage))
+        {
+            return null;
+        }
+
+        var assemblyModel = ResolveAssemblyDocument(preferredPath);
+        if (assemblyModel is null)
+        {
+            errorMessage = "В SolidWorks не открыта активная сборка (.SLDASM).";
+            return null;
+        }
+
+        try
+        {
+            var primary = ReadAssembly(assemblyModel, _connector.SolidWorksVersion, progress);
+            var targetList = (selectedConfigs != null && selectedConfigs.Count > 0)
+                ? selectedConfigs
+                : new[] { primary.ActiveConfiguration };
+
+            var byConfig = new Dictionary<string, SwAssemblySnapshot>(StringComparer.OrdinalIgnoreCase);
+            if (!string.IsNullOrWhiteSpace(primary.ActiveConfiguration))
+            {
+                byConfig[primary.ActiveConfiguration] = primary;
+            }
+
+            foreach (var cfg in targetList)
+            {
+                var trimmed = (cfg ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(trimmed) || byConfig.ContainsKey(trimmed)) continue;
+
+                var components = ReadConfigurationComponentsViaCom((IAssemblyDoc)assemblyModel, trimmed, progress);
+                var header = _propertyReader.ReadRootAssemblyHeader(assemblyModel, trimmed);
+                var format = !string.IsNullOrWhiteSpace(header.Format) ? header.Format : primary.Format;
+
+                byConfig[trimmed] = new SwAssemblySnapshot
+                {
+                    FilePath = primary.FilePath,
+                    ActiveConfiguration = trimmed,
+                    Configurations = primary.Configurations,
+                    SolidWorksVersion = primary.SolidWorksVersion,
+                    Designation = !string.IsNullOrWhiteSpace(header.Designation) ? header.Designation : primary.Designation,
+                    Name = !string.IsNullOrWhiteSpace(header.Name) ? header.Name : primary.Name,
+                    Format = format,
+                    Components = components
+                };
+            }
+
+            var resolvedPrimary = targetList.Count > 0 && byConfig.TryGetValue(targetList[0], out var firstSnap)
+                ? firstSnap
+                : primary;
+
+            return new CadSnapshotResult
+            {
+                Ok = true,
+                PrimarySnapshot = resolvedPrimary,
+                SnapshotsByConfig = byConfig,
+                SelectedConfigurations = targetList
+            };
         }
         catch (COMException ex)
         {
@@ -70,7 +221,10 @@ public sealed class SolidWorksAssemblyReader
     /// Считывает указанный документ сборки (.SLDASM) в неизменяемый снимок <see cref="SwAssemblySnapshot"/>.
     /// Обходит строго 1-й уровень дерева (<c>GetComponents(true)</c>).
     /// </summary>
-    public SwAssemblySnapshot ReadAssembly(IModelDoc2 assemblyModel, string? solidWorksVersion = null)
+    public SwAssemblySnapshot ReadAssembly(
+        IModelDoc2 assemblyModel,
+        string? solidWorksVersion = null,
+        IProgress<(int Current, int Total, string Name)>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(assemblyModel);
 
@@ -84,8 +238,11 @@ public sealed class SolidWorksAssemblyReader
         var activeConfig = GetActiveConfigurationName(assemblyModel);
         var allConfigs = GetAllConfigurationNames(assemblyModel, activeConfig);
         var header = _propertyReader.ReadRootAssemblyHeader(assemblyModel, activeConfig);
+        var effectiveFormat = !string.IsNullOrWhiteSpace(header.Format)
+            ? header.Format
+            : ResolveDrawingFormatForAssembly(rootPath);
 
-        var components = ReadTopLevelComponents(assemblyDoc);
+        var components = ReadTopLevelComponents(assemblyDoc, progress);
 
         return new SwAssemblySnapshot
         {
@@ -97,12 +254,129 @@ public sealed class SolidWorksAssemblyReader
                 : _connector.SolidWorksVersion,
             Designation = header.Designation,
             Name = header.Name,
-            Format = header.Format,
+            Format = effectiveFormat,
             Components = components
         };
     }
 
-    private IReadOnlyList<SwComponentSnapshot> ReadTopLevelComponents(IAssemblyDoc assemblyDoc)
+    private IModelDoc2? ResolveAssemblyDocument(string? preferredPath)
+    {
+        if (!string.IsNullOrWhiteSpace(preferredPath) && _connector.Application != null)
+        {
+            try
+            {
+                if (_connector.Application.GetOpenDocumentByName(preferredPath) is IModelDoc2 byName &&
+                    byName.GetType() == (int)swDocumentTypes_e.swDocASSEMBLY)
+                {
+                    return byName;
+                }
+            }
+            catch { }
+        }
+
+        return _connector.GetActiveAssemblyDocument();
+    }
+
+    private IReadOnlyList<SwComponentSnapshot> ReadConfigurationComponentsViaCom(
+        IAssemblyDoc assemblyDoc,
+        string targetConfig,
+        IProgress<(int Current, int Total, string Name)>? progress)
+    {
+        try
+        {
+            var model = (IModelDoc2)assemblyDoc;
+            if (model.GetConfigurationByName(targetConfig) is IConfiguration cfg &&
+                cfg.GetRootComponent3(true) is IComponent2 rootComp &&
+                rootComp.GetChildren() is Array children &&
+                children.Length > 0)
+            {
+                return AggregateRawComponents(children, progress);
+            }
+        }
+        catch { }
+
+        return ReadTopLevelComponents(assemblyDoc, progress);
+    }
+
+    private string ResolveDrawingFormatForAssembly(string assemblyPath)
+    {
+        var app = _connector.Application;
+        if (app == null || string.IsNullOrWhiteSpace(assemblyPath))
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            var siblingDrw = Path.ChangeExtension(assemblyPath, ".SLDDRW");
+            IModelDoc2? drwModel = null;
+            if (!string.IsNullOrWhiteSpace(siblingDrw))
+            {
+                try { drwModel = app.GetOpenDocumentByName(siblingDrw) as IModelDoc2; } catch { }
+            }
+
+            if (drwModel == null || drwModel.GetType() != (int)swDocumentTypes_e.swDocDRAWING)
+            {
+                if (app.GetDocuments() is Array docs)
+                {
+                    foreach (var d in docs)
+                    {
+                        if (d is IModelDoc2 candidate &&
+                            candidate.GetType() == (int)swDocumentTypes_e.swDocDRAWING &&
+                            string.Equals(Path.GetFileNameWithoutExtension(SafeGetPathName(candidate)),
+                                Path.GetFileNameWithoutExtension(assemblyPath),
+                                StringComparison.OrdinalIgnoreCase))
+                        {
+                            drwModel = candidate;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (drwModel is IDrawingDoc drwDoc && drwDoc.GetCurrentSheet() is ISheet sheet &&
+                sheet.GetProperties2() is double[] props && props.Length >= 7)
+            {
+                return MapPaperSizeToGostFormat((int)props[0], props[5], props[6]);
+            }
+        }
+        catch { }
+
+        return string.Empty;
+    }
+
+    private static string MapPaperSizeToGostFormat(int paperSize, double widthMeters, double heightMeters)
+    {
+        switch (paperSize)
+        {
+            case (int)swDwgPaperSizes_e.swDwgPaperA4size:
+            case (int)swDwgPaperSizes_e.swDwgPaperA4sizeVertical:
+                return "A4";
+            case (int)swDwgPaperSizes_e.swDwgPaperA3size:
+                return "A3";
+            case (int)swDwgPaperSizes_e.swDwgPaperA2size:
+                return "A2";
+            case (int)swDwgPaperSizes_e.swDwgPaperA1size:
+                return "A1";
+            case (int)swDwgPaperSizes_e.swDwgPaperA0size:
+                return "A0";
+        }
+
+        var wMm = Math.Round(widthMeters * 1000.0);
+        var hMm = Math.Round(heightMeters * 1000.0);
+        var maxSide = Math.Max(wMm, hMm);
+        var minSide = Math.Min(wMm, hMm);
+        if (maxSide is >= 290 and <= 305 && minSide is >= 205 and <= 215) return "A4";
+        if (maxSide is >= 415 and <= 425 && minSide is >= 290 and <= 305) return "A3";
+        if (maxSide is >= 590 and <= 600 && minSide is >= 415 and <= 425) return "A2";
+        if (maxSide is >= 835 and <= 848 && minSide is >= 590 and <= 600) return "A1";
+        if (maxSide is >= 1180 and <= 1196 && minSide is >= 835 and <= 848) return "A0";
+        return string.Empty;
+    }
+
+    private IReadOnlyList<SwComponentSnapshot> ReadTopLevelComponents(
+        IAssemblyDoc assemblyDoc,
+        IProgress<(int Current, int Total, string Name)>? progress = null)
     {
         // СТРОГО 1-й (верхний) уровень сборки — TopLevelOnly = true!
         // Вложенные подсборки никогда не раскрываются.
@@ -111,12 +385,22 @@ public sealed class SolidWorksAssemblyReader
             return Array.Empty<SwComponentSnapshot>();
         }
 
+        return AggregateRawComponents(rawComponents, progress);
+    }
+
+    private IReadOnlyList<SwComponentSnapshot> AggregateRawComponents(
+        Array rawComponents,
+        IProgress<(int Current, int Total, string Name)>? progress)
+    {
         var orderedEntries = new List<AggregatedComponentEntry>(rawComponents.Length);
         var entryIndexByKey = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var propertyCache = new Dictionary<string, SwTemplateProperties>(StringComparer.OrdinalIgnoreCase);
+        int total = rawComponents.Length;
+        int idx = 0;
 
         foreach (var rawObj in rawComponents)
         {
+            idx++;
             if (rawObj is not IComponent2 comp)
             {
                 continue;
@@ -144,6 +428,11 @@ public sealed class SolidWorksAssemblyReader
             var filePath = ResolveComponentFilePath(comp, compModel);
             var configName = ResolveComponentConfiguration(comp, compModel);
             var fileNameWithoutExt = ResolveFileNameWithoutExtension(filePath, comp, compModel);
+
+            if (progress != null && (idx == 1 || idx == total || idx % 5 == 0))
+            {
+                progress.Report((idx, total, fileNameWithoutExt));
+            }
 
             var cacheKey = BuildAggregationKey(filePath, fileNameWithoutExt, configName);
 

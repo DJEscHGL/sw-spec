@@ -35,10 +35,10 @@ public static class AddInRegistry
     /// Регистрирует плагин в реестре Windows для текущего пользователя и локальной машины.
     /// </summary>
     public static bool RegisterAddIn(
+        out string? message,
         string? comHostDllPath = null,
         string title = DefaultTitle,
-        string description = DefaultDescription,
-        out string? message)
+        string description = DefaultDescription)
     {
         message = null;
         if (!OperatingSystem.IsWindows())
@@ -53,64 +53,106 @@ public static class AddInRegistry
             if (string.IsNullOrWhiteSpace(dllPath))
             {
                 var baseDir = AppContext.BaseDirectory;
-                var candidate = Path.Combine(baseDir, "SWSpec.AddIn.comhost.dll");
-                if (File.Exists(candidate))
-                {
-                    dllPath = candidate;
-                }
-                else
-                {
-                    dllPath = Path.Combine(baseDir, "SWSpec.AddIn.dll");
-                }
+                var managedDll = Path.Combine(baseDir, "SWSpec.AddIn.dll");
+                var comhost = Path.Combine(baseDir, "SWSpec.AddIn.comhost.dll");
+                dllPath = File.Exists(managedDll) ? managedDll : comhost;
             }
 
-            // 1. Регистрация в HKCU\Software\SolidWorks\AddIns\{GUID}
-            using (var key = Registry.CurrentUser.CreateSubKey(SwAddInsKeyPath))
+            var isComHost = dllPath.EndsWith(".comhost.dll", StringComparison.OrdinalIgnoreCase);
+
+            if (!isComHost && File.Exists(dllPath))
             {
-                if (key != null)
+                var windir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                var regasm = Path.Combine(windir, "Microsoft.NET", "Framework64", "v4.0.30319", "regasm.exe");
+                if (!File.Exists(regasm))
                 {
-                    key.SetValue("Title", title, RegistryValueKind.String);
-                    key.SetValue("Description", description, RegistryValueKind.String);
-                    key.SetValue("Default", 1, RegistryValueKind.DWord);
+                    regasm = Path.Combine(windir, "Microsoft.NET", "Framework", "v4.0.30319", "regasm.exe");
                 }
-            }
-
-            // 2. Регистрация в HKCU\Software\SolidWorks\AddInsStartup\{GUID} (Автозапуск)
-            using (var key = Registry.CurrentUser.CreateSubKey(SwStartupKeyPath))
-            {
-                key?.SetValue(string.Empty, 1, RegistryValueKind.DWord);
-            }
-
-            // 3. Попытка регистрации в HKLM (если есть повышенные права)
-            try
-            {
-                using var hklmKey = Registry.LocalMachine.CreateSubKey(SwAddInsKeyPath);
-                if (hklmKey != null)
+                if (File.Exists(regasm))
                 {
-                    hklmKey.SetValue("Title", title, RegistryValueKind.String);
-                    hklmKey.SetValue("Description", description, RegistryValueKind.String);
-                    hklmKey.SetValue("Default", 1, RegistryValueKind.DWord);
-                }
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // Запись в HKLM требует прав администратора; регистрация в HKCU достаточна для работы SolidWorks.
-            }
-
-            // 4. Регистрация COM-сервера в HKCU\Software\Classes\CLSID\{GUID}
-            using (var clsidKey = Registry.CurrentUser.CreateSubKey(@"Software\Classes\" + ClsidKeyPath))
-            {
-                if (clsidKey != null)
-                {
-                    clsidKey.SetValue(string.Empty, title);
-                    using var inprocKey = clsidKey.CreateSubKey("InprocServer32");
-                    if (inprocKey != null)
+                    try
                     {
-                        inprocKey.SetValue(string.Empty, dllPath);
-                        inprocKey.SetValue("ThreadingModel", "Both");
+                        var tlb = Path.ChangeExtension(dllPath, ".tlb");
+                        var psi = new System.Diagnostics.ProcessStartInfo
+                        {
+                            FileName = regasm,
+                            Arguments = $"/codebase /tlb:\"{tlb}\" /silent \"{dllPath}\"",
+                            UseShellExecute = false,
+                            CreateNoWindow = true
+                        };
+                        using var p = System.Diagnostics.Process.Start(psi);
+                        p?.WaitForExit(10000);
+                    }
+                    catch { }
+                }
+            }
+
+            var codebaseUri = "file:///" + dllPath.Replace('\\', '/');
+
+            void RegisterHive(RegistryHive hive)
+            {
+                try
+                {
+                    using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
+                    using (var key = baseKey.CreateSubKey(@"Software\SolidWorks\AddIns\{" + AddInGuid + "}"))
+                    {
+                        if (key != null)
+                        {
+                            key.SetValue(string.Empty, 1, RegistryValueKind.DWord);
+                            key.SetValue("Title", title, RegistryValueKind.String);
+                            key.SetValue("Description", description, RegistryValueKind.String);
+                        }
+                    }
+
+                    using (var startup = baseKey.CreateSubKey(SwStartupKeyPath))
+                    {
+                        startup?.SetValue(string.Empty, 1, RegistryValueKind.DWord);
+                    }
+
+                    using (var clsid = baseKey.CreateSubKey(@"Software\Classes\" + ClsidKeyPath))
+                    {
+                        if (clsid != null)
+                        {
+                            clsid.SetValue(string.Empty, isComHost ? title : "SWSpec.AddIn.SwAddin");
+                            if (!isComHost)
+                            {
+                                using var cat = clsid.CreateSubKey(@"Implemented Categories\{62C8FE65-4EBB-45e7-B440-6E39B2CDBF29}");
+                                using var progId = clsid.CreateSubKey("ProgId");
+                                progId?.SetValue(string.Empty, "SWSpec.AddIn");
+                            }
+
+                            using var inproc = clsid.CreateSubKey("InprocServer32");
+                            if (inproc != null)
+                            {
+                                if (isComHost)
+                                {
+                                    inproc.SetValue(string.Empty, dllPath);
+                                    inproc.SetValue("ThreadingModel", "Both");
+                                }
+                                else
+                                {
+                                    inproc.SetValue(string.Empty, "mscoree.dll");
+                                    inproc.SetValue("ThreadingModel", "Both");
+                                    inproc.SetValue("Class", "SWSpec.AddIn.SwAddin");
+                                    inproc.SetValue("Assembly", "SWSpec.AddIn, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null");
+                                    inproc.SetValue("RuntimeVersion", "v4.0.30319");
+                                    inproc.SetValue("CodeBase", codebaseUri);
+                                }
+                            }
+                        }
+                    }
+
+                    if (!isComHost)
+                    {
+                        using var progIdKey = baseKey.CreateSubKey(@"Software\Classes\SWSpec.AddIn\CLSID");
+                        progIdKey?.SetValue(string.Empty, "{" + AddInGuid + "}");
                     }
                 }
+                catch { }
             }
+
+            RegisterHive(RegistryHive.CurrentUser);
+            RegisterHive(RegistryHive.LocalMachine);
 
             message = $"Надстройка '{title}' успешно зарегистрирована в SolidWorks.";
             return true;
@@ -177,8 +219,8 @@ public static class AddInRegistry
 
         Directory.CreateDirectory(outputDirectory);
 
-        var dllPath = comHostDllPath ?? Path.Combine(AppContext.BaseDirectory, "SWSpec.AddIn.comhost.dll");
-        var escapedPath = dllPath.Replace(@"\", @"\\");
+        var dllPath = comHostDllPath ?? Path.Combine(outputDirectory, "SWSpec.AddIn.dll");
+        var codebase = "file:///" + Path.GetFullPath(dllPath).Replace('\\', '/');
 
         var installReg = $@"Windows Registry Editor Version 5.00
 
@@ -186,19 +228,29 @@ public static class AddInRegistry
 ; Compatible with SolidWorks 2020 SP5.0 - 2026+
 
 [HKEY_CURRENT_USER\Software\SolidWorks\AddIns\{{{AddInGuid}}}]
+@=dword:00000001
 ""Title""=""{DefaultTitle}""
 ""Description""=""{DefaultDescription}""
-""Default""=dword:00000001
 
 [HKEY_CURRENT_USER\Software\SolidWorks\AddInsStartup\{{{AddInGuid}}}]
 @=dword:00000001
 
 [HKEY_CURRENT_USER\Software\Classes\CLSID\{{{AddInGuid}}}]
-@=""{DefaultTitle}""
+@=""SWSpec.AddIn.SwAddin""
 
 [HKEY_CURRENT_USER\Software\Classes\CLSID\{{{AddInGuid}}}\InprocServer32]
-@=""{escapedPath}""
+@=""mscoree.dll""
 ""ThreadingModel""=""Both""
+""Class""=""SWSpec.AddIn.SwAddin""
+""Assembly""=""SWSpec.AddIn, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null""
+""RuntimeVersion""=""v4.0.30319""
+""CodeBase""=""{codebase}""
+
+[HKEY_CURRENT_USER\Software\Classes\CLSID\{{{AddInGuid}}}\ProgId]
+@=""SWSpec.AddIn""
+
+[HKEY_CURRENT_USER\Software\Classes\SWSpec.AddIn\CLSID]
+@=""{{{AddInGuid}}}""
 ";
 
         var uninstallReg = $@"Windows Registry Editor Version 5.00
@@ -206,10 +258,9 @@ public static class AddInRegistry
 ; SW-Specification SolidWorks Add-In Removal
 
 [-HKEY_CURRENT_USER\Software\SolidWorks\AddIns\{{{AddInGuid}}}]
+[-HKEY_CURRENT_USER\Software\SolidWorks\AddInsStartup\{{{AddInGuid}}}]
 [-HKEY_CURRENT_USER\Software\Classes\CLSID\{{{AddInGuid}}}]
-
-[HKEY_CURRENT_USER\Software\SolidWorks\AddInsStartup]
-""{{{AddInGuid}}}""=-
+[-HKEY_CURRENT_USER\Software\Classes\SWSpec.AddIn]
 ";
 
         File.WriteAllText(Path.Combine(outputDirectory, "install_addin.reg"), installReg);

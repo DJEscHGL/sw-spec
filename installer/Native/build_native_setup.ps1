@@ -44,27 +44,23 @@ if (Test-Path $zipPath)  { Remove-Item -Path $zipPath -Force }
 if (-not (Test-Path $distDir)) { New-Item -ItemType Directory -Path $distDir -Force | Out-Null }
 New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
 
-# 2. Compile SWSpec.exe (Launcher)
-Write-Host "Compiling SWSpec.exe launcher..." -ForegroundColor Yellow
-$launcherCs = Join-Path $scriptDir "SWSpecLauncher.cs"
-$launcherOut = Join-Path $stageDir "SWSpec.exe"
-$smaPath = [System.Management.Automation.PowerShell].Assembly.Location
-if (-not $smaPath -or -not (Test-Path $smaPath)) {
-    $smaPath = "C:\Windows\Microsoft.NET\assembly\GAC_MSIL\System.Management.Automation\v4.0_3.0.0.0__31bf3856ad364e35\System.Management.Automation.dll"
-}
+# 2. Publish native .NET 11 WPF applications (SWSpec.exe & SWSpec.Updater.exe)
+Write-Host "Publishing native .NET 11 SWSpec.App and SWSpec.Updater..." -ForegroundColor Yellow
+$appCsproj = Join-Path $repoDir "src\SWSpec.App\SWSpec.App.csproj"
+$updaterCsproj = Join-Path $repoDir "src\SWSpec.Updater\SWSpec.Updater.csproj"
 
-$cscArgs = @(
-    "/target:winexe",
-    "/optimize+",
-    "/platform:x64",
-    "/win32icon:$icoPath",
-    "/win32manifest:$manifestPath",
-    "/out:$launcherOut",
-    "/r:System.Windows.Forms.dll,System.Drawing.dll,$smaPath",
-    "$launcherCs"
-)
-& $csc $cscArgs
-if ($LASTEXITCODE -ne 0) { throw "Compilation of SWSpec.exe failed!" }
+dotnet publish "$appCsproj" -c Release -m:1 --disable-build-servers -o "$stageDir"
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish SWSpec.App failed!" }
+
+dotnet publish "$updaterCsproj" -c Release -m:1 --disable-build-servers -o "$stageDir"
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish SWSpec.Updater failed!" }
+
+# Remove debug symbols and unused .NET comhost (we ship the .NET Framework 4.8 COM Add-In below for SolidWorks compatibility)
+Get-ChildItem -Path $stageDir -Filter "*.pdb" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+$comhostTmp = Join-Path $stageDir "SWSpec.AddIn.comhost.dll"
+if (Test-Path $comhostTmp) { Remove-Item $comhostTmp -Force -ErrorAction SilentlyContinue }
+
+$launcherOut = Join-Path $stageDir "SWSpec.exe"
 Copy-Item -Path $launcherOut -Destination (Join-Path $scriptDir "SWSpec.exe") -Force
 
 # 3. Compile uninstall.exe (Uninstaller)
@@ -118,15 +114,11 @@ Copy-Item -Path $addinOut -Destination (Join-Path $scriptDir "SWSpec.AddIn.dll")
 
 # 5. Generate Registry Scripts
 Write-Host "Generating Add-In registry scripts..." -ForegroundColor Yellow
-& $launcherOut "--generate-reg"
+$regProc = Start-Process -FilePath $launcherOut -ArgumentList "--generate-reg" -Wait -PassThru -NoNewWindow
+if ($regProc.ExitCode -ne 0) { throw "Failed to generate registry scripts (exit code $($regProc.ExitCode))" }
 
 # 6. Populate Payload
 Write-Host "Populating installation payload..." -ForegroundColor Yellow
-
-# Core application runtime script
-$appPs1 = Join-Path $repoDir "SWSpec.App.ps1"
-if (-not (Test-Path $appPs1)) { $appPs1 = Join-Path $rootDir "SWSpec.App.ps1" }
-Copy-Item -Path $appPs1 -Destination (Join-Path $stageDir "SWSpec.App.ps1") -Force
 
 # Emergency Add-In removal scripts
 Copy-Item -Path (Join-Path $rootDir "unregister_addin.bat") -Destination (Join-Path $stageDir "unregister_addin.bat") -Force
@@ -210,8 +202,12 @@ if (-not $SkipTest) {
         
         $requiredFiles = @(
             "SWSpec.exe",
-            "SWSpec.App.ps1",
+            "SWSpec.dll",
+            "SWSpec.Core.dll",
+            "SWSpec.UI.dll",
+            "SWSpec.SolidWorks.dll",
             "SWSpec.AddIn.dll",
+            "SWSpec.Updater.exe",
             "uninstall.exe",
             "SWSpec.ico",
             "Fonts\GOST-TypeA.ttf",

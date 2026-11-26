@@ -1,4 +1,5 @@
 using System.Windows;
+using SWSpec.UI.Services;
 using SWSpec.UI.ViewModels;
 
 namespace SWSpec.UI.Views;
@@ -11,6 +12,8 @@ public partial class ConfigurationSelectorWindow : Window
     public ConfigurationSelectorWindow()
     {
         InitializeComponent();
+        SourceInitialized += (_, _) =>
+            ThemeManager.ApplyTitleBarTheme(this, ThemeManager.Instance.CurrentTheme != AppTheme.Light);
         DataContextChanged += OnDataContextChanged;
     }
 

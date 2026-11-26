@@ -10,8 +10,23 @@
     <ProjectReference Include="..\SWSpec.Core\SWSpec.Core.csproj" />
   </ItemGroup>
 
-  <!-- SolidWorks Interop Assemblies -->
-  <ItemGroup>
+  <!-- SolidWorks Interop Assemblies (prefer bundled NoPIA/local DLLs if present) -->
+  <ItemGroup Condition="Exists('..\..\installer\Native\lib\SolidWorks.Interop.sldworks.dll')">
+    <Reference Include="SolidWorks.Interop.sldworks">
+      <HintPath>..\..\installer\Native\lib\SolidWorks.Interop.sldworks.dll</HintPath>
+      <EmbedInteropTypes>true</EmbedInteropTypes>
+    </Reference>
+    <Reference Include="SolidWorks.Interop.swconst">
+      <HintPath>..\..\installer\Native\lib\SolidWorks.Interop.swconst.dll</HintPath>
+      <EmbedInteropTypes>true</EmbedInteropTypes>
+    </Reference>
+    <Reference Include="SolidWorks.Interop.swpublished">
+      <HintPath>..\..\installer\Native\lib\SolidWorks.Interop.swpublished.dll</HintPath>
+      <EmbedInteropTypes>true</EmbedInteropTypes>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="!Exists('..\..\installer\Native\lib\SolidWorks.Interop.sldworks.dll')">
     <PackageReference Include="SolidWorks.Interop.sldworks" Version="28.1.0" Condition="'$(UseLocalSolidWorksInterop)' != 'true'" />
     <PackageReference Include="SolidWorks.Interop.swconst" Version="28.1.0" Condition="'$(UseLocalSolidWorksInterop)' != 'true'" />
     <PackageReference Include="SolidWorks.Interop.swpublished" Version="28.1.0" Condition="'$(UseLocalSolidWorksInterop)' != 'true'" />

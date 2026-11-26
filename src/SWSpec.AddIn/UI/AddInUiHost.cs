@@ -26,6 +26,7 @@ public sealed class AddInUiHost
     private readonly ISolidWorksConnector _connector;
     private readonly SolidWorksAssemblyReader _assemblyReader;
     private readonly AssemblyMergeService _mergeService;
+    private readonly SwSpecFileSerializer _serializer = new();
     private Window? _activeEditorWindow;
 
     public AddInUiHost(ISldWorks swApp, ISolidWorksConnector connector)
@@ -136,7 +137,7 @@ public sealed class AddInUiHost
             try
             {
                 var json = File.ReadAllText(swspecPath);
-                specDoc = SwSpecFileSerializer.Deserialize(json);
+                specDoc = _serializer.Deserialize(json);
             }
             catch (Exception ex)
             {
@@ -179,7 +180,7 @@ public sealed class AddInUiHost
             // Автоматически сохраняем начальный файл .swspec рядом со сборкой
             try
             {
-                var json = SwSpecFileSerializer.Serialize(specDoc);
+                var json = _serializer.Serialize(specDoc);
                 File.WriteAllText(swspecPath, json);
             }
             catch
@@ -252,14 +253,15 @@ public sealed class AddInUiHost
         // Если выбрано несколько конфигураций — настраиваем групповую спецификацию
         if (selectedConfigs.Count > 1)
         {
-            doc.FormType = SWSpec.Core.Enums.SpecificationFormType.GroupA;
+            doc.FormType = SWSpec.Core.Enums.SpecificationFormType.GroupVariantA;
             foreach (var cfg in selectedConfigs)
             {
                 doc.Configurations.Add(new ConfigurationData
                 {
                     Name = cfg,
-                    DesignationSuffix = cfg,
-                    IsActive = string.Equals(cfg, doc.ActiveConfiguration, StringComparison.OrdinalIgnoreCase)
+                    Suffix = cfg,
+                    IsBase = string.Equals(cfg, doc.ActiveConfiguration, StringComparison.OrdinalIgnoreCase),
+                    IncludeInSpecification = true
                 });
             }
         }
@@ -298,7 +300,7 @@ public sealed class AddInUiHost
         {
             try
             {
-                var json = SwSpecFileSerializer.Serialize(specDoc);
+                var json = _serializer.Serialize(specDoc);
                 File.WriteAllText(swspecPath, json);
             }
             catch

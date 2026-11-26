@@ -10,6 +10,11 @@ using SWSpec.Core.Models;
 namespace SWSpec.SolidWorks;
 
 /// <summary>
+/// Позиция спецификации, для которой не найдена проставленная выноска на чертеже SolidWorks.
+/// </summary>
+public sealed record MissingDrawingPositionItem(string Pos, string Designation, string Name);
+
+/// <summary>
 /// Результат синхронизации номеров позиций на выносках (Balloons) чертежа SolidWorks (.SLDDRW).
 /// </summary>
 public sealed record DrawingBalloonUpdateResult
@@ -22,6 +27,7 @@ public sealed record DrawingBalloonUpdateResult
     public int UnmatchedCount { get; init; }
     public string Message { get; init; } = string.Empty;
     public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<MissingDrawingPositionItem> MissingItems { get; init; } = Array.Empty<MissingDrawingPositionItem>();
 }
 
 /// <summary>
@@ -96,6 +102,7 @@ public sealed class SolidWorksDrawingUpdater
         var drawingPath = SafeGetPathName(drawingModel);
         var lookup = PositionLookupIndex.Build(document);
         var warnings = new List<string>();
+        var matchedPositions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         if (lookup.Count == 0)
         {
@@ -136,6 +143,7 @@ public sealed class SolidWorksDrawingUpdater
                 ProcessActiveSheetBalloons(
                     drawingDoc,
                     lookup,
+                    matchedPositions,
                     warnings,
                     ref inspected,
                     ref updated,
@@ -184,6 +192,8 @@ public sealed class SolidWorksDrawingUpdater
             }
         }
 
+        var missingItems = CollectMissingItems(lookup.Items, matchedPositions);
+
         return new DrawingBalloonUpdateResult
         {
             Success = true,
@@ -193,13 +203,121 @@ public sealed class SolidWorksDrawingUpdater
             UnchangedCount = unchanged,
             UnmatchedCount = unmatched,
             Message = $"Выноски чертежа обработаны: обновлено {updated}, без изменений {unchanged}, не сопоставлено {unmatched}.",
-            Warnings = warnings
+            Warnings = warnings,
+            MissingItems = missingItems
         };
+    }
+
+    /// <summary>
+    /// Выполняет синхронизацию выносок: сначала через быстрый Named Pipe Add-In,
+    /// при необходимости — через прямой COM API, и выводит SolidWorks на передний план.
+    /// </summary>
+    public DrawingBalloonUpdateResult UpdateBalloonsViaPipeOrCom(
+        SpecificationDocument document,
+        string? targetDrawingPath = null,
+        bool fromApp = true,
+        bool bringToFront = true)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+
+        var syncItems = BuildSyncItems(document);
+        if (syncItems.Count == 0)
+        {
+            return new DrawingBalloonUpdateResult
+            {
+                Success = false,
+                Message = "В спецификации отсутствуют строки с назначенными номерами позиций."
+            };
+        }
+
+        var pipeClient = new CadPipeClient();
+        var pipeResult = pipeClient.TryUpdateDrawingBalloons(
+            targetDrawingPath,
+            document.SourceAssemblyPath,
+            syncItems,
+            fromApp,
+            bringToFront);
+
+        if (pipeResult != null)
+        {
+            if (pipeResult.Success && bringToFront)
+            {
+                pipeClient.ActivateSolidWorksWindow();
+            }
+            return pipeResult;
+        }
+
+        var comResult = UpdateBalloons(document);
+        if (comResult.Success && bringToFront)
+        {
+            pipeClient.ActivateSolidWorksWindow();
+        }
+        return comResult;
+    }
+
+    public static IReadOnlyList<CadBalloonSyncItem> BuildSyncItems(SpecificationDocument document)
+    {
+        var items = new List<CadBalloonSyncItem>();
+        var flat = document.GetAllFlatRows();
+
+        for (int i = 0; i < flat.Count; i++)
+        {
+            var row = flat[i];
+            if (row.Kind != RowKind.Component || !row.Section.UsesPositionNumbers())
+            {
+                continue;
+            }
+
+            var pos = (row.Position ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(pos)) continue;
+
+            var fullDesig = (row.Designation ?? string.Empty).Trim();
+            var fullName = (row.Name ?? string.Empty).Trim();
+            int j = i + 1;
+            while (j < flat.Count && flat[j].Kind == RowKind.WrappedContinuation)
+            {
+                var cDesig = (flat[j].Designation ?? string.Empty).Trim();
+                var cName = (flat[j].Name ?? string.Empty).Trim();
+                if (!string.IsNullOrEmpty(cDesig)) fullDesig = $"{fullDesig} {cDesig}".Trim();
+                if (!string.IsNullOrEmpty(cName)) fullName = $"{fullName} {cName}".Trim();
+                j++;
+            }
+
+            items.Add(new CadBalloonSyncItem(
+                pos,
+                fullDesig,
+                fullName,
+                (row.CadFilePath ?? string.Empty).Trim(),
+                (row.CadConfiguration ?? string.Empty).Trim()));
+        }
+
+        return items;
+    }
+
+    private static IReadOnlyList<MissingDrawingPositionItem> CollectMissingItems(
+        IReadOnlyList<CadBalloonSyncItem> items,
+        HashSet<string> matchedPositions)
+    {
+        var missing = new List<MissingDrawingPositionItem>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in items)
+        {
+            if (matchedPositions.Contains(item.Pos)) continue;
+            var key = $"{item.Pos}||{item.Designation}||{item.Name}";
+            if (seen.Add(key))
+            {
+                missing.Add(new MissingDrawingPositionItem(item.Pos, item.Designation, item.Name));
+            }
+        }
+
+        return missing;
     }
 
     private void ProcessActiveSheetBalloons(
         IDrawingDoc drawingDoc,
         PositionLookupIndex lookup,
+        HashSet<string> matchedPositions,
         List<string> warnings,
         ref int inspected,
         ref int updated,
@@ -242,6 +360,8 @@ public sealed class SolidWorksDrawingUpdater
                             unmatched++;
                             continue;
                         }
+
+                        matchedPositions.Add(targetPosition.Trim());
 
                         var currentUpperText = SafeGetBomBalloonText(note, upper: true);
                         if (string.Equals(currentUpperText, targetPosition, StringComparison.Ordinal))
@@ -586,28 +706,21 @@ public sealed class SolidWorksDrawingUpdater
         private readonly Dictionary<string, string> _byFileAndConfig = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string?> _byFileOnly = new(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, string> _byDesignationAndName = new(StringComparer.OrdinalIgnoreCase);
+        public List<CadBalloonSyncItem> Items { get; } = new();
 
         public int Count => _byFileAndConfig.Count + _byDesignationAndName.Count;
 
         public static PositionLookupIndex Build(SpecificationDocument document)
         {
             var index = new PositionLookupIndex();
+            var syncItems = BuildSyncItems(document);
+            index.Items.AddRange(syncItems);
 
-            foreach (var row in document.GetAllFlatRows())
+            foreach (var item in syncItems)
             {
-                if (row.Kind != RowKind.Component || !row.Section.UsesPositionNumbers())
-                {
-                    continue;
-                }
-
-                var pos = (row.Position ?? string.Empty).Trim();
-                if (string.IsNullOrWhiteSpace(pos))
-                {
-                    continue;
-                }
-
-                var path = (row.CadFilePath ?? string.Empty).Trim();
-                var cfg = (row.CadConfiguration ?? string.Empty).Trim();
+                var pos = item.Pos;
+                var path = item.FilePath;
+                var cfg = item.Configuration;
 
                 if (!string.IsNullOrWhiteSpace(path))
                 {
@@ -625,11 +738,9 @@ public sealed class SolidWorksDrawingUpdater
                     }
                 }
 
-                var desig = (row.Designation ?? string.Empty).Trim();
-                var name = (row.Name ?? string.Empty).Trim();
-                if (!string.IsNullOrWhiteSpace(desig) || !string.IsNullOrWhiteSpace(name))
+                if (!string.IsNullOrWhiteSpace(item.Designation) || !string.IsNullOrWhiteSpace(item.Name))
                 {
-                    var key = $"{desig}||{name}";
+                    var key = $"{item.Designation}||{item.Name}";
                     index._byDesignationAndName.TryAdd(key, pos);
                 }
             }

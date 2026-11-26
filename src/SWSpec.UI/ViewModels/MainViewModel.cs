@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.IO;
@@ -14,6 +15,7 @@ using SWSpec.Core.Enums;
 using SWSpec.Core.Models;
 using SWSpec.Core.Services;
 using SWSpec.UI.Services;
+using SWSpec.UI.Views;
 
 namespace SWSpec.UI.ViewModels;
 
@@ -30,6 +32,7 @@ public class MainViewModel : ViewModelBase
     private readonly SwSpecFileSerializer _serializer = new();
     private readonly AssemblyMergeService _mergeService = new();
     private readonly UpdateCheckerService _updateChecker = new();
+    private ICadBridgeService? _cadBridge;
     private SpecificationDocument _document = new();
     private StampProfile _activeStampProfile = StampProfile.CreateDefaultWhiteLabel();
     private string _currentFilePath = string.Empty;
@@ -40,6 +43,11 @@ public class MainViewModel : ViewModelBase
     private string _activeTheme = "Dark";
     private string _statusMessage = "Готов к работе";
     private bool _isSolidWorksConnected;
+    private bool _isAddInActive;
+    private string _solidWorksVersion = string.Empty;
+    private bool _isBusy;
+    private double _progressPercent;
+    private string _progressMessage = string.Empty;
     private string _activeConfiguration = "По умолчанию (00)";
     private string _selectedStampProfileName = "default";
     private int _selectedTabIndex;
@@ -59,9 +67,11 @@ public class MainViewModel : ViewModelBase
         AvailableStampProfiles = new ObservableCollection<string>();
 
         LoadStampProfiles();
+        ApplySavedSettings();
 
         _activeTheme = ThemeManager.Instance.CurrentTheme.ToString();
         ThemeManager.Instance.ThemeChanged += OnThemeChanged;
+        LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
 
         TableEditor.RowsChanged += OnTableRowsChanged;
         TableEditor.PropertyChanged += OnTableEditorPropertyChanged;
@@ -77,18 +87,24 @@ public class MainViewModel : ViewModelBase
         EditStampCommand = new RelayCommand(ExecuteEditStamp);
 
         // Команды SolidWorks (чтение сборки и обновление выносок чертежа)
-        ReadAssemblyCommand  = new RelayCommand(ExecuteReadAssembly);
-        UpdateDrawingCommand = new RelayCommand(ExecuteUpdateDrawing);
+        ReadAssemblyCommand  = new RelayCommand(async _ => await ExecuteReadAssemblyAsync().ConfigureAwait(true));
+        UpdateDrawingCommand = new RelayCommand(async _ => await ExecuteUpdateDrawingAsync(null, false).ConfigureAwait(true));
         SelectConfigurationsCommand = new RelayCommand(_ => SelectConfigurationsRequested?.Invoke(this, EventArgs.Empty));
 
         // Команды подсистемы обновлений
         CheckUpdatesCommand        = new RelayCommand(async _ => await CheckForUpdatesAsync(silent: false));
-        InstallUpdateCommand      = new RelayCommand(async param => await ExecuteInstallUpdateAsync(param));
+        InstallUpdateCommand       = new RelayCommand(async param => await ExecuteInstallUpdateAsync(param));
         DismissUpdateBannerCommand = new RelayCommand(_ => IsUpdateBannerVisible = false);
 
         SyncInitialData();
         UpdateWindowTitle();
         StartBackgroundUpdateCheck();
+    }
+
+    public void SetCadBridgeService(ICadBridgeService cadBridge)
+    {
+        _cadBridge = cadBridge ?? throw new ArgumentNullException(nameof(cadBridge));
+        RefreshCadStatus();
     }
 
     public ConfigManager? ConfigManager { get; }
@@ -153,12 +169,62 @@ public class MainViewModel : ViewModelBase
         }
     }
 
-    public string SolidWorksStatusText => IsSolidWorksConnected
-        ? "SolidWorks подключен"
-        : "Автономный режим";
+    public bool IsAddInActive
+    {
+        get => _isAddInActive;
+        set
+        {
+            if (SetField(ref _isAddInActive, value))
+            {
+                OnPropertyChanged(nameof(AddInStatusText));
+            }
+        }
+    }
+
+    public string SolidWorksStatusText
+    {
+        get
+        {
+            var loc = LocalizationManager.Instance;
+            var isRu = !string.Equals(loc.CurrentLanguage, "en-US", StringComparison.OrdinalIgnoreCase);
+            if (!IsSolidWorksConnected)
+            {
+                return loc.GetString("Status.SwClosed", isRu ? "SolidWorks не запущен" : "SolidWorks not running");
+            }
+            return !string.IsNullOrWhiteSpace(_solidWorksVersion)
+                ? $"{_solidWorksVersion} " + loc.GetString("Status.SwOpenedWord", isRu ? "открыт" : "open")
+                : loc.GetString("Status.SwOpen", isRu ? "SolidWorks открыт" : "SolidWorks open");
+        }
+    }
+
+    public string AddInStatusText
+    {
+        get
+        {
+            var loc = LocalizationManager.Instance;
+            var isRu = !string.Equals(loc.CurrentLanguage, "en-US", StringComparison.OrdinalIgnoreCase);
+            return IsAddInActive
+                ? loc.GetString("Status.AddinActive", isRu ? "Аддон активен" : "Add-in active")
+                : loc.GetString("Status.AddinInactive", isRu ? "Аддон неактивен" : "Add-in inactive");
+        }
+    }
+
+    public bool IsBusy { get => _isBusy; set => SetField(ref _isBusy, value); }
+    public double ProgressPercent { get => _progressPercent; set => SetField(ref _progressPercent, value); }
+    public string ProgressMessage { get => _progressMessage; set => SetField(ref _progressMessage, value); }
 
     public string ActiveConfiguration { get => _activeConfiguration; set => SetField(ref _activeConfiguration, value); }
-    public int SelectedTabIndex { get => _selectedTabIndex; set => SetField(ref _selectedTabIndex, value); }
+    public int SelectedTabIndex
+    {
+        get => _selectedTabIndex;
+        set
+        {
+            if (SetField(ref _selectedTabIndex, value) && value == 1)
+            {
+                SheetPreview.UpdateFromSpecification(TableEditor.Rows);
+            }
+        }
+    }
     public string SelectedPositionText { get => _selectedPositionText; set => SetField(ref _selectedPositionText, value); }
 
     /// <summary>
@@ -338,11 +404,20 @@ public class MainViewModel : ViewModelBase
             return true;
         }
 
-        var answer = MessageBox.Show(
-            "В текущей спецификации есть несохраненные изменения. Сохранить перед продолжением?",
-            "SW-Specification",
-            MessageBoxButton.YesNoCancel,
-            MessageBoxImage.Question);
+        var loc = LocalizationManager.Instance;
+        var isRu = !string.Equals(loc.CurrentLanguage, "en-US", StringComparison.OrdinalIgnoreCase);
+        var title = loc.GetString("Dialogs.UnsavedTitle", isRu ? "Несохраненные изменения" : "Unsaved Changes");
+        var prompt = loc.GetString(
+            "Dialogs.UnsavedPrompt",
+            isRu
+                ? "В текущей спецификации есть несохраненные изменения. Сохранить перед продолжением?"
+                : "The current specification has unsaved changes. Save before continuing?");
+
+        var answer = ThemedMessageDialog.Show(
+            prompt,
+            title,
+            ThemedMessageButtons.SaveDontSaveCancel,
+            ThemedMessageKind.Question);
 
         if (answer == MessageBoxResult.Cancel)
         {
@@ -365,13 +440,27 @@ public class MainViewModel : ViewModelBase
         var (loaded, validation) = _serializer.ValidateAndLoadFromFile(filePath);
         if (!validation.IsValid || loaded == null)
         {
-            MessageBox.Show(
+            ThemedMessageDialog.Show(
                 "Не удалось открыть файл спецификации:\n" + string.Join("\n", validation.Errors),
                 "Ошибка открытия .swspec",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Error);
             return false;
         }
+
+        LoadDocument(loaded, filePath);
+
+        var warnSuffix = validation.Warnings.Count > 0 ? $" (предупреждений: {validation.Warnings.Count})" : string.Empty;
+        StatusMessage = $"Открыт файл {Path.GetFileName(filePath)} [v{validation.DetectedSchemaVersion}]{warnSuffix}";
+        return true;
+    }
+
+    /// <summary>
+    /// Загружает переданный объект <see cref="SpecificationDocument"/> в редактор.
+    /// </summary>
+    public void LoadDocument(SpecificationDocument loaded, string filePath = "")
+    {
+        ArgumentNullException.ThrowIfNull(loaded);
 
         _isLoading = true;
         try
@@ -381,17 +470,13 @@ public class MainViewModel : ViewModelBase
             TableEditor.LoadFromDocument(_document);
             DocumentTree.UpdateFromRows(TableEditor.Rows);
             SheetPreview.UpdateFromSpecification(TableEditor.Rows);
-            CurrentFilePath = filePath;
+            CurrentFilePath = filePath ?? string.Empty;
             IsDirty = false;
         }
         finally
         {
             _isLoading = false;
         }
-
-        var warnSuffix = validation.Warnings.Count > 0 ? $" (предупреждений: {validation.Warnings.Count})" : string.Empty;
-        StatusMessage = $"Открыт файл {Path.GetFileName(filePath)} [v{validation.DetectedSchemaVersion}]{warnSuffix}";
-        return true;
     }
 
     /// <summary>
@@ -412,16 +497,23 @@ public class MainViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            MessageBox.Show(
+            ThemedMessageDialog.Show(
                 $"Ошибка сохранения файла спецификации:\n{ex.Message}",
                 "Ошибка сохранения",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Error);
             return false;
         }
     }
 
     private void OnThemeChanged(object? sender, AppTheme newTheme) => ActiveTheme = newTheme.ToString();
+
+    private void OnLanguageChanged(object? sender, string newLang)
+    {
+        OnPropertyChanged(nameof(SolidWorksStatusText));
+        OnPropertyChanged(nameof(AddInStatusText));
+        UpdateWindowTitle();
+    }
 
     private void OnTableRowsChanged(object? sender, EventArgs e)
     {
@@ -557,17 +649,325 @@ public class MainViewModel : ViewModelBase
 
     private void ExecuteExportPdf()
     {
-        StatusMessage = "Экспорт бланков спецификации в PDF...";
+        var desig = (SheetPreview.DocumentDesignation ?? string.Empty).Trim();
+        var name = (SheetPreview.DocumentName ?? string.Empty).Trim();
+        var baseName = (!string.IsNullOrEmpty(desig) && !string.IsNullOrEmpty(name))
+            ? $"сп_{desig}_{name}"
+            : (!string.IsNullOrEmpty(desig) ? $"сп_{desig}" : (!string.IsNullOrEmpty(name) ? $"сп_{name}" : "сп_Спецификация"));
+        foreach (var ch in Path.GetInvalidFileNameChars())
+        {
+            baseName = baseName.Replace(ch, '_');
+        }
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "Сохранить спецификацию в PDF",
+            Filter = "PDF файлы (*.pdf)|*.pdf|Все файлы (*.*)|*.*",
+            DefaultExt = ".pdf",
+            FileName = $"{baseName}.pdf"
+        };
+
+        if (!string.IsNullOrWhiteSpace(CurrentFilePath) && File.Exists(CurrentFilePath))
+        {
+            dialog.InitialDirectory = Path.GetDirectoryName(CurrentFilePath);
+        }
+        else if (!string.IsNullOrWhiteSpace(_document.SourceAssemblyPath) && File.Exists(_document.SourceAssemblyPath))
+        {
+            dialog.InitialDirectory = Path.GetDirectoryName(_document.SourceAssemblyPath);
+        }
+
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        if (_cadBridge == null)
+        {
+            ThemedMessageDialog.Show("Сервис экспорта PDF не подключён.", "Экспорт PDF", ThemedMessageButtons.Ok, ThemedMessageKind.Warning);
+            return;
+        }
+
+        _document.Stamp = SheetPreview.ExportToStamp();
+        TableEditor.ExportToDocument(_document);
+        StatusMessage = "Генерация PDF...";
+
+        var (ok, err) = _cadBridge.ExportPdf(_document, dialog.FileName, LocalizationManager.Instance.CurrentLanguage);
+        if (ok)
+        {
+            StatusMessage = $"PDF сохранён: {Path.GetFileName(dialog.FileName)}";
+            try { Process.Start(new ProcessStartInfo(dialog.FileName) { UseShellExecute = true }); } catch { }
+        }
+        else
+        {
+            StatusMessage = "Ошибка экспорта PDF";
+            ThemedMessageDialog.Show(
+                string.IsNullOrWhiteSpace(err) ? "Не удалось сформировать PDF." : err,
+                "Экспорт PDF",
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Error);
+        }
     }
 
-    private void ExecuteReadAssembly()
+    public async Task ExecuteReadAssemblyAsync(string? preferredPath = null)
     {
-        TableEditor.FormatSpecification();
-        StatusMessage = $"Сборка зачитана и оформлена. Строк: {TableEditor.TotalRowsCount}";
+        if (IsBusy) return;
+        if (_cadBridge == null)
+        {
+            TableEditor.FormatSpecification();
+            StatusMessage = $"Сборка оформлена. Строк: {TableEditor.TotalRowsCount}";
+            return;
+        }
+
+        RefreshCadStatus();
+        IReadOnlyList<string>? chosenConfigs = null;
+
+        var meta = await Task.Run(() => _cadBridge.TryGetMetadata(preferredPath)).ConfigureAwait(true);
+        if (meta != null && meta.Ok && meta.Configurations.Count > 0)
+        {
+            chosenConfigs = PromptConfigurationsSelection(meta.Configurations, meta.ActiveConfiguration);
+            if (chosenConfigs == null)
+            {
+                StatusMessage = "Чтение сборки отменено";
+                return;
+            }
+        }
+        else if (meta != null && !meta.Ok && !string.IsNullOrWhiteSpace(meta.ErrorMessage))
+        {
+            ThemedMessageDialog.Show(meta.ErrorMessage, "SW-Specification", ThemedMessageButtons.Ok, ThemedMessageKind.Warning);
+            return;
+        }
+
+        IsBusy = true;
+        ProgressPercent = 5;
+        ProgressMessage = "Подключение к SolidWorks...";
+
+        try
+        {
+            var progress = new Progress<(int Current, int Total, string Name)>(p =>
+            {
+                if (p.Total > 0)
+                {
+                    ProgressPercent = Math.Clamp(10.0 + (p.Current * 75.0 / p.Total), 10.0, 85.0);
+                    ProgressMessage = $"Чтение компонентов: {p.Current} / {p.Total} ({p.Name})";
+                }
+            });
+
+            var res = await _cadBridge.ReadAssemblyAsync(preferredPath, chosenConfigs, progress).ConfigureAwait(true);
+            if (!res.Ok || res.PrimarySnapshot == null)
+            {
+                ThemedMessageDialog.Show(
+                    !string.IsNullOrWhiteSpace(res.ErrorMessage) ? res.ErrorMessage : "В SolidWorks не открыта активная сборка (.SLDASM).",
+                    "SW-Specification",
+                    ThemedMessageButtons.Ok,
+                    ThemedMessageKind.Warning);
+                StatusMessage = "Не удалось считать сборку";
+                return;
+            }
+
+            ProgressPercent = 90;
+            ProgressMessage = "Распределение по разделам и оформление...";
+            ApplyCadSnapshotResult(res, chosenConfigs);
+            ProgressPercent = 100;
+        }
+        finally
+        {
+            IsBusy = false;
+            ProgressPercent = 0;
+            ProgressMessage = string.Empty;
+        }
     }
 
-    private void ExecuteUpdateDrawing() =>
-        StatusMessage = "Позиционные выноски подготовлены к обновлению";
+    public async Task LoadTransferSnapshotAsync(string transferPath)
+    {
+        if (_cadBridge == null || string.IsNullOrWhiteSpace(transferPath) || !File.Exists(transferPath))
+        {
+            return;
+        }
+
+        var loaded = await Task.Run(() => _cadBridge.LoadTransferFile(transferPath)).ConfigureAwait(true);
+        if (!loaded.Ok || loaded.PrimarySnapshot == null)
+        {
+            ThemedMessageDialog.Show(
+                !string.IsNullOrWhiteSpace(loaded.ErrorMessage) ? loaded.ErrorMessage : "Не удалось загрузить переданные данные из SolidWorks.",
+                "SW-Specification",
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Warning);
+            return;
+        }
+
+        IReadOnlyList<string>? chosenConfigs = null;
+        if (loaded.PrimarySnapshot.Configurations.Count > 1)
+        {
+            chosenConfigs = PromptConfigurationsSelection(loaded.PrimarySnapshot.Configurations, loaded.PrimarySnapshot.ActiveConfiguration);
+            if (chosenConfigs == null)
+            {
+                StatusMessage = "Загрузка конфигураций отменена";
+                return;
+            }
+
+            var needReload = chosenConfigs.Any(c => !loaded.SnapshotsByConfig.ContainsKey(c));
+            if (needReload)
+            {
+                IsBusy = true;
+                ProgressPercent = 20;
+                ProgressMessage = "Чтение выбранных конфигураций...";
+                try
+                {
+                    var reloaded = await _cadBridge.ReadAssemblyAsync(loaded.PrimarySnapshot.FilePath, chosenConfigs, null).ConfigureAwait(true);
+                    if (reloaded.Ok && reloaded.PrimarySnapshot != null)
+                    {
+                        loaded = reloaded;
+                    }
+                }
+                finally
+                {
+                    IsBusy = false;
+                    ProgressPercent = 0;
+                    ProgressMessage = string.Empty;
+                }
+            }
+        }
+
+        ApplyCadSnapshotResult(loaded, chosenConfigs);
+    }
+
+    public async Task<bool> ExecuteUpdateDrawingAsync(string? targetDrawingPath = null, bool fromSolidWorks = false)
+    {
+        if (_cadBridge == null)
+        {
+            StatusMessage = "Позиционные выноски подготовлены к обновлению";
+            return false;
+        }
+
+        _document.Stamp = SheetPreview.ExportToStamp();
+        TableEditor.ExportToDocument(_document);
+
+        var res = await _cadBridge.UpdateDrawingBalloonsAsync(_document, targetDrawingPath, fromApp: !fromSolidWorks).ConfigureAwait(true);
+        _cadBridge.ActivateSolidWorksWindow();
+
+        if (!res.Success)
+        {
+            StatusMessage = "Не удалось обновить выноски на чертеже";
+            ThemedMessageDialog.Show(
+                !string.IsNullOrWhiteSpace(res.Message) ? res.Message : "В SolidWorks не найден открытый чертеж (.SLDDRW).",
+                "SW-Specification",
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Warning,
+                showOverExternal: true);
+            return false;
+        }
+
+        if (res.MissingItems.Count > 0)
+        {
+            StatusMessage = $"Выноски обновлены ({res.Updated} / {res.Unchanged} / {res.Unmatched}), непроставлено: {res.MissingItems.Count}";
+            MissingPositionsDialog.ShowReport(
+                res.MissingItems,
+                res.DrawingFilePath,
+                res.Inspected,
+                res.Updated,
+                res.Unchanged,
+                showOverExternal: true);
+            return true;
+        }
+
+        if (res.Inspected == 0)
+        {
+            StatusMessage = "На чертеже не найдены позиционные выноски";
+            ThemedMessageDialog.Show(
+                "На открытом чертеже не найдено позиционных выносок (BOM Balloons).",
+                "SW-Specification",
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Warning,
+                showOverExternal: true);
+            return true;
+        }
+
+        StatusMessage = $"Выноски обновлены: {res.Updated}, без изменений: {res.Unchanged}, не сопоставлено: {res.Unmatched}";
+        var drwLeaf = string.IsNullOrWhiteSpace(res.DrawingFilePath) ? "drawing.slddrw" : Path.GetFileName(res.DrawingFilePath);
+        ThemedMessageDialog.Show(
+            $"Все позиции спецификации проставлены на чертеже.\n\nЧертёж: {drwLeaf}\nПроверено выносок: {res.Inspected}\nОбновлено: {res.Updated}\nБез изменений: {res.Unchanged}",
+            "SW-Specification",
+            ThemedMessageButtons.Ok,
+            ThemedMessageKind.Info,
+            showOverExternal: true);
+        return true;
+    }
+
+    public void RefreshCadStatus()
+    {
+        if (_cadBridge == null) return;
+        var status = _cadBridge.CheckStatus();
+        _solidWorksVersion = status.SolidWorksVersion;
+        IsSolidWorksConnected = status.IsSolidWorksOpen;
+        IsAddInActive = status.IsAddInActive;
+        OnPropertyChanged(nameof(SolidWorksStatusText));
+        OnPropertyChanged(nameof(AddInStatusText));
+    }
+
+    private IReadOnlyList<string>? PromptConfigurationsSelection(IReadOnlyList<string> configs, string activeConfig)
+    {
+        if (configs == null || configs.Count == 0) return Array.Empty<string>();
+        var vm = new ConfigurationSelectorViewModel(configs, activeConfig);
+        var dlg = new ConfigurationSelectorWindow(vm);
+        var mainWin = Application.Current?.MainWindow;
+        if (mainWin != null && mainWin.IsLoaded && mainWin.IsVisible)
+        {
+            dlg.Owner = mainWin;
+        }
+
+        return dlg.ShowDialog() == true ? vm.GetSelectedConfigurationNames() : null;
+    }
+
+    private void ApplyCadSnapshotResult(CadReadAssemblyResponse readRes, IReadOnlyList<string>? chosenConfigs)
+    {
+        if (readRes.PrimarySnapshot == null) return;
+
+        var primary = readRes.PrimarySnapshot;
+        var cfgsToUse = (chosenConfigs != null && chosenConfigs.Count > 0)
+            ? chosenConfigs
+            : readRes.SelectedConfigurations;
+
+        var selectedSnap = primary;
+        if (cfgsToUse != null && cfgsToUse.Count == 1 &&
+            readRes.SnapshotsByConfig.TryGetValue(cfgsToUse[0], out var singleSnap))
+        {
+            selectedSnap = singleSnap;
+        }
+
+        ApplyAssemblySnapshot(selectedSnap);
+        TableEditor.FormatSpecification();
+
+        if (cfgsToUse != null && cfgsToUse.Count > 0)
+        {
+            ApplySelectedConfigurations(cfgsToUse);
+            DocumentTree.SetConfigurations(
+                primary.Configurations.Count > 0 ? primary.Configurations : cfgsToUse,
+                cfgsToUse[0]);
+        }
+
+        DocumentTree.UpdateFromRows(TableEditor.Rows);
+        SheetPreview.UpdateFromSpecification(TableEditor.Rows);
+        IsDirty = true;
+        UpdateWindowTitle();
+    }
+
+    private void ApplySavedSettings()
+    {
+        if (ConfigManager == null) return;
+        try
+        {
+            var settings = ConfigManager.LoadSettings();
+            if (Enum.TryParse<AppTheme>(settings.General.Theme, ignoreCase: true, out var theme))
+            {
+                ThemeManager.Instance.SetTheme(theme);
+            }
+            if (!string.IsNullOrWhiteSpace(settings.General.Language))
+            {
+                LocalizationManager.Instance.SetLanguage(settings.General.Language);
+            }
+        }
+        catch { }
+    }
 
     private void UpdateWindowTitle()
     {
@@ -619,15 +1019,16 @@ public class MainViewModel : ViewModelBase
 
         if (selectedConfigs.Count > 1)
         {
-            _document.FormType = SpecificationFormType.GroupA;
+            _document.FormType = SpecificationFormType.GroupVariantA;
             _document.Configurations.Clear();
             foreach (var cfg in selectedConfigs)
             {
                 _document.Configurations.Add(new ConfigurationData
                 {
                     Name = cfg,
-                    DesignationSuffix = cfg,
-                    IsActive = string.Equals(cfg, _document.ActiveConfiguration, StringComparison.OrdinalIgnoreCase)
+                    Suffix = cfg,
+                    IsBase = string.Equals(cfg, _document.ActiveConfiguration, StringComparison.OrdinalIgnoreCase),
+                    IncludeInSpecification = true
                 });
             }
             StatusMessage = $"Включен режим групповой спецификации ({selectedConfigs.Count} исполнений)";
@@ -724,11 +1125,11 @@ public class MainViewModel : ViewModelBase
 
                     if (!silent)
                     {
-                        MessageBox.Show(
+                        ThemedMessageDialog.Show(
                             "У вас установлена последняя версия SW-Specification.",
                             "Проверка обновлений",
-                            MessageBoxButton.OK,
-                            MessageBoxImage.Information);
+                            ThemedMessageButtons.Ok,
+                            ThemedMessageKind.Info);
                     }
                 }
             }
@@ -738,11 +1139,11 @@ public class MainViewModel : ViewModelBase
 
                 if (!silent)
                 {
-                    MessageBox.Show(
+                    ThemedMessageDialog.Show(
                         $"Не удалось проверить обновления:\n{result.ErrorMessage}",
                         "Проверка обновлений",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Warning);
+                        ThemedMessageButtons.Ok,
+                        ThemedMessageKind.Warning);
                 }
             }
 
@@ -754,11 +1155,11 @@ public class MainViewModel : ViewModelBase
 
             if (!silent)
             {
-                MessageBox.Show(
+                ThemedMessageDialog.Show(
                     $"Ошибка проверки обновлений:\n{ex.Message}",
                     "Проверка обновлений",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
+                    ThemedMessageButtons.Ok,
+                    ThemedMessageKind.Error);
             }
 
             return UpdateCheckResult.Failed(curVersion, ex.Message);
@@ -818,11 +1219,11 @@ public class MainViewModel : ViewModelBase
 
         if (string.IsNullOrWhiteSpace(downloadUrl))
         {
-            MessageBox.Show(
+            ThemedMessageDialog.Show(
                 "Не удалось определить прямую ссылку для загрузки пакета обновления.",
                 "Обновление SW-Specification",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Warning);
             return;
         }
 
@@ -868,13 +1269,13 @@ public class MainViewModel : ViewModelBase
 
             if (!File.Exists(updaterExe))
             {
-                MessageBox.Show(
+                ThemedMessageDialog.Show(
                     $"Пакет обновления успешно загружен:\n{tempZipPath}\n\n" +
                     $"Программа установки SWSpec.Updater.exe не найдена по пути:\n{updaterExe}\n\n" +
                     "Вы можете обновить приложение вручную, распаковав архив в каталог программы.",
                     "Обновление SW-Specification",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information);
+                    ThemedMessageButtons.Ok,
+                    ThemedMessageKind.Info);
                 return;
             }
 
@@ -891,11 +1292,11 @@ public class MainViewModel : ViewModelBase
         catch (Exception ex)
         {
             StatusMessage = $"Ошибка загрузки обновления: {ex.Message}";
-            MessageBox.Show(
+            ThemedMessageDialog.Show(
                 $"Не удалось загрузить или запустить обновление:\n{ex.Message}",
                 "Ошибка обновления",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Error);
         }
     }
 
@@ -944,10 +1345,10 @@ public class MainViewModel : ViewModelBase
 
         var candidateDirs = new[]
         {
-            Path.Combine(baseDir, "..", "SWSpec.Updater", "bin", "Debug", "net8.0-windows", "SWSpec.Updater.exe"),
-            Path.Combine(baseDir, "..", "SWSpec.Updater", "bin", "Release", "net8.0-windows", "SWSpec.Updater.exe"),
-            Path.Combine(baseDir, "..", "..", "..", "..", "src", "SWSpec.Updater", "bin", "Debug", "net8.0-windows", "SWSpec.Updater.exe"),
-            Path.Combine(baseDir, "..", "..", "..", "..", "src", "SWSpec.Updater", "bin", "Release", "net8.0-windows", "SWSpec.Updater.exe")
+            Path.Combine(baseDir, "..", "SWSpec.Updater", "bin", "Debug", "net11.0-windows", "SWSpec.Updater.exe"),
+            Path.Combine(baseDir, "..", "SWSpec.Updater", "bin", "Release", "net11.0-windows", "SWSpec.Updater.exe"),
+            Path.Combine(baseDir, "..", "..", "..", "..", "src", "SWSpec.Updater", "bin", "Debug", "net11.0-windows", "SWSpec.Updater.exe"),
+            Path.Combine(baseDir, "..", "..", "..", "..", "src", "SWSpec.Updater", "bin", "Release", "net11.0-windows", "SWSpec.Updater.exe")
         };
 
         foreach (var dir in candidateDirs)

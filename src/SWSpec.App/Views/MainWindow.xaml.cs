@@ -1,6 +1,12 @@
-﻿using System.ComponentModel;
+﻿using System;
+using System.ComponentModel;
+using System.IO;
+using System.Text.Json;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Threading;
+using SWSpec.App.Services;
 using SWSpec.Core.Models;
 using SWSpec.UI.Services;
 using SWSpec.UI.ViewModels;
@@ -9,24 +15,150 @@ using SWSpec.UI.Views;
 namespace SWSpec.App.Views;
 
 /// <summary>
-/// Логика взаимодействия для MainWindow.xaml.
+/// Главное окно редактора спецификаций SW-Specification (.NET 11 / WPF).
 /// </summary>
 public partial class MainWindow : Window
 {
-    public MainWindow()
+    private readonly App.StartupAction? _startupAction;
+    private readonly DispatcherTimer _ipcTimer;
+    private readonly string _ipcFilePath;
+
+    public MainWindow() : this(null)
+    {
+    }
+
+    public MainWindow(App.StartupAction? startupAction)
     {
         InitializeComponent();
+        _startupAction = startupAction;
+        _ipcFilePath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "SWSpec",
+            "ipc_command.json");
 
         SourceInitialized += (_, _) =>
             ThemeManager.ApplyTitleBarTheme(this, ThemeManager.Instance.CurrentTheme != AppTheme.Light);
 
+        Activated += (_, _) =>
+        {
+            if (DataContext is MainViewModel vm)
+            {
+                vm.RefreshCadStatus();
+            }
+        };
+
+        Loaded += OnWindowLoaded;
         Closing += OnWindowClosing;
+        Closed += (_, _) => _ipcTimer?.Stop();
 
         if (DataContext is MainViewModel vm)
         {
+            vm.SetCadBridgeService(new SolidWorksCadBridgeService());
             vm.EditStampRequested += OnEditStampRequested;
             vm.ScrollToRowRequested += OnScrollToRowRequested;
             vm.SelectConfigurationsRequested += OnSelectConfigurationsRequested;
+        }
+
+        _ipcTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+        _ipcTimer.Tick += async (_, _) => await PollIpcCommandAsync().ConfigureAwait(true);
+    }
+
+    private async void OnWindowLoaded(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm)
+        {
+            vm.RefreshCadStatus();
+        }
+
+        _ipcTimer.Start();
+
+        if (_startupAction != null)
+        {
+            await HandleCommandActionAsync(_startupAction.Action, _startupAction.TargetPath).ConfigureAwait(true);
+        }
+    }
+
+    private async Task PollIpcCommandAsync()
+    {
+        if (!File.Exists(_ipcFilePath))
+        {
+            return;
+        }
+
+        string raw;
+        try
+        {
+            raw = File.ReadAllText(_ipcFilePath);
+            File.Delete(_ipcFilePath);
+        }
+        catch
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            var root = doc.RootElement;
+            var action = root.TryGetProperty("action", out var a) ? (a.GetString() ?? "activate") : "activate";
+            var targetPath = root.TryGetProperty("targetPath", out var tp) ? (tp.GetString() ?? string.Empty) : string.Empty;
+
+            if (!string.Equals(action, "sync-drawing", StringComparison.OrdinalIgnoreCase))
+            {
+                if (WindowState == WindowState.Minimized)
+                {
+                    WindowState = WindowState.Normal;
+                }
+                Activate();
+                Focus();
+            }
+
+            await HandleCommandActionAsync(action, targetPath).ConfigureAwait(true);
+        }
+        catch { }
+    }
+
+    private async Task HandleCommandActionAsync(string action, string targetPath)
+    {
+        if (DataContext is not MainViewModel vm) return;
+
+        vm.RefreshCadStatus();
+        switch (action.ToLowerInvariant())
+        {
+            case "load-transfer":
+                if (!string.IsNullOrWhiteSpace(targetPath))
+                {
+                    await vm.LoadTransferSnapshotAsync(targetPath).ConfigureAwait(true);
+                }
+                break;
+
+            case "read-assembly":
+                await vm.ExecuteReadAssemblyAsync(targetPath).ConfigureAwait(true);
+                break;
+
+            case "sync-drawing":
+                await vm.ExecuteUpdateDrawingAsync(targetPath, fromSolidWorks: true).ConfigureAwait(true);
+                break;
+
+            case "open-spec":
+                if (!string.IsNullOrWhiteSpace(targetPath) && File.Exists(targetPath))
+                {
+                    if (targetPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase) &&
+                        targetPath.IndexOf("transfer", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        await vm.LoadTransferSnapshotAsync(targetPath).ConfigureAwait(true);
+                    }
+                    else
+                    {
+                        vm.OpenFile(targetPath);
+                    }
+                }
+                break;
         }
     }
 

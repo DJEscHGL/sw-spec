@@ -47,6 +47,8 @@
             <RowDefinition Height="Auto" />
             <!-- Central Workspace (Sidebar + Central Tabs) -->
             <RowDefinition Height="*" />
+            <!-- CAD Read Progress Bar -->
+            <RowDefinition Height="Auto" />
             <!-- Bottom Status Bar -->
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -544,8 +546,38 @@
             </TabControl>
         </Grid>
 
-        <!-- 4. Bottom Status Bar -->
+        <!-- 3.5 CAD Operation Progress Bar -->
         <Border Grid.Row="3"
+                Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"
+                Background="{DynamicResource Brush.Surface.Background}"
+                BorderBrush="{DynamicResource Brush.Surface.Border}"
+                BorderThickness="0,1,0,0"
+                Padding="12,5">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ProgressBar Grid.Column="0"
+                             Height="8"
+                             Minimum="0"
+                             Maximum="100"
+                             Value="{Binding ProgressPercent}"
+                             Foreground="{DynamicResource Brush.Accent}"
+                             Background="{DynamicResource Brush.Window.Background}"
+                             BorderThickness="0"
+                             VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1"
+                           Text="{Binding ProgressMessage}"
+                           Foreground="{DynamicResource Brush.Text.Secondary}"
+                           FontSize="11.5"
+                           Margin="12,0,0,0"
+                           VerticalAlignment="Center" />
+            </Grid>
+        </Border>
+
+        <!-- 4. Bottom Status Bar -->
+        <Border Grid.Row="4"
                 Background="{DynamicResource Brush.StatusBar.Background}"
                 BorderBrush="{DynamicResource Brush.Surface.Border}"
                 BorderThickness="0,1,0,0"
@@ -597,12 +629,26 @@
 
                     <Rectangle Width="1" Height="14" Fill="{DynamicResource Brush.StatusBar.Foreground}" Opacity="0.25" Margin="0,0,12,0" />
 
-                    <!-- SolidWorks Connection Status -->
+                    <!-- Dual Non-Clickable Status Indicators: SolidWorks + Add-In -->
                     <Ellipse Width="8" Height="8"
                              Fill="{Binding IsSolidWorksConnected, Converter={StaticResource BoolToStatusBrush}}"
                              Margin="0,0,6,0"
                              VerticalAlignment="Center" />
                     <TextBlock Text="{Binding SolidWorksStatusText}"
+                               Foreground="{DynamicResource Brush.StatusBar.Foreground}"
+                               FontSize="11"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text=" • "
+                               Foreground="{DynamicResource Brush.StatusBar.Foreground}"
+                               Opacity="0.5"
+                               FontSize="11"
+                               Margin="4,0"
+                               VerticalAlignment="Center" />
+                    <Ellipse Width="8" Height="8"
+                             Fill="{Binding IsAddInActive, Converter={StaticResource BoolToStatusBrush}}"
+                             Margin="0,0,6,0"
+                             VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding AddInStatusText}"
                                Foreground="{DynamicResource Brush.StatusBar.Foreground}"
                                FontSize="11"
                                VerticalAlignment="Center" />

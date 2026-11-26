@@ -95,7 +95,7 @@
                                         <TextBlock Text="{Binding Description}"
                                                    FontSize="11"
                                                    Foreground="{DynamicResource Brush.Text.Muted}"
-                                                   Visibility="{Binding Description, Converter={x:Null}}" />
+                                                   Visibility="{Binding Description, Converter={StaticResource StringToVis}}" />
                                     </StackPanel>
 
                                     <Border Grid.Column="2"
@@ -103,7 +103,7 @@
                                             CornerRadius="4"
                                             Padding="6,2"
                                             VerticalAlignment="Center"
-                                            Visibility="{Binding IsActive, Converter={x:Null}}">
+                                            Visibility="{Binding IsActive, Converter={StaticResource BoolToVis}}">
                                         <TextBlock Text="Активная"
                                                    FontSize="10"
                                                    FontWeight="SemiBold"

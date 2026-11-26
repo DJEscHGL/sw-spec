@@ -4,7 +4,8 @@
     <OutputType>WinExe</OutputType>
     <UseWPF>true</UseWPF>
     <RootNamespace>SWSpec.App</RootNamespace>
-    <AssemblyName>SWSpec.App</AssemblyName>
+    <AssemblyName>SWSpec</AssemblyName>
+    <AssemblyTitle>SW-Specification</AssemblyTitle>
     <ApplicationIcon>..\SWSpec.UI\Assets\Icons\SWSpec.ico</ApplicationIcon>
     <ApplicationManifest Condition="Exists('app.manifest')">app.manifest</ApplicationManifest>
   </PropertyGroup>
@@ -13,7 +14,6 @@
     <ProjectReference Include="..\SWSpec.Core\SWSpec.Core.csproj" />
     <ProjectReference Include="..\SWSpec.SolidWorks\SWSpec.SolidWorks.csproj" />
     <ProjectReference Include="..\SWSpec.UI\SWSpec.UI.csproj" />
-    <ProjectReference Include="..\SWSpec.AddIn\SWSpec.AddIn.csproj" />
   </ItemGroup>
 
 </Project>

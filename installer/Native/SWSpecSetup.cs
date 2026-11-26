@@ -741,7 +741,7 @@ namespace SWSpec.Installer
                 "open_logs.bat", "open_logs.ps1",
                 "register_addin.bat", "register_addin.ps1",
                 "install_addin.reg", "uninstall_addin.reg",
-                "SWSpec.bat"
+                "SWSpec.bat", "SWSpec.App.ps1", "SWSpec.AddIn.comhost.dll"
             };
             foreach (string lf in legacyFiles)
             {
