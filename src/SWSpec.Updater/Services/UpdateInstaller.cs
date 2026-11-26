@@ -98,7 +98,8 @@ public sealed class UpdateInstaller
         "SWSpec.AddIn.dll",
         "SWSpec.AddIn.comhost.dll",
         "SWSpec.SolidWorks.dll",
-        "SWSpec.App.exe"
+        "SWSpec.App.exe",
+        "SWSpec.exe"
     };
 
     /// <summary>
@@ -136,20 +137,23 @@ public sealed class UpdateInstaller
             : "previous";
         string backupDir = Path.Combine(targetDir, $"_backup_v{currentVerTag}");
 
-        // 1. Ожидание закрытия запущенных процессов SolidWorks и SWSpec.App
-        try
+        // 1. Ожидание закрытия запущенных процессов SolidWorks и SWSpec
+        if (!options.SkipProcessWait)
         {
-            await WaitForProcessesExitAsync(targetDir, progress, cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            Report(progress, UpdateStep.Failed, "Обновление отменено пользователем", string.Empty, 0);
-            return UpdateResult.Fail("Обновление отменено пользователем.", null);
-        }
-        catch (Exception ex)
-        {
-            Report(progress, UpdateStep.Failed, "Процессы не были закрыты", ex.Message, 0);
-            return UpdateResult.Fail(ex.Message, ex);
+            try
+            {
+                await WaitForProcessesExitAsync(targetDir, progress, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                Report(progress, UpdateStep.Failed, "Обновление отменено пользователем", string.Empty, 0);
+                return UpdateResult.Fail("Обновление отменено пользователем.", null);
+            }
+            catch (Exception ex)
+            {
+                Report(progress, UpdateStep.Failed, "Процессы не были закрыты", ex.Message, 0);
+                return UpdateResult.Fail(ex.Message, ex);
+            }
         }
 
         // 2. Создание резервной копии целевого каталога
@@ -535,7 +539,11 @@ public sealed class UpdateInstaller
     /// </summary>
     public static async Task<bool> RegisterAddInAsync(string targetDirectory, CancellationToken cancellationToken)
     {
-        var appExe = Path.Combine(targetDirectory, "SWSpec.App.exe");
+        var appExe = Path.Combine(targetDirectory, "SWSpec.exe");
+        if (!File.Exists(appExe))
+        {
+            appExe = Path.Combine(targetDirectory, "SWSpec.App.exe");
+        }
         if (!File.Exists(appExe))
         {
             return false;
@@ -544,7 +552,7 @@ public sealed class UpdateInstaller
         var startInfo = new ProcessStartInfo
         {
             FileName = appExe,
-            Arguments = "--register-addin",
+            Arguments = "--register-addin --silent",
             UseShellExecute = false,
             CreateNoWindow = true,
             WorkingDirectory = targetDirectory
@@ -564,11 +572,15 @@ public sealed class UpdateInstaller
     }
 
     /// <summary>
-    /// Запускает обновленный экземпляр SWSpec.App.exe.
+    /// Запускает обновленный экземпляр SWSpec.exe (или SWSpec.App.exe).
     /// </summary>
     public static bool RestartApplication(string targetDirectory)
     {
-        var appExe = Path.Combine(targetDirectory, "SWSpec.App.exe");
+        var appExe = Path.Combine(targetDirectory, "SWSpec.exe");
+        if (!File.Exists(appExe))
+        {
+            appExe = Path.Combine(targetDirectory, "SWSpec.App.exe");
+        }
         if (!File.Exists(appExe))
         {
             return false;

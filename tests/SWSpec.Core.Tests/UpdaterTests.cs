@@ -215,7 +215,8 @@ public sealed class UpdaterTests : IDisposable
             CurrentVersion = "0.1.0",
             NewVersion = "0.2.0",
             AutoRestart = false,
-            Silent = true
+            Silent = true,
+            SkipProcessWait = true
         };
 
         var result = await installer.InstallAsync(options);

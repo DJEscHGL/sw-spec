@@ -72,6 +72,7 @@ public sealed class AddInAndConfigurationTests
                     FileNameWithoutExt = "Part1",
                     Name = "Втулка",
                     Designation = "АБВГ.711141.001",
+                    SectionRaw = "Детали",
                     Quantity = 2
                 },
                 new SwComponentSnapshot
@@ -80,6 +81,7 @@ public sealed class AddInAndConfigurationTests
                     FileNameWithoutExt = "Part2",
                     Name = "Корпус",
                     Designation = "АБВГ.711141.002",
+                    SectionRaw = "Детали",
                     Quantity = 1
                 }
             }
@@ -104,6 +106,7 @@ public sealed class AddInAndConfigurationTests
                     FileNameWithoutExt = "Part1",
                     Name = "Втулка",
                     Designation = "АБВГ.711141.001",
+                    SectionRaw = "Детали",
                     Quantity = 3 // Количество изменилось
                 }
             }
@@ -114,7 +117,7 @@ public sealed class AddInAndConfigurationTests
         var finalComponents = doc.GetAllFlatRows().Where(r => r.Kind == RowKind.Component).ToList();
         // В таблице должен остаться Сборочный чертеж и Part1, а Part2 должна быть удалена
         finalComponents.Any(r => r.Designation.Contains("АБВГ.711141.002")).Should().BeFalse();
-        finalComponents.First(r => r.Designation.Contains("АБВГ.711141.001")).Count.Should().Be(3);
+        finalComponents.First(r => r.Designation.Contains("АБВГ.711141.001")).NumericQuantity.Should().Be(3);
         mergeResult.RemovedCount.Should().Be(1);
     }
 

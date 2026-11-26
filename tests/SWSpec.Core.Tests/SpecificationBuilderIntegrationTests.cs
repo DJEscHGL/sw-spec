@@ -63,7 +63,9 @@ public sealed class SpecificationBuilderIntegrationTests
             SectionType.Materials);
 
         // Документация отсортирована (СБ перед РЭ) и не пронумерована
-        var docRows = doc.Sections.Single(s => s.SectionType == SectionType.Documentation).Rows;
+        var docRows = doc.Sections.Single(s => s.SectionType == SectionType.Documentation).Rows
+            .Where(r => r.Kind == RowKind.Component)
+            .ToList();
         docRows.Select(r => r.Designation).Should().Equal("АБВГ.301182.001СБ", "АБВГ.301182.001РЭ");
         docRows.Should().OnlyContain(r => r.PositionNumber == null);
 

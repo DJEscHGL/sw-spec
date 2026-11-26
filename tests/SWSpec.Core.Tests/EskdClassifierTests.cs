@@ -151,11 +151,12 @@ public sealed class EskdClassifierTests
         item.Designation.Should().Be("АБВГ.713141.005");
         item.Name.Should().Be("Кронштейн опорный");
         item.Format.Should().Be("А3");
-        item.Material.Should().Be("Сталь 45 ГОСТ 1050-88");
-        item.BlankType.Should().Be("Лист");
-        item.ProfileSize.Should().Be("6 мм");
         item.WrapBreaksRaw.Should().Be("$1$Кронштейн$2$опорный");
-        item.Mass.Should().BeApproximately(1.45, 1e-6);
         item.ExplicitSection.Should().Be(SectionType.Parts);
+        // По схеме swTemplates технологические свойства (Материал, Заготовка, Типоразмер, Масса) в таблицу не переносятся
+        item.Material.Should().BeEmpty();
+        item.BlankType.Should().BeEmpty();
+        item.ProfileSize.Should().BeEmpty();
+        item.Mass.Should().BeNull();
     }
 }

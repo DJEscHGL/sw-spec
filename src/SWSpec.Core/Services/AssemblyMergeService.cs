@@ -125,16 +125,8 @@ public sealed class AssemblyMergeService
 
             if (row.IsRowLocked)
             {
-                var matchLocked = FindMatchingIncomingIndex(row, incomingItems, consumedIncoming);
-                if (matchLocked >= 0 || !removeAllMissingCadComponents)
-                {
-                    afterUpdates.Add(row);
-                }
-                else
-                {
-                    // Деталь была удалена/погашена в 3D сборке SolidWorks — удаляем из таблицы
-                    removedCount++;
-                }
+                // Заблокированные замком строки защищены и сохраняются без изменений
+                afterUpdates.Add(row);
                 continue;
             }
 

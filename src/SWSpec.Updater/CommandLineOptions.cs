@@ -29,6 +29,9 @@ public sealed record CommandLineOptions
     /// <summary>Флаг запроса справки по использованию командной строки.</summary>
     public bool ShowHelp { get; init; }
 
+    /// <summary>Пропустить ожидание глобальных процессов (используется для изолированных тестов).</summary>
+    public bool SkipProcessWait { get; init; }
+
     /// <summary>Текст ошибки валидации параметров (если есть).</summary>
     public string? ErrorMessage { get; init; }
 
