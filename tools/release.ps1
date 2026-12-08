@@ -104,8 +104,8 @@ try {
         $changelog = Get-Content -Path $changelogFile -Raw -Encoding UTF8
         $escapedVer = [regex]::Escape($Version)
         if ($changelog -notmatch "##\s+\[$escapedVer\]") {
-            $noteBullet = if ([string]::IsNullOrWhiteSpace($Notes)) { "- Релиз SW-Specification $tagName." } else { "- $Notes" }
-            $newSection = "## [$Version] - $today`r`n`r`n### Changed`r`n$noteBullet`r`n`r`n---`r`n`r`n"
+            $noteBullet = if ([string]::IsNullOrWhiteSpace($Notes)) { "- Выпуск обновления **SW-Specification $tagName**." } else { "- $Notes" }
+            $newSection = "## [$Version] - $today`r`n`r`nВыпуск обновления **SW-Specification $tagName**.`r`n`r`n---`r`n`r`n### Улучшения`r`n`r`n$noteBullet`r`n`r`n---`r`n`r`n"
             if ($changelog -match '##\s+\[Unreleased\]') {
                 $changelog = [regex]::Replace(
                     $changelog,

@@ -48,16 +48,50 @@ jobs:
       run: |
         .\tools\build_release.ps1 -Configuration Release -Version $env:VERSION
 
+    - name: Extract Release Notes from CHANGELOG.md
+      shell: pwsh
+      run: |
+        $verEscaped = [regex]::Escape($env:VERSION)
+        $notesPath = "dist\release_notes.md"
+        $body = ""
+
+        if (Test-Path "CHANGELOG.md") {
+            $changelog = Get-Content -Path "CHANGELOG.md" -Raw -Encoding UTF8
+            $pattern = "(?ms)^##\s+\[$verEscaped\][^\r\n]*\r?\n(.*?)(?=^##\s+\[|\z)"
+            $match = [regex]::Match($changelog, $pattern)
+            if ($match.Success) {
+                $body = $match.Groups[1].Value.Trim()
+                $body = [regex]::Replace($body, "(\r?\n---\s*)+$", "").Trim()
+            }
+        }
+
+        $prevTag = (git tag --sort=-creatordate | Where-Object { $_ -ne $env:TAG } | Select-Object -First 1)
+        $compareUrl = if ($prevTag) {
+            "https://github.com/${{ github.repository }}/compare/$prevTag...$($env:TAG)"
+        } else {
+            "https://github.com/${{ github.repository }}/commits/$($env:TAG)"
+        }
+
+        if ([string]::IsNullOrWhiteSpace($body)) {
+            $body = "Выпуск **SW-Specification $($env:TAG)**.`n`nПодробный список изменений доступен в истории коммитов."
+        }
+
+        $finalNotes = "$body`n`n---`n`n**Технические детали:** [Полный список изменений по коммитам]($compareUrl)"
+        [System.IO.File]::WriteAllText((Join-Path (Get-Location) $notesPath), $finalNotes, (New-Object System.Text.UTF8Encoding($false)))
+        Write-Host "Release notes prepared ($($finalNotes.Length) chars)."
+
     - name: Verify Release Assets
       shell: pwsh
       run: |
         $setup = "dist\SWSpec_Setup.exe"
         $zip   = "dist\SWSpec_Update.zip"
         $sums  = "dist\SHA256SUMS.txt"
+        $notes = "dist\release_notes.md"
         if (-not (Test-Path $setup)) { throw "Expected asset not found: $setup" }
         if (-not (Test-Path $zip))   { throw "Expected asset not found: $zip" }
         if (-not (Test-Path $sums))  { throw "Expected asset not found: $sums" }
-        Get-Item $setup, $zip, $sums | Select-Object Name, Length, LastWriteTime | Format-Table -AutoSize
+        if (-not (Test-Path $notes)) { throw "Expected release notes not found: $notes" }
+        Get-Item $setup, $zip, $sums, $notes | Select-Object Name, Length, LastWriteTime | Format-Table -AutoSize
 
     - name: Create GitHub Release
       uses: softprops/action-gh-release@v2
@@ -66,8 +100,9 @@ jobs:
         name: SW-Specification ${{ env.TAG }}
         draft: false
         prerelease: ${{ env.IS_PRERELEASE == 'true' }}
+        body_path: dist/release_notes.md
         files: |
           dist/SWSpec_Setup.exe
           dist/SWSpec_Update.zip
           dist/SHA256SUMS.txt
-        generate_release_notes: true
+        generate_release_notes: false
