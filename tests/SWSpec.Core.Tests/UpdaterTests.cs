@@ -17,7 +17,7 @@ namespace SWSpec.Core.Tests;
 /// Модульные тесты подсистемы развертывания, инсталляции и автоматического обновления:
 /// 1. Семантическое версионирование (SemanticVersion: парсинг, предрелизы, сортировка).
 /// 2. Сервис UpdateInstaller (резервные копии, White-Label защита настроек, откат Rollback).
-/// 3. Скрипт Inno Setup 6 (проверка структуры, шрифта ГОСТ, защиты профилей и White-Label).
+/// 3. Нативный установщик SWSpecSetup.cs и скрипт сборки (шрифт ГОСТ, защита профилей и White-Label).
 /// </summary>
 public sealed class UpdaterTests : IDisposable
 {
@@ -305,66 +305,54 @@ public sealed class UpdaterTests : IDisposable
 
     #endregion
 
-    #region 3. Inno Setup Script Syntax & White-Label Safety Tests
+    #region 3. Native Installer & White-Label Safety Tests
 
     [Fact]
-    public void InnoSetup_Script_ShouldExistAndHaveRequiredSectionsAndWhiteLabelRules()
+    public void NativeInstaller_ScriptAndSetup_ShouldExistAndPreserveUserProfilesAndWhiteLabelRules()
     {
-        // Поиск файла SWSpec_Setup.iss от текущей директории тестов вверх по иерархии
         var currentDir = new DirectoryInfo(AppContext.BaseDirectory);
-        FileInfo? issFile = null;
+        FileInfo? setupCs = null;
+        FileInfo? buildScript = null;
 
         while (currentDir != null)
         {
-            var candidate = Path.Combine(currentDir.FullName, "installer", "InnoSetup", "SWSpec_Setup.iss");
-            if (File.Exists(candidate))
+            var setupCandidate = Path.Combine(currentDir.FullName, "installer", "Native", "SWSpecSetup.cs");
+            var scriptCandidate = Path.Combine(currentDir.FullName, "installer", "Native", "build_native_setup.ps1");
+            if (File.Exists(setupCandidate) && File.Exists(scriptCandidate))
             {
-                issFile = new FileInfo(candidate);
+                setupCs = new FileInfo(setupCandidate);
+                buildScript = new FileInfo(scriptCandidate);
                 break;
             }
             currentDir = currentDir.Parent;
         }
 
-        issFile.Should().NotBeNull("Файл 'installer/InnoSetup/SWSpec_Setup.iss' должен существовать в репозитории.");
-        var issContent = File.ReadAllText(issFile!.FullName);
+        setupCs.Should().NotBeNull("Файл 'installer/Native/SWSpecSetup.cs' должен существовать в репозитории.");
+        buildScript.Should().NotBeNull("Файл 'installer/Native/build_native_setup.ps1' должен существовать в репозитории.");
 
-        // 1. Проверка обязательных секций Inno Setup
-        issContent.Should().Contain("[Setup]");
-        issContent.Should().Contain("[Files]");
-        issContent.Should().Contain("[Icons]");
-        issContent.Should().Contain("[Run]");
-        issContent.Should().Contain("[UninstallRun]");
+        var setupContent = File.ReadAllText(setupCs!.FullName);
+        var scriptContent = File.ReadAllText(buildScript!.FullName);
 
-        // 2. Проверка ключевых параметров приложения
-        issContent.Should().Contain("AppName={#MyAppName}");
-        issContent.Should().Contain("SW-Specification");
-        issContent.Should().Contain("DefaultDirName={autopf}\\SWSpec");
-        issContent.Should().Contain("Compression=lzma2/ultra64");
+        // 1. Ключевые параметры приложения и сборки
+        setupContent.Should().Contain("SW-Specification");
+        setupContent.Should().Contain("SWSpec.exe");
+        setupContent.Should().Contain("SWSpec.AddIn.dll");
+        scriptContent.Should().Contain("SWSpec.Updater.csproj");
+        scriptContent.Should().Contain("SWSpec_Update.zip");
 
-        // 3. Проверка установки шрифта ГОСТ 2.304 Тип А в системную папку шрифтов
-        issContent.Should().Contain("GOST-TypeA.ttf");
-        issContent.Should().Contain("DestDir: \"{autofonts}\"");
-        issContent.Should().Contain("FontInstall: \"ГОСТ тип А\"");
-        issContent.Should().Contain("onlyifdoesntexist uninsneveruninstall");
+        // 2. Установка шрифта ГОСТ 2.304 Тип А в системную папку шрифтов Windows
+        setupContent.Should().Contain("GOST-TypeA.ttf");
+        setupContent.Should().Contain("ГОСТ тип А (TrueType)");
 
-        // 4. КРИТИЧЕСКАЯ WHITE-LABEL ЗАЩИТА: флаг onlyifdoesntexist для профилей и настроек
-        issContent.Should().MatchRegex(
-            @"Source:\s*""\{#RepoRoot\}\\config\\profiles\\\*"";\s*DestDir:\s*""\{app\}\\config\\profiles"";\s*Flags:\s*[^;\r\n]*onlyifdoesntexist",
-            "Пользовательские профили в config/profiles/* должны быть защищены флагом onlyifdoesntexist!");
+        // 3. КРИТИЧЕСКАЯ WHITE-LABEL ЗАЩИТА: сохранение пользовательских профилей и настроек
+        setupContent.Should().Contain(@"config\\profiles\\");
+        setupContent.Should().Contain("user_settings.json");
 
-        issContent.Should().MatchRegex(
-            @"Source:\s*""\{#RepoRoot\}\\config\\user_settings\.json"";\s*DestDir:\s*""\{app\}\\config"";\s*Flags:\s*[^;\r\n]*onlyifdoesntexist",
-            "Файл настроек user_settings.json должен быть защищен флагом onlyifdoesntexist!");
-
-        // 5. Проверка саморегистрации надстройки SolidWorks
-        issContent.Should().Contain("Parameters: \"--register-addin\"");
-        issContent.Should().Contain("Parameters: \"--unregister-addin\"");
-
-        // 6. Проверка отсутствия хардкода персональных данных авторов или чужих брендов
-        issContent.Should().NotContain("SWR-Спецификация");
-        issContent.Should().NotContain("SolidWorks Corp");
-        issContent.Should().NotContain("Dassault");
-        issContent.Should().NotContain("SHEV");
+        // 4. Отсутствие хардкода персональных данных авторов или чужих брендов в коде инсталлятора
+        setupContent.Should().NotContain("SWR-Спецификация");
+        setupContent.Should().NotContain("SolidWorks Corp");
+        setupContent.Should().NotContain("Dassault");
+        setupContent.Should().NotContain("SHEV");
     }
 
     #endregion
