@@ -10,7 +10,7 @@
 ## [Unreleased]
 
 ### Planned
-- Расширенная поддержка групповых спецификаций по ГОСТ 2.106 (Варианты Б, В, Г).
+- Расширенная поддержка групповых спецификаций по ЕСКД (Варианты Б, В, Г).
 - Поддержка ведомостей покупных изделий (ВП) и ведомостей спецификаций (ВС).
 
 ---
@@ -19,7 +19,7 @@
 
 ### Added
 - **Нативный стек C# / WPF / .NET 11**: полный отказ от PowerShell-хоста UI, приложение `SWSpec.exe` (`SWSpec.App`) работает нативно на `.NET 11`.
-- **Однофайловый нативный GUI-инсталлятор `SWSpec_Setup.exe`**: быстрая установка в 1 клик с установкой системного шрифта ГОСТ 2.304 Тип А, ассоциацией файлов `.swspec` и регистрацией надстройки SolidWorks 2020–2026+ (`uninstall.exe`).
+- **Однофайловый нативный GUI-инсталлятор `SWSpec_Setup.exe`**: быстрая установка в 1 клик с установкой системного шрифта ГОСТ тип А, ассоциацией файлов `.swspec` и регистрацией надстройки SolidWorks 2020–2026+ (`uninstall.exe`).
 - **Надстройка SolidWorks Add-In (.NET Framework 4.8) с Named Pipe IPC**: плагин `SWSpec.AddIn.dll` связывается с `SWSpec.exe` через именованный канал (`CadPipeClient`), синхронизирует позиции чертежа и выноски.
 - **Автообновления и релизы на GitHub**:
   - Настроен источник обновлений `DJEscHGL/sw-spec` в `config/settings.json` с поддержкой предрелизов и стабильных версий.
@@ -66,7 +66,7 @@
   - Интеллектуальное слияние (`AssemblyMergeService` / Smart Merge) с полной защитой заблокированных строк (`🔒`), автоматическим созданием/обновлением строки сборочного чертежа (`...СБ`) в разделе «Документация» и заполнением штампа из активного профиля.
   - Демо-режим чтения сборки при отсутствии запущенного SolidWorks.
 - **Ядро `SWSpec.Core` (.NET 8)**:
-  - Модели спецификации (`SpecificationDocument`, `SpecificationSection`, `SpecificationRow`), классификатор и движок сортировки по 8 разделам ГОСТ 2.106 (`EskdClassifier`, `SortEngine`).
+  - Модели спецификации (`SpecificationDocument`, `SpecificationSection`, `SpecificationRow`), классификатор и движок сортировки по 8 разделам ЕСКД (`EskdClassifier`, `SortEngine`).
   - Автоматическая нумерация позиций с резервами (`PositionNumberingService`), автоперенос длинных наименований (`TextWrappingService`) и пагинация листов Формы 2 и 2а (`PaginationEngine`).
   - Справочник материалов (`MaterialsDatabase`) и система White-Label JSON-профилей без хардкода (`config/profiles/default.json`, `team_b.json`, `config/property_mappings.json`, `config/groups.json`, `config/materials.json`).
   - Набор модульных и интеграционных тестов `SWSpec.Core.Tests` (xUnit), включая тесты `AssemblyMergeServiceTests`.

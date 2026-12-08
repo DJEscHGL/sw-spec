@@ -19,17 +19,17 @@
 | `created_at` | `string` | Нет | Время первичного создания документа (ISO 8601). |
 | `saved_at` | `string` | Нет | Время последнего сохранения документа (ISO 8601). |
 | `language` | `string` | Нет | Язык документа (`"ru-RU"` или `"en-US"`). |
-| `form_type` | `string` | Нет | Бланк ГОСТ 2.106: `Single`, `GroupVariantA`, `GroupVariantB`, `GroupVariantV`, `GroupVariantG`. |
+| `form_type` | `string` | Нет | Бланк ЕСКД: `Single`, `GroupVariantA`, `GroupVariantB`, `GroupVariantV`, `GroupVariantG`. |
 | `min_pages` | `integer` | Нет | Минимальное количество листов при экспорте. |
 | `cad_source` | `object` | Нет | Связь со сборкой SolidWorks (`assembly_path`, `active_configuration`, `solidworks_version`, `last_synced_at`). |
 | `layout` | `object` | Нет | Параметры пагинации и резервов (`max_lines_first_page: 26`, `max_lines_subsequent_pages: 30`, `reserves_by_section`, `auto_wrap`, `profile_name`). |
-| `document` | `object` | Да | Все графы основной и дополнительной надписи (штамп ГОСТ 2.104-2006). |
+| `document` | `object` | Да | Все графы основной и дополнительной надписи (штампа). |
 | `configurations` | `array` | Нет | Список исполнений групповой спецификации. |
 | `rows` | `array` | Да | Упорядоченный список всех строк таблицы спецификации. |
 
 ---
 
-## 2. Блок `document` (Штамп ГОСТ 2.104-2006)
+## 2. Блок `document` (Основная надпись)
 
 Содержит как основные графы Формы 2 / 2а, так и боковые инвентарные графы (19–25):
 
@@ -55,10 +55,10 @@
 
 | `type` | `kind` | Назначение |
 | :--- | :--- | :--- |
-| `"section"` | `"SectionHeader"` | Заголовок одного из 8 разделов ГОСТ 2.106 (центрируется и подчеркивается). |
+| `"section"` | `"SectionHeader"` | Заголовок одного из 8 разделов ЕСКД (центрируется и подчеркивается). |
 | `"section"` | `"VariableDataHeader"` / `"ConfigurationHeader"` | Заголовки блоков переменных данных групповых спецификаций (Варианты А и В). |
 | `"empty"` | `"Blank"` | Пустая разделительная строка. |
-| `"empty"` | `"Reserve"` | Резервная строка в конце раздела (резервирование позиций по ГОСТ 2.106). |
+| `"empty"` | `"Reserve"` | Резервная строка в конце раздела (резервирование позиций по ЕСКД). |
 | `"row"` | `"Component"` | Основная строка компонента (Формат, Зона, Поз., Обозначение, Наименование, Кол., Примечание). |
 | `"row"` | `"WrappedContinuation"` | Строка-продолжение перенесенного длинного текста (связана с родительской строкой). |
 
