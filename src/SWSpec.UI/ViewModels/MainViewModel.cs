@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows;
@@ -1102,7 +1103,14 @@ public class MainViewModel : ViewModelBase
             if (result.IsSuccess)
             {
                 updateSettings.LastCheckDate = DateTime.UtcNow;
-                ConfigManager?.SaveSettings(settings);
+                try
+                {
+                    ConfigManager?.SaveSettings(settings);
+                }
+                catch
+                {
+                    // Каталог установки (например, Program Files) может быть только для чтения
+                }
 
                 if (result.IsUpdateAvailable)
                 {
@@ -1111,9 +1119,9 @@ public class MainViewModel : ViewModelBase
                     IsUpdateBannerVisible = true;
                     StatusMessage = $"Доступно обновление: {result.LatestVersion}";
 
-                    if (!silent)
+                    if (!silent && ShowUpdateDialog(result) == true)
                     {
-                        ShowUpdateDialog(result);
+                        await ExecuteInstallUpdateAsync(parameter: true).ConfigureAwait(true);
                     }
                 }
                 else
@@ -1214,23 +1222,63 @@ public class MainViewModel : ViewModelBase
             }
         }
 
+        var settings = ConfigManager?.LoadSettings() ?? new AppSettings();
+        var token = UpdateCheckerService.ResolveGitHubToken(settings.Updates);
         var targetVersion = AvailableUpdateResult.LatestVersion;
-        var downloadUrl = !string.IsNullOrWhiteSpace(AvailableUpdateResult.UpdatePackageUrl)
-            ? AvailableUpdateResult.UpdatePackageUrl
-            : AvailableUpdateResult.DownloadUrl;
 
-        if (string.IsNullOrWhiteSpace(downloadUrl))
+        string downloadUrl;
+        bool isInstallerExe;
+
+        if (!string.IsNullOrWhiteSpace(AvailableUpdateResult.UpdatePackageUrl))
         {
-            ThemedMessageDialog.Show(
-                "Не удалось определить прямую ссылку для загрузки пакета обновления.",
-                "Обновление SW-Specification",
-                ThemedMessageButtons.Ok,
-                ThemedMessageKind.Warning);
-            return;
+            isInstallerExe = false;
+            downloadUrl = !string.IsNullOrWhiteSpace(token) && !string.IsNullOrWhiteSpace(AvailableUpdateResult.UpdatePackageApiUrl)
+                ? AvailableUpdateResult.UpdatePackageApiUrl
+                : AvailableUpdateResult.UpdatePackageUrl;
+        }
+        else
+        {
+            var cleanBest = AvailableUpdateResult.DownloadUrl.Split('?', '#')[0];
+            if (cleanBest.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                isInstallerExe = false;
+                downloadUrl = !string.IsNullOrWhiteSpace(token) && !string.IsNullOrWhiteSpace(AvailableUpdateResult.DownloadApiUrl)
+                    ? AvailableUpdateResult.DownloadApiUrl
+                    : AvailableUpdateResult.DownloadUrl;
+            }
+            else if (cleanBest.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                isInstallerExe = true;
+                downloadUrl = !string.IsNullOrWhiteSpace(token) && !string.IsNullOrWhiteSpace(AvailableUpdateResult.DownloadApiUrl)
+                    ? AvailableUpdateResult.DownloadApiUrl
+                    : AvailableUpdateResult.DownloadUrl;
+            }
+            else
+            {
+                if (!string.IsNullOrWhiteSpace(AvailableUpdateResult.ReleasePageUrl))
+                {
+                    var openPage = ThemedMessageDialog.Show(
+                        "В релизе не найден архив обновления (.zip) или установщик (.exe).\nОткрыть страницу релиза на GitHub в браузере?",
+                        "Обновление SW-Specification",
+                        ThemedMessageButtons.YesNo,
+                        ThemedMessageKind.Warning);
+                    if (openPage == MessageBoxResult.Yes)
+                    {
+                        Process.Start(new ProcessStartInfo(AvailableUpdateResult.ReleasePageUrl) { UseShellExecute = true });
+                    }
+                }
+                else
+                {
+                    ThemedMessageDialog.Show(
+                        "Не удалось определить прямую ссылку для загрузки пакета обновления.",
+                        "Обновление SW-Specification",
+                        ThemedMessageButtons.Ok,
+                        ThemedMessageKind.Warning);
+                }
+                return;
+            }
         }
 
-        var cleanPathUrl = downloadUrl.Split('?', '#')[0];
-        var isInstallerExe = cleanPathUrl.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
         var tempPackagePath = Path.Combine(
             Path.GetTempPath(),
             isInstallerExe ? $"SWSpec_Setup_{targetVersion}.exe" : $"swspec_update_{targetVersion}.zip");
@@ -1241,9 +1289,15 @@ public class MainViewModel : ViewModelBase
 
             using (var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) })
             {
-                client.DefaultRequestHeaders.UserAgent.ParseAdd("SW-Specification-Updater/1.0");
+                using var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl);
+                request.Headers.UserAgent.ParseAdd("SW-Specification-Updater/1.0");
+                if (!string.IsNullOrWhiteSpace(token))
+                {
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                    request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream"));
+                }
 
-                using var response = await client.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(true);
+                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(true);
                 response.EnsureSuccessStatusCode();
 
                 var totalBytes = response.Content.Headers.ContentLength;

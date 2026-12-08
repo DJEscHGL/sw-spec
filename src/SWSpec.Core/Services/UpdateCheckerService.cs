@@ -24,7 +24,9 @@ public sealed class UpdateCheckResult
     public string ReleaseNotes { get; init; } = string.Empty;
     public string ReleasePageUrl { get; init; } = string.Empty;
     public string DownloadUrl { get; init; } = string.Empty;
+    public string DownloadApiUrl { get; init; } = string.Empty;
     public string UpdatePackageUrl { get; init; } = string.Empty;
+    public string UpdatePackageApiUrl { get; init; } = string.Empty;
     public DateTimeOffset? PublishedAt { get; init; }
     public string ErrorMessage { get; init; } = string.Empty;
 
@@ -200,6 +202,8 @@ public sealed class UpdateCheckerService
             ? $"https://api.github.com/repos/{owner}/{repo}/releases?per_page=10"
             : $"https://api.github.com/repos/{owner}/{repo}/releases/latest";
 
+        var token = ResolveGitHubToken(settings);
+
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
@@ -208,13 +212,28 @@ public sealed class UpdateCheckerService
             {
                 request.Headers.UserAgent.ParseAdd("SW-Specification-Updater/1.0");
             }
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            }
 
             using var response = await _httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
-                return UpdateCheckResult.Failed(
-                    currentSemVer.ToString(),
-                    $"GitHub API вернул код {(int)response.StatusCode} ({response.ReasonPhrase}).");
+                var statusCode = (int)response.StatusCode;
+                var hint = statusCode switch
+                {
+                    404 when string.IsNullOrWhiteSpace(token) =>
+                        $"Релизы не найдены или репозиторий {owner}/{repo} приватный (HTTP 404). Опубликуйте релиз или сделайте репозиторий публичным / задайте GitHubToken.",
+                    404 =>
+                        $"Релизы в {owner}/{repo} не найдены (HTTP 404).",
+                    401 or 403 =>
+                        $"Доступ к {owner}/{repo} отклонён (HTTP {statusCode}). Проверьте GitHubToken или лимит запросов GitHub API.",
+                    _ =>
+                        $"GitHub API вернул код {statusCode} ({response.ReasonPhrase})."
+                };
+
+                return UpdateCheckResult.Failed(currentSemVer.ToString(), hint);
             }
 
             var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
@@ -245,21 +264,27 @@ public sealed class UpdateCheckerService
             }
 
             var isNewer = latestSemVer.CompareTo(currentSemVer) > 0;
-            var downloadUrl = SelectBestAssetUrl(selectedRelease.Assets) ?? selectedRelease.HtmlUrl ?? string.Empty;
-            var updatePackageUrl = SelectUpdatePackageUrl(selectedRelease.Assets) ?? string.Empty;
+            var bestAsset = SelectBestAsset(selectedRelease.Assets);
+            var updateAsset = SelectUpdatePackageAsset(selectedRelease.Assets);
+            var downloadUrl = bestAsset?.BrowserDownloadUrl ?? selectedRelease.HtmlUrl ?? string.Empty;
+            var downloadApiUrl = bestAsset?.ApiUrl ?? string.Empty;
+            var updatePackageUrl = updateAsset?.BrowserDownloadUrl ?? string.Empty;
+            var updatePackageApiUrl = updateAsset?.ApiUrl ?? string.Empty;
 
             return new UpdateCheckResult
             {
-                IsSuccess         = true,
-                IsUpdateAvailable = isNewer,
-                CurrentVersion    = currentSemVer.ToString(),
-                LatestVersion     = latestSemVer.ToString(),
-                ReleaseTitle      = selectedRelease.Name ?? selectedRelease.TagName ?? string.Empty,
-                ReleaseNotes      = selectedRelease.Body ?? string.Empty,
-                ReleasePageUrl    = selectedRelease.HtmlUrl ?? string.Empty,
-                DownloadUrl       = downloadUrl,
-                UpdatePackageUrl  = updatePackageUrl,
-                PublishedAt       = selectedRelease.PublishedAt
+                IsSuccess           = true,
+                IsUpdateAvailable   = isNewer,
+                CurrentVersion      = currentSemVer.ToString(),
+                LatestVersion       = latestSemVer.ToString(),
+                ReleaseTitle        = selectedRelease.Name ?? selectedRelease.TagName ?? string.Empty,
+                ReleaseNotes        = selectedRelease.Body ?? string.Empty,
+                ReleasePageUrl      = selectedRelease.HtmlUrl ?? string.Empty,
+                DownloadUrl         = downloadUrl,
+                DownloadApiUrl      = downloadApiUrl,
+                UpdatePackageUrl    = updatePackageUrl,
+                UpdatePackageApiUrl = updatePackageApiUrl,
+                PublishedAt         = selectedRelease.PublishedAt
             };
         }
         catch (OperationCanceledException)
@@ -272,7 +297,17 @@ public sealed class UpdateCheckerService
         }
     }
 
-    private static string? SelectBestAssetUrl(List<GitHubAssetDto>? assets)
+    public static string ResolveGitHubToken(UpdateSettings settings)
+    {
+        if (!string.IsNullOrWhiteSpace(settings.GitHubToken))
+        {
+            return settings.GitHubToken.Trim();
+        }
+
+        return Environment.GetEnvironmentVariable("SWSPEC_GITHUB_TOKEN")?.Trim() ?? string.Empty;
+    }
+
+    private static GitHubAssetDto? SelectBestAsset(List<GitHubAssetDto>? assets)
     {
         if (assets == null || assets.Count == 0)
         {
@@ -282,24 +317,26 @@ public sealed class UpdateCheckerService
         // Предпочитаем установщик .exe или архив .zip
         var exe = assets.FirstOrDefault(a =>
             !string.IsNullOrWhiteSpace(a.Name) &&
-            a.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
-        if (exe != null && !string.IsNullOrWhiteSpace(exe.BrowserDownloadUrl))
+            a.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(a.BrowserDownloadUrl));
+        if (exe != null)
         {
-            return exe.BrowserDownloadUrl;
+            return exe;
         }
 
         var zip = assets.FirstOrDefault(a =>
             !string.IsNullOrWhiteSpace(a.Name) &&
-            a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase));
-        if (zip != null && !string.IsNullOrWhiteSpace(zip.BrowserDownloadUrl))
+            a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(a.BrowserDownloadUrl));
+        if (zip != null)
         {
-            return zip.BrowserDownloadUrl;
+            return zip;
         }
 
-        return assets.FirstOrDefault(a => !string.IsNullOrWhiteSpace(a.BrowserDownloadUrl))?.BrowserDownloadUrl;
+        return assets.FirstOrDefault(a => !string.IsNullOrWhiteSpace(a.BrowserDownloadUrl));
     }
 
-    private static string? SelectUpdatePackageUrl(List<GitHubAssetDto>? assets)
+    private static GitHubAssetDto? SelectUpdatePackageAsset(List<GitHubAssetDto>? assets)
     {
         if (assets == null || assets.Count == 0)
         {
@@ -314,14 +351,13 @@ public sealed class UpdateCheckerService
             !string.IsNullOrWhiteSpace(a.BrowserDownloadUrl));
         if (namedUpdateZip != null)
         {
-            return namedUpdateZip.BrowserDownloadUrl;
+            return namedUpdateZip;
         }
 
-        var anyZip = assets.FirstOrDefault(a =>
+        return assets.FirstOrDefault(a =>
             !string.IsNullOrWhiteSpace(a.Name) &&
             a.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) &&
             !string.IsNullOrWhiteSpace(a.BrowserDownloadUrl));
-        return anyZip?.BrowserDownloadUrl;
     }
 
     private static HttpClient CreateDefaultHttpClient()
@@ -365,6 +401,9 @@ public sealed class UpdateCheckerService
     {
         [JsonPropertyName("name")]
         public string? Name { get; set; }
+
+        [JsonPropertyName("url")]
+        public string? ApiUrl { get; set; }
 
         [JsonPropertyName("browser_download_url")]
         public string? BrowserDownloadUrl { get; set; }

@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel;
 using System.Windows;
+using SWSpec.UI.Services;
 using SWSpec.UI.ViewModels;
 
 namespace SWSpec.UI.Views;
@@ -12,6 +13,8 @@ public partial class UpdateAvailableDialog : Window
     public UpdateAvailableDialog()
     {
         InitializeComponent();
+        SourceInitialized += (_, _) =>
+            ThemeManager.ApplyTitleBarTheme(this, ThemeManager.Instance.CurrentTheme != AppTheme.Light);
         DataContextChanged += OnDataContextChanged;
     }
 

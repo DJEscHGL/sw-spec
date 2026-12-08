@@ -49,6 +49,14 @@ public partial class SettingsWindow : Window
             }
             catch { }
         }
+
+        var vm = OwnerViewModel;
+        if (vm?.IsUpdateBannerVisible == true && vm.AvailableUpdateResult?.IsUpdateAvailable == true)
+        {
+            TxtUpdateStatus.Visibility = Visibility.Visible;
+            TxtUpdateStatus.Text = $"Доступна новая версия: v{vm.AvailableUpdateResult.LatestVersion}";
+            BtnInstallUpdate.Visibility = Visibility.Visible;
+        }
     }
 
     private void SavePersistentSettings()
@@ -89,6 +97,7 @@ public partial class SettingsWindow : Window
         TxtCurrentVersion.Text = string.Format(loc.GetString("Settings.CurrentVersionFmt", "Текущая версия: v{0}"), ver);
         ChkAutoUpdates.Content = loc.GetString("Settings.AutoCheckUpdates", "Проверять обновления при запуске");
         BtnCheckUpdates.Content = loc.GetString("Settings.CheckNow", "Проверить обновления");
+        BtnInstallUpdate.Content = loc.GetString("Settings.InstallUpdate", "Установить...");
         BtnClose.Content = loc.GetString("Settings.Close", "Закрыть");
     }
 
@@ -125,20 +134,38 @@ public partial class SettingsWindow : Window
             var res = await vm.CheckForUpdatesAsync(silent: true).ConfigureAwait(true);
             if (!res.IsSuccess)
             {
+                BtnInstallUpdate.Visibility = Visibility.Collapsed;
                 TxtUpdateStatus.Text = $"Ошибка проверки обновлений: {res.ErrorMessage}";
             }
             else if (res.IsUpdateAvailable)
             {
                 TxtUpdateStatus.Text = $"Доступна новая версия: v{res.LatestVersion}";
+                BtnInstallUpdate.Visibility = Visibility.Visible;
             }
             else
             {
+                BtnInstallUpdate.Visibility = Visibility.Collapsed;
                 TxtUpdateStatus.Text = $"Установлена актуальная версия (v{vm.CurrentAppVersion})";
             }
         }
         finally
         {
             BtnCheckUpdates.IsEnabled = true;
+        }
+    }
+
+    private async void OnInstallUpdateClick(object sender, RoutedEventArgs e)
+    {
+        var vm = OwnerViewModel;
+        if (vm?.AvailableUpdateResult == null || !vm.AvailableUpdateResult.IsUpdateAvailable)
+        {
+            return;
+        }
+
+        if (vm.ShowUpdateDialog(vm.AvailableUpdateResult) == true)
+        {
+            Close();
+            await vm.ExecuteInstallUpdateAsync(parameter: true).ConfigureAwait(true);
         }
     }
 

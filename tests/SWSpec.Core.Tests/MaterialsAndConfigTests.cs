@@ -208,8 +208,8 @@ public sealed class MaterialsAndConfigTests
                 "draft": false,
                 "prerelease": true,
                 "assets": [
-                  { "name": "SWSpec_Setup.exe", "browser_download_url": "https://example.invalid/SWSpec_Setup.exe" },
-                  { "name": "SWSpec_Update.zip", "browser_download_url": "https://example.invalid/SWSpec_Update.zip" }
+                  { "name": "SWSpec_Setup.exe", "url": "https://api.github.com/repos/DJEscHGL/sw-spec/releases/assets/101", "browser_download_url": "https://example.invalid/SWSpec_Setup.exe" },
+                  { "name": "SWSpec_Update.zip", "url": "https://api.github.com/repos/DJEscHGL/sw-spec/releases/assets/102", "browser_download_url": "https://example.invalid/SWSpec_Update.zip" }
                 ]
               }
             ]
@@ -223,7 +223,8 @@ public sealed class MaterialsAndConfigTests
         {
             RepositoryOwner = "DJEscHGL",
             RepositoryName  = "sw-spec",
-            UpdateChannel   = "prerelease"
+            UpdateChannel   = "prerelease",
+            GitHubToken     = "ghp_test_token_123"
         };
 
         var result = await checker.CheckForUpdatesAsync("1.0.0-alpha", settings);
@@ -232,13 +233,38 @@ public sealed class MaterialsAndConfigTests
         result.IsUpdateAvailable.Should().BeTrue();
         result.LatestVersion.Should().Be("1.0.1-alpha");
         result.DownloadUrl.Should().Be("https://example.invalid/SWSpec_Setup.exe");
+        result.DownloadApiUrl.Should().Be("https://api.github.com/repos/DJEscHGL/sw-spec/releases/assets/101");
         result.UpdatePackageUrl.Should().Be("https://example.invalid/SWSpec_Update.zip");
+        result.UpdatePackageApiUrl.Should().Be("https://api.github.com/repos/DJEscHGL/sw-spec/releases/assets/102");
+        handler.LastAuthorizationHeader.Should().Be("Bearer ghp_test_token_123");
+    }
+
+    [Fact]
+    public async Task UpdateCheckerService_WhenNotFoundWithoutToken_ShouldExplainPrivateOrMissingRelease()
+    {
+        using var handler = new StubHttpMessageHandler(HttpStatusCode.NotFound, "{\"message\":\"Not Found\"}");
+        using var client = new HttpClient(handler);
+        var checker = new UpdateCheckerService(client);
+
+        var settings = new UpdateSettings
+        {
+            RepositoryOwner = "DJEscHGL",
+            RepositoryName  = "sw-spec",
+            UpdateChannel   = "prerelease"
+        };
+
+        var result = await checker.CheckForUpdatesAsync("1.0.0-alpha", settings);
+
+        result.IsSuccess.Should().BeFalse();
+        result.ErrorMessage.Should().Contain("404").And.Contain("приватный");
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler
     {
         private readonly HttpStatusCode _statusCode;
         private readonly string _body;
+
+        public string? LastAuthorizationHeader { get; private set; }
 
         public StubHttpMessageHandler(HttpStatusCode statusCode, string body)
         {
@@ -248,6 +274,7 @@ public sealed class MaterialsAndConfigTests
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            LastAuthorizationHeader = request.Headers.Authorization?.ToString();
             var response = new HttpResponseMessage(_statusCode)
             {
                 Content = new StringContent(_body, Encoding.UTF8, "application/json")

@@ -282,7 +282,7 @@
                         <TextBlock Text="✨" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center" />
                         <TextBlock VerticalAlignment="Center" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}">
                             <Run Text="Доступно обновление " />
-                            <Run Text="{Binding AvailableUpdateVersion, FallbackValue='0.2.0-alpha'}" FontWeight="Bold" Foreground="{DynamicResource Brush.Accent}" />
+                            <Run Text="{Binding AvailableUpdateVersion, FallbackValue='1.0.0-alpha'}" FontWeight="Bold" Foreground="{DynamicResource Brush.Accent}" />
                         </TextBlock>
                     </StackPanel>
                 </DockPanel>
