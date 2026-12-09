@@ -156,36 +156,33 @@ public static class BuyTableExcelWriter
             new XDeclaration("1.0", "UTF-8", "yes"),
             new XElement(MainNs + "styleSheet",
                 new XElement(MainNs + "numFmts", new XAttribute("count", "1"),
-                    new XElement(MainNs + "numFmt", new XAttribute("numFmtId", "164"), new XAttribute("formatCode", "dd.mm.yyyy"))),
+                    new XElement(MainNs + "numFmt", new XAttribute("numFmtId", "164"), new XAttribute("formatCode", "dd.mm.yy"))),
                 new XElement(MainNs + "fonts", new XAttribute("count", "4"),
                     MakeFont(11, false),
-                    MakeFont(14, true),
+                    MakeFont(12, true),
                     MakeFont(11, true),
                     MakeFont(10, true)),
-                new XElement(MainNs + "fills", new XAttribute("count", "3"),
+                new XElement(MainNs + "fills", new XAttribute("count", "2"),
                     new XElement(MainNs + "fill", new XElement(MainNs + "patternFill", new XAttribute("patternType", "none"))),
-                    new XElement(MainNs + "fill", new XElement(MainNs + "patternFill", new XAttribute("patternType", "gray125"))),
-                    new XElement(MainNs + "fill",
-                        new XElement(MainNs + "patternFill", new XAttribute("patternType", "solid"),
-                            new XElement(MainNs + "fgColor", new XAttribute("rgb", "FFEDEDED"))))),
-                new XElement(MainNs + "borders", new XAttribute("count", "3"),
+                    new XElement(MainNs + "fill", new XElement(MainNs + "patternFill", new XAttribute("patternType", "gray125")))),
+                new XElement(MainNs + "borders", new XAttribute("count", "2"),
                     new XElement(MainNs + "border", new XElement(MainNs + "left"), new XElement(MainNs + "right"), new XElement(MainNs + "top"), new XElement(MainNs + "bottom"), new XElement(MainNs + "diagonal")),
-                    MakeThinGridBorder(),
-                    MakeBottomOnlyBorder()),
+                    MakeThinGridBorder()),
                 new XElement(MainNs + "cellStyleXfs", new XAttribute("count", "1"),
                     new XElement(MainNs + "xf", new XAttribute("numFmtId", "0"), new XAttribute("fontId", "0"), new XAttribute("fillId", "0"), new XAttribute("borderId", "0"))),
-                new XElement(MainNs + "cellXfs", new XAttribute("count", "11"),
+                new XElement(MainNs + "cellXfs", new XAttribute("count", "12"),
                     MakeXf(0, 0, 0, 0, null, null, false),
-                    MakeXf(0, 1, 0, 0, "center", "center", false),
-                    MakeXf(0, 2, 0, 0, "left", "center", false),
-                    MakeXf(0, 0, 0, 2, "left", "center", false),
-                    MakeXf(164, 0, 0, 2, "left", "center", false),
-                    MakeXf(0, 2, 2, 1, "center", "center", true),
-                    MakeXf(0, 0, 0, 1, "center", "center", false),
-                    MakeXf(0, 0, 0, 1, "left", "center", true),
-                    MakeXf(0, 3, 2, 1, "center", "center", false),
-                    MakeXf(0, 0, 0, 1, "left", "center", false),
-                    MakeXf(164, 0, 0, 1, "center", "center", false))));
+                    MakeXf(0, 1, 0, 1, "center", "center", false),                          // 1: title (boxed)
+                    MakeXf(0, 2, 0, 1, "left", "center", false),                            // 2: header label (boxed, bold)
+                    MakeXf(0, 0, 0, 1, "left", "center", false),                            // 3: header value (boxed)
+                    MakeXf(164, 0, 0, 1, "center", "center", false),                        // 4: header date (boxed, centered)
+                    MakeXf(0, 2, 0, 1, "center", "center", true),                           // 5: table header (boxed, bold, white bg)
+                    MakeXf(0, 2, 0, 1, "center", "center", false),                          // 6: data № п/п (boxed, bold, centered)
+                    MakeXf(0, 0, 0, 1, "left", "center", true),                             // 7: data text wrap (boxed)
+                    MakeXf(0, 2, 0, 1, "center", "center", false),                          // 8: footer header (boxed, bold, white bg)
+                    MakeXf(0, 0, 0, 1, "left", "center", false),                            // 9: footer value (boxed)
+                    MakeXf(164, 0, 0, 1, "center", "center", false),                        // 10: footer date (boxed, centered)
+                    MakeXf(0, 0, 0, 1, "center", "center", false))));                       // 11: data qty (boxed, centered, normal)
 
     private static XElement MakeFont(int size, bool bold)
     {
@@ -202,14 +199,6 @@ public static class BuyTableExcelWriter
             new XElement(MainNs + "right", new XAttribute("style", "thin"), new XElement(MainNs + "color", new XAttribute("auto", "1"))),
             new XElement(MainNs + "top", new XAttribute("style", "thin"), new XElement(MainNs + "color", new XAttribute("auto", "1"))),
             new XElement(MainNs + "bottom", new XAttribute("style", "thin"), new XElement(MainNs + "color", new XAttribute("auto", "1"))),
-            new XElement(MainNs + "diagonal"));
-
-    private static XElement MakeBottomOnlyBorder() =>
-        new(MainNs + "border",
-            new XElement(MainNs + "left"),
-            new XElement(MainNs + "right"),
-            new XElement(MainNs + "top"),
-            new XElement(MainNs + "bottom", new XAttribute("style", "thin"), new XAttribute("color", "auto")),
             new XElement(MainNs + "diagonal"));
 
     private static XElement MakeXf(int numFmtId, int fontId, int fillId, int borderId, string? hAlign, string? vAlign, bool wrapText)
@@ -254,29 +243,37 @@ public static class BuyTableExcelWriter
         var excelDateSerial = (dateValue - new DateTime(1899, 12, 30)).Days;
 
         // --- Фиксированная шапка (строки 1..5) ---
-        sheetData.Add(BuildRow(1, 24, MakeTextCell("A1", "Ведомость покупных изделий", 1)));
+        sheetData.Add(BuildRow(1, 20,
+            MakeTextCell("A1", "Ведомость покупных изделий", 1),
+            MakeEmptyCell("B1", 1), MakeEmptyCell("C1", 1), MakeEmptyCell("D1", 1),
+            MakeEmptyCell("E1", 1), MakeEmptyCell("F1", 1), MakeEmptyCell("G1", 1), MakeEmptyCell("H1", 1)));
         merges.Add("A1:H1");
 
-        sheetData.Add(BuildRow(2, 20,
+        sheetData.Add(BuildRow(2, 18,
             MakeTextCell("A2", "Наименование проекта:", 2),
+            MakeEmptyCell("B2", 2),
             MakeTextCell("C2", metadata.ProjectName ?? string.Empty, 3),
             MakeEmptyCell("D2", 3), MakeEmptyCell("E2", 3), MakeEmptyCell("F2", 3), MakeEmptyCell("G2", 3), MakeEmptyCell("H2", 3)));
         merges.Add("A2:B2");
         merges.Add("C2:H2");
 
-        sheetData.Add(BuildRow(3, 20,
+        sheetData.Add(BuildRow(3, 18,
             MakeTextCell("A3", "Примечания:", 2),
+            MakeEmptyCell("B3", 2),
             MakeTextCell("C3", metadata.Note ?? string.Empty, 3),
             MakeEmptyCell("D3", 3), MakeEmptyCell("E3", 3), MakeEmptyCell("F3", 3), MakeEmptyCell("G3", 3), MakeEmptyCell("H3", 3)));
         merges.Add("A3:B3");
         merges.Add("C3:H3");
 
-        sheetData.Add(BuildRow(4, 20,
+        sheetData.Add(BuildRow(4, 18,
             MakeTextCell("A4", "Дата составления:", 2),
+            MakeEmptyCell("B4", 2),
             MakeNumberCell("C4", excelDateSerial, 4),
-            MakeEmptyCell("D4", 4)));
+            MakeEmptyCell("D4", 4),
+            MakeEmptyCell("E4", 3), MakeEmptyCell("F4", 3), MakeEmptyCell("G4", 3), MakeEmptyCell("H4", 3)));
         merges.Add("A4:B4");
         merges.Add("C4:D4");
+        merges.Add("E4:H4");
 
         sheetData.Add(BuildRow(5, 28,
             MakeTextCell("A5", "№ п/п", 5),
@@ -301,7 +298,7 @@ public static class BuyTableExcelWriter
                 MakeTextCell($"B{r}", item.DisplayName, 7),
                 MakeEmptyCell($"C{r}", 7),
                 MakeEmptyCell($"D{r}", 7),
-                MakeNumberCell($"E{r}", item.Quantity, 6),
+                MakeNumberCell($"E{r}", item.Quantity, 11),
                 MakeEmptyCell($"F{r}", 7),
                 MakeEmptyCell($"G{r}", 7),
                 MakeEmptyCell($"H{r}", 7)));
@@ -335,7 +332,7 @@ public static class BuyTableExcelWriter
                 : MakeEmptyCell($"F{rr}", 10);
 
             sheetData.Add(BuildRow(rr, 22,
-                MakeTextCell($"B{rr}", roles[idx].Label, 9),
+                MakeTextCell($"B{rr}", roles[idx].Label, 2),
                 MakeTextCell($"C{rr}", roles[idx].Fio, 9),
                 MakeEmptyCell($"D{rr}", 9),
                 MakeEmptyCell($"E{rr}", 9),
