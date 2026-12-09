@@ -85,6 +85,17 @@ public sealed class PositionNumberingService
         }
 
         var numberedCountInSection = 0;
+        var reservedLockedNumbers = new HashSet<int>();
+        if (opts.RespectLockedPositions)
+        {
+            foreach (var r in section.Rows)
+            {
+                if (r.Kind == RowKind.Component && (r.IsPositionLocked || r.IsRowLocked) && r.PositionNumber.HasValue)
+                {
+                    reservedLockedNumbers.Add(r.PositionNumber.Value);
+                }
+            }
+        }
 
         foreach (var row in section.Rows)
         {
@@ -124,8 +135,8 @@ public sealed class PositionNumberingService
                 continue;
             }
 
-            // Зафиксированная вручную позиция
-            if (opts.RespectLockedPositions && row.IsPositionLocked && row.PositionNumber.HasValue)
+            // Зафиксированная вручную позиция или заблокированная строка
+            if (opts.RespectLockedPositions && (row.IsPositionLocked || row.IsRowLocked) && row.PositionNumber.HasValue)
             {
                 var locked = row.PositionNumber.Value;
                 row.Position = locked.ToString(CultureInfo.InvariantCulture);
@@ -148,6 +159,11 @@ public sealed class PositionNumberingService
                 row.Position = existingPos.ToString(CultureInfo.InvariantCulture);
                 numberedCountInSection++;
                 continue;
+            }
+
+            while (reservedLockedNumbers.Contains(nextPos))
+            {
+                nextPos += safeStep;
             }
 
             // Обычное последовательное присвоение позиции

@@ -681,9 +681,8 @@ public class TableEditorViewModel : ViewModelBase
         {
             if (sortBuffer.Count == 0) return;
             var paired = sortBuffer.Select(r => (Vm: r, Core: r.ToCoreRow())).ToList();
-            var comparer = _sortEngine.CreateRowComparer(currentSec);
-            paired.Sort((a, b) => comparer.Compare(a.Core, b.Core));
-            sortedList.AddRange(paired.Select(x => x.Vm));
+            var sorted = _sortEngine.SortWithLockedPositions(currentSec, paired, x => x.Core);
+            sortedList.AddRange(sorted.Select(x => x.Vm));
             sortBuffer.Clear();
         }
 
@@ -779,9 +778,8 @@ public class TableEditorViewModel : ViewModelBase
         {
             if (currentBuffer.Count == 0) return;
             var coreRows = currentBuffer.Select(r => (Vm: r, Core: r.ToCoreRow())).ToList();
-            var comparer = _sortEngine.CreateRowComparer(currentSec);
-            coreRows.Sort((a, b) => comparer.Compare(a.Core, b.Core));
-            rebuilt.AddRange(coreRows.Select(x => x.Vm));
+            var sorted = _sortEngine.SortWithLockedPositions(currentSec, coreRows, x => x.Core);
+            rebuilt.AddRange(sorted.Select(x => x.Vm));
             currentBuffer.Clear();
         }
 

@@ -24,11 +24,11 @@ public partial class SpecificationDataGrid : UserControl
     }
 
     /// <summary>
-    /// Запрещает ручное редактирование строк-заголовков разделов («Документация», «Сборочные единицы», «Детали» и т.д.).
+    /// Запрещает ручное редактирование строк-заголовков разделов и заблокированных строк (номер и все значения).
     /// </summary>
     private void OnSpecGridBeginningEdit(object? sender, DataGridBeginningEditEventArgs e)
     {
-        if (e.Row.Item is SpecificationRowViewModel row && row.IsSectionHeader)
+        if (e.Row.Item is SpecificationRowViewModel row && (row.IsSectionHeader || row.IsRowLocked))
         {
             e.Cancel = true;
         }

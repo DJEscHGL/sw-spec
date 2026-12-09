@@ -2,9 +2,11 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -733,6 +735,9 @@ namespace SWSpec.Installer
                 InstallFont(targetDir);
             }
 
+            // Ensure .NET 11 Desktop Runtime (x64) is installed silently
+            EnsureDotNetDesktopRuntime(statusCallback);
+
             // Register AddIn
             if (registerAddIn)
             {
@@ -767,6 +772,104 @@ namespace SWSpec.Installer
                 {
                     string full = Path.Combine(targetDir, lf);
                     if (File.Exists(full)) File.Delete(full);
+                }
+                catch { }
+            }
+        }
+
+        private static bool IsDotNet11DesktopRuntimeInstalled()
+        {
+            try
+            {
+                string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                string sharedDesktop = Path.Combine(programFiles, "dotnet", "shared", "Microsoft.WindowsDesktop.App");
+                if (Directory.Exists(sharedDesktop))
+                {
+                    string[] dirs = Directory.GetDirectories(sharedDesktop, "11.*");
+                    if (dirs != null && dirs.Length > 0)
+                    {
+                        for (int i = 0; i < dirs.Length; i++)
+                        {
+                            if (File.Exists(Path.Combine(dirs[i], "PresentationFramework.dll")))
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static string ResolveDotNet11DesktopRuntimeUrl(WebClient client)
+        {
+            try
+            {
+                string json = client.DownloadString("https://builds.dotnet.microsoft.com/dotnet/release-metadata/11.0/releases.json");
+                Match m = Regex.Match(
+                    json,
+                    @"https://[^""'\s]+windowsdesktop-runtime-11\.[0-9.]+(?:-preview\.[0-9]+|-rc\.[0-9]+)?-win-x64\.exe",
+                    RegexOptions.IgnoreCase);
+                if (m.Success)
+                {
+                    return m.Value;
+                }
+            }
+            catch { }
+            return "https://aka.ms/dotnet/11.0/windowsdesktop-runtime-win-x64.exe";
+        }
+
+        private static void EnsureDotNetDesktopRuntime(Action<string> statusCallback)
+        {
+            if (IsDotNet11DesktopRuntimeInstalled())
+            {
+                return;
+            }
+
+            if (statusCallback != null) statusCallback("Загрузка .NET 11 Desktop Runtime...");
+            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | (SecurityProtocolType)3072;
+
+            string tempExe = Path.Combine(Path.GetTempPath(), "windowsdesktop-runtime-11-win-x64.exe");
+            try
+            {
+                using (WebClient client = new WebClient())
+                {
+                    client.Headers.Add("User-Agent", "SWSpec-Setup");
+                    string url = ResolveDotNet11DesktopRuntimeUrl(client);
+                    client.DownloadFile(url, tempExe);
+                }
+
+                if (statusCallback != null) statusCallback("Автоматическая установка .NET 11 Desktop Runtime...");
+                ProcessStartInfo psi = new ProcessStartInfo
+                {
+                    FileName = tempExe,
+                    Arguments = "/install /quiet /norestart",
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+
+                using (Process proc = Process.Start(psi))
+                {
+                    if (proc == null)
+                    {
+                        throw new InvalidOperationException("Не удалось запустить установщик .NET 11 Desktop Runtime.");
+                    }
+
+                    proc.WaitForExit();
+                    // 0 = success, 3010 = success (reboot recommended), 1638 = newer version already installed
+                    if (proc.ExitCode != 0 && proc.ExitCode != 3010 && proc.ExitCode != 1638)
+                    {
+                        throw new InvalidOperationException(
+                            string.Format("Ошибка установки .NET 11 Desktop Runtime (код: {0}).", proc.ExitCode));
+                    }
+                }
+            }
+            finally
+            {
+                try
+                {
+                    if (File.Exists(tempExe)) File.Delete(tempExe);
                 }
                 catch { }
             }

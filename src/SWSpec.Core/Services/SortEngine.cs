@@ -40,16 +40,96 @@ public sealed class SortEngine
 
     /// <summary>
     /// Сортирует строки одного раздела спецификации согласно правилам ГОСТ 2.106-96.
-    /// Некомпонентные строки сохраняются на своих позициях, если не указано иное.
+    /// Строки под замком (<see cref="SpecificationRow.IsRowLocked"/> или <see cref="SpecificationRow.IsPositionLocked"/>)
+    /// сохраняют свои номера и размещаются с учетом зафиксированной позиции.
     /// </summary>
     public List<SpecificationRow> SortSectionRows(SectionType section, IEnumerable<SpecificationRow> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
+        return SortWithLockedPositions(section, rows.ToList(), r => r);
+    }
 
-        var list = rows.ToList();
+    /// <summary>
+    /// Сортирует элементы внутри раздела, сохраняя строки с зафиксированной позицией или под замком
+    /// на их зафиксированных местах, а остальные строки сортируя по правилам ГОСТ 2.106-96.
+    /// </summary>
+    public List<T> SortWithLockedPositions<T>(
+        SectionType section,
+        IReadOnlyList<T> items,
+        Func<T, SpecificationRow> rowSelector)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(rowSelector);
+
+        if (items.Count <= 1)
+        {
+            return items.ToList();
+        }
+
         var comparer = CreateRowComparer(section);
-        list.Sort(comparer);
-        return list;
+        var locked = new List<(T Item, int Position, int OriginalIndex)>();
+        var unlocked = new List<(T Item, SpecificationRow Core)>();
+        int? minPosition = null;
+
+        for (var i = 0; i < items.Count; i++)
+        {
+            var item = items[i];
+            var core = rowSelector(item);
+            if (core.PositionNumber.HasValue && (!minPosition.HasValue || core.PositionNumber.Value < minPosition.Value))
+            {
+                minPosition = core.PositionNumber.Value;
+            }
+
+            if ((core.IsRowLocked || core.IsPositionLocked) && core.PositionNumber.HasValue)
+            {
+                locked.Add((item, core.PositionNumber.Value, i));
+            }
+            else
+            {
+                unlocked.Add((item, core));
+            }
+        }
+
+        unlocked.Sort((a, b) => comparer.Compare(a.Core, b.Core));
+
+        if (locked.Count == 0)
+        {
+            return unlocked.Select(x => x.Item).ToList();
+        }
+
+        locked.Sort((a, b) =>
+        {
+            var cmp = a.Position.CompareTo(b.Position);
+            return cmp != 0 ? cmp : a.OriginalIndex.CompareTo(b.OriginalIndex);
+        });
+
+        var result = new List<T>(items.Count);
+        var currentPos = minPosition ?? 1;
+        var lockedIdx = 0;
+        var unlockedIdx = 0;
+
+        while (lockedIdx < locked.Count || unlockedIdx < unlocked.Count)
+        {
+            if (lockedIdx < locked.Count && (locked[lockedIdx].Position <= currentPos || unlockedIdx >= unlocked.Count))
+            {
+                var fixedPos = locked[lockedIdx].Position;
+                while (lockedIdx < locked.Count && locked[lockedIdx].Position == fixedPos)
+                {
+                    result.Add(locked[lockedIdx].Item);
+                    lockedIdx++;
+                }
+
+                currentPos = Math.Max(currentPos + 1, fixedPos + 1);
+            }
+            else
+            {
+                result.Add(unlocked[unlockedIdx].Item);
+                unlockedIdx++;
+                currentPos++;
+            }
+        }
+
+        return result;
     }
 
     /// <summary>

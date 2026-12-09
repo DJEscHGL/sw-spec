@@ -99,4 +99,23 @@ public sealed class PositionNumberingServiceTests
         duplicateAxis.PositionNumber.Should().Be(1); // Общий GroupKey -> та же позиция 1
         rowAfter.PositionNumber.Should().Be(8);      // Продолжается после locked 7
     }
+
+    [Fact]
+    public void NumberSection_ShouldRespectIsRowLockedAndSkipReservedLockedNumbers()
+    {
+        var section = new SpecificationSection(SectionType.Parts);
+
+        var row1 = SpecificationRow.CreateComponent(SectionType.Parts, name: "Втулка");
+        var row2 = SpecificationRow.CreateComponent(SectionType.Parts, name: "Шайба");
+        var lockedAt2 = SpecificationRow.CreateComponent(SectionType.Parts, position: "2", name: "Корпус");
+        lockedAt2.IsRowLocked = true;
+
+        section.Rows.AddRange(new[] { row1, row2, lockedAt2 });
+
+        _numbering.NumberSection(section, startPosition: 1);
+
+        row1.PositionNumber.Should().Be(1);
+        row2.PositionNumber.Should().Be(3);      // Пропустила занятую замком позицию 2
+        lockedAt2.PositionNumber.Should().Be(2); // Осталась на 2
+    }
 }

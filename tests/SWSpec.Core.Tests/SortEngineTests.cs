@@ -125,4 +125,23 @@ public sealed class SortEngineTests
             "Полиамид ПА-6 ГОСТ 10589-87",
             "Эмаль ПФ-115 ГОСТ 6465-76");
     }
+
+    [Fact]
+    public void SortSectionRows_ShouldKeepLockedRowsAtFixedPositionsAndSortUnlockedAroundThem()
+    {
+        var rowA = SpecificationRow.CreateComponent(SectionType.Parts, position: "1", designation: "АБВГ.003", name: "Деталь 3");
+        var rowLocked = SpecificationRow.CreateComponent(SectionType.Parts, position: "2", designation: "АБВГ.999", name: "Фиксированная");
+        rowLocked.IsRowLocked = true;
+        var rowC = SpecificationRow.CreateComponent(SectionType.Parts, position: "3", designation: "АБВГ.001", name: "Деталь 1");
+        var rowD = SpecificationRow.CreateComponent(SectionType.Parts, position: "4", designation: "АБВГ.002", name: "Деталь 2");
+
+        var sorted = _sortEngine.SortSectionRows(SectionType.Parts, new[] { rowA, rowLocked, rowC, rowD });
+
+        sorted.Select(r => r.Designation).Should().Equal(
+            "АБВГ.001",
+            "АБВГ.999",
+            "АБВГ.002",
+            "АБВГ.003");
+        sorted[1].PositionNumber.Should().Be(2);
+    }
 }
