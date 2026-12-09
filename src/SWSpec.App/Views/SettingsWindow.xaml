@@ -56,7 +56,7 @@
                               Margin="0,0,8,0" />
                     <Button x:Name="BtnOpenThemesFolder"
                             Grid.Column="2"
-                            Content="Папка тем..."
+                            Content="Папка тем"
                             Style="{StaticResource Style.SecondaryButton}"
                             ToolTip="Открыть папку пользовательских JSON-тем"
                             Click="OnOpenThemesFolderClick" />
@@ -136,7 +136,7 @@
 
                     <Button x:Name="BtnEditStampProfile"
                             Grid.Column="1"
-                            Content="Настроить штамп..."
+                            Content="Настроить штамп"
                             Style="{StaticResource Style.SecondaryButton}"
                             Command="{Binding Owner.DataContext.EditStampCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
                 </Grid>
@@ -178,7 +178,7 @@
                             Style="{StaticResource Style.SecondaryButton}"
                             Click="OnCheckUpdatesClick" />
                     <Button x:Name="BtnInstallUpdate"
-                            Content="Установить..."
+                            Content="Установить"
                             Style="{StaticResource Style.AccentButton}"
                             Margin="10,0,0,0"
                             Visibility="Collapsed"

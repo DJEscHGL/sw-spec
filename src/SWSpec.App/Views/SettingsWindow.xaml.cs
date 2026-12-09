@@ -92,7 +92,7 @@ public partial class SettingsWindow : Window
         Title = loc.GetString("Settings.Title", "Настройки");
         TxtAppearanceSection.Text = loc.GetString("Settings.AppearanceSection", "Оформление");
         TxtThemeLabel.Text = loc.GetString("Settings.ThemeLabel", "Цветовая тема:");
-        BtnOpenThemesFolder.Content = loc.GetString("Settings.ThemesFolder", "Папка тем...");
+        BtnOpenThemesFolder.Content = loc.GetString("Settings.ThemesFolder", "Папка тем");
         TxtLanguageLabel.Text = loc.GetString("Settings.LanguageLabel", "Язык интерфейса:");
         RadioLangRu.Content = loc.GetString("Settings.LangRu", "Русский");
         RadioLangEn.Content = loc.GetString("Settings.LangEn", "English");
@@ -100,7 +100,7 @@ public partial class SettingsWindow : Window
         TxtCurrentVersion.Text = string.Format(loc.GetString("Settings.CurrentVersionFmt", "Текущая версия: v{0}"), ver);
         ChkAutoUpdates.Content = loc.GetString("Settings.AutoCheckUpdates", "Проверять обновления при запуске");
         BtnCheckUpdates.Content = loc.GetString("Settings.CheckNow", "Проверить обновления");
-        BtnInstallUpdate.Content = loc.GetString("Settings.InstallUpdate", "Установить...");
+        BtnInstallUpdate.Content = loc.GetString("Settings.InstallUpdate", "Установить");
         BtnClose.Content = loc.GetString("Settings.Close", "Закрыть");
     }
 
