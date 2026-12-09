@@ -10,6 +10,7 @@
         ResizeMode="CanResizeWithGrip"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
+        Icon="pack://application:,,,/SWSpec.UI;component/Assets/Icons/SWSpec.ico"
         Background="{DynamicResource Brush.Window.Background}"
         Foreground="{DynamicResource Brush.Text.Primary}">
 
