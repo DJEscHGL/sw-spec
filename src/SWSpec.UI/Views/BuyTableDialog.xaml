@@ -1,7 +1,7 @@
 <Window x:Class="SWSpec.UI.Views.BuyTableDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Ведомость покупных изделий (BuyTable)"
+        Title="Ведомость изделий"
         Icon="pack://application:,,,/SWSpec.UI;component/Assets/Icons/SWSpec.ico"
         Width="480"
         SizeToContent="Height"

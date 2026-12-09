@@ -54,7 +54,7 @@
                         <Path Data="{StaticResource Icon.NumberedList}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="Имя файла в свойства (FileNameAsProp)" Command="{Binding DataContext.ApplyFileNameAsPropertiesCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                <MenuItem Header="Заполнить свойства из имени файла" Command="{Binding DataContext.ApplyFileNameAsPropertiesCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
                     <MenuItem.Icon>
                         <Path Data="{StaticResource Icon.Toolbar.FileNameAsProp}" Stroke="{DynamicResource Brush.Text.Primary}" StrokeThickness="1.7" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>

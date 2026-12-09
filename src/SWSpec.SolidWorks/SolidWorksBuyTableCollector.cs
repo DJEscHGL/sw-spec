@@ -33,7 +33,7 @@ public sealed class SolidWorksBuyTableCollector
         _connector = connector ?? throw new ArgumentNullException(nameof(connector));
     }
 
-    public BuyTableCollectResult CollectFromActiveAssembly()
+    public BuyTableCollectResult CollectFromActiveAssembly(bool productionOnly = false)
     {
         if (!_connector.IsConnected && !_connector.TryConnect(out var connectErr))
         {
@@ -94,7 +94,10 @@ public sealed class SolidWorksBuyTableCollector
             {
                 if (rawChild is IComponent2 child)
                 {
-                    TraverseComponent(child, counts);
+                    if (productionOnly)
+                        TraverseProductionComponent(child, counts);
+                    else
+                        TraverseComponent(child, counts);
                 }
             }
         }
@@ -117,6 +120,91 @@ public sealed class SolidWorksBuyTableCollector
             AssemblyTitle = asmTitle,
             Items = items
         };
+    }
+
+    private static void TraverseProductionComponent(IComponent2 comp, Dictionary<string, int> counts)
+    {
+        if (comp.GetSuppression() == (int)swComponentSuppressionState_e.swComponentSuppressed)
+        {
+            return;
+        }
+
+        try
+        {
+            if (comp.IsEnvelope()) return;
+        }
+        catch
+        {
+            // Ignore IsEnvelope errors on older interfaces
+        }
+
+        var model = comp.GetModelDoc2() as IModelDoc2;
+        if (model == null)
+        {
+            try
+            {
+                comp.SetSuppression2((int)swComponentSuppressionState_e.swComponentFullyResolved);
+                model = comp.GetModelDoc2() as IModelDoc2;
+            }
+            catch
+            {
+                // Ignore resolve failure
+            }
+
+            if (model == null) return;
+        }
+
+        var docType = DetectDocType(comp, model);
+        var cfgName = comp.ReferencedConfiguration ?? string.Empty;
+        var normalizedSection = NormalizeText(GetPropertyValue(model, cfgName, "Раздел"));
+
+        if (docType == (int)swDocumentTypes_e.swDocPART)
+        {
+            if (normalizedSection == "детали")
+            {
+                var displayName = BuildDisplayName(comp, model, cfgName, allowToolboxShortcut: false);
+                if (!string.IsNullOrWhiteSpace(displayName))
+                {
+                    counts[displayName] = counts.TryGetValue(displayName, out var existing) ? existing + 1 : 1;
+                }
+            }
+
+            return;
+        }
+
+        if (docType == (int)swDocumentTypes_e.swDocASSEMBLY)
+        {
+            if (normalizedSection == "прочие изделия")
+            {
+                return;
+            }
+
+            if (normalizedSection is "сборочные единицы" or "сборочные еденицы")
+            {
+                var weldVal = NormalizeText(GetPropertyValue(model, cfgName, "Сварка"));
+                if (weldVal == "выбран")
+                {
+                    var displayName = BuildDisplayName(comp, model, cfgName, allowToolboxShortcut: false);
+                    if (!string.IsNullOrWhiteSpace(displayName))
+                    {
+                        counts[displayName] = counts.TryGetValue(displayName, out var existing) ? existing + 1 : 1;
+                    }
+
+                    return;
+                }
+            }
+
+            if (comp.GetChildren() is object[] children)
+            {
+                foreach (var rawChild in children)
+                {
+                    if (rawChild is IComponent2 child)
+                    {
+                        TraverseProductionComponent(child, counts);
+                    }
+                }
+            }
+        }
     }
 
     private static void TraverseComponent(IComponent2 comp, Dictionary<string, int> counts)
@@ -232,9 +320,9 @@ public sealed class SolidWorksBuyTableCollector
         }
     }
 
-    private static string BuildDisplayName(IComponent2 comp, IModelDoc2 model, string cfgName)
+    private static string BuildDisplayName(IComponent2 comp, IModelDoc2 model, string cfgName, bool allowToolboxShortcut = true)
     {
-        if (IsToolboxPart(model) && !string.IsNullOrWhiteSpace(cfgName))
+        if (allowToolboxShortcut && IsToolboxPart(model) && !string.IsNullOrWhiteSpace(cfgName))
         {
             return cfgName.Trim();
         }

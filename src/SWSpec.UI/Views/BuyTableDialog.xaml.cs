@@ -11,9 +11,14 @@ public partial class BuyTableDialog : Window
 {
     public BuyTableMetadata? ResultMetadata { get; private set; }
 
-    public BuyTableDialog(BuyTableMetadata initial)
+    public BuyTableDialog(BuyTableMetadata initial, string? windowTitle = null)
     {
         InitializeComponent();
+
+        if (!string.IsNullOrWhiteSpace(windowTitle))
+        {
+            Title = windowTitle;
+        }
 
         TxtProjectName.Text = initial.ProjectName;
         TxtNote.Text = string.IsNullOrWhiteSpace(initial.Note) ? "Заявка №" : initial.Note;

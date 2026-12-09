@@ -104,4 +104,35 @@ public sealed class BuyTableExcelWriterTests
             if (File.Exists(outputPath)) File.Delete(outputPath);
         }
     }
+
+    [Fact]
+    public void WriteDocument_ProductionList_ShouldUseCustomTitleAndSuffix()
+    {
+        var outPath = BuyTableExcelWriter.BuildOutputPath(@"D:\CAD\АБВГ.301182.001_Сборка.SLDASM", "В-Изготовление");
+        outPath.Should().Be(@"D:\CAD\АБВГ.301182.001_Сборка - В-Изготовление.xlsx");
+
+        var tempPath = Path.Combine(Path.GetTempPath(), $"prodtable_{Guid.NewGuid():N}.xlsx");
+        var items = new[] { new BuyTableItem("АБВГ.001_Крышка", 2) };
+
+        try
+        {
+            BuyTableExcelWriter.WriteDocument(
+                tempPath,
+                new BuyTableMetadata(ProjectName: "Тест"),
+                items,
+                documentTitle: "Ведомость заказных изделий",
+                sheetName: "Ведомость заказных");
+
+            using var archive = ZipFile.OpenRead(tempPath);
+            var ns = (XNamespace)"http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+            var wsDoc = XDocument.Load(archive.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+            var row1 = wsDoc.Root!.Element(ns + "sheetData")!.Elements(ns + "row").First(r => r.Attribute("r")?.Value == "1");
+            row1.Elements(ns + "c").First(c => c.Attribute("r")?.Value == "A1")
+                .Element(ns + "is")!.Element(ns + "t")!.Value.Should().Be("Ведомость заказных изделий");
+        }
+        finally
+        {
+            if (File.Exists(tempPath)) File.Delete(tempPath);
+        }
+    }
 }

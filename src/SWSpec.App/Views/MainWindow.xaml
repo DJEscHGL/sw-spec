@@ -146,7 +146,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding ApplyFileNameAsPropertiesCommand}"
-                            ToolTip="Имя файла в свойства SolidWorks (FileNameAsProp)">
+                            ToolTip="Заполнить свойства SolidWorks из имени файла">
                         <Viewbox Width="18" Height="18">
                             <Canvas Width="24" Height="24">
                                 <Path Data="{StaticResource Icon.Toolbar.FileNameAsProp}" Style="{StaticResource Style.ToolbarIconPath}" />
@@ -156,10 +156,20 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding GenerateBuyTableCommand}"
-                            ToolTip="Ведомость покупных изделий в Excel (BuyTable)">
+                            ToolTip="Сформировать ведомость покупных изделий (Excel)">
                         <Viewbox Width="18" Height="18">
                             <Canvas Width="24" Height="24">
                                 <Path Data="{StaticResource Icon.Toolbar.BuyTable}" Style="{StaticResource Style.ToolbarIconPath}" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding GenerateProductionTableCommand}"
+                            ToolTip="Сформировать ведомость заказных изделий (Excel)">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="{StaticResource Icon.Toolbar.ProdTable}" Style="{StaticResource Style.ToolbarIconPath}" />
                             </Canvas>
                         </Viewbox>
                     </Button>

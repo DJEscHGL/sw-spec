@@ -246,13 +246,19 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
         });
     }
 
-    public Task<CadBuyTableResponse> GenerateBuyTableAsync(BuyTableMetadata metadata)
+    public Task<CadBuyTableResponse> GenerateBuyTableAsync(BuyTableMetadata metadata) =>
+        GenerateExcelReportAsync(metadata, productionOnly: false);
+
+    public Task<CadBuyTableResponse> GenerateProductionTableAsync(BuyTableMetadata metadata) =>
+        GenerateExcelReportAsync(metadata, productionOnly: true);
+
+    private static Task<CadBuyTableResponse> GenerateExcelReportAsync(BuyTableMetadata metadata, bool productionOnly)
     {
         return Task.Run(() =>
         {
             using var connector = new SolidWorksConnector();
             var collector = new SolidWorksBuyTableCollector(connector);
-            var collected = collector.CollectFromActiveAssembly();
+            var collected = collector.CollectFromActiveAssembly(productionOnly);
             if (!collected.Success)
             {
                 return new CadBuyTableResponse(false, collected.ErrorMessage, string.Empty, 0);
@@ -260,19 +266,22 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
 
             if (collected.Items.Count == 0)
             {
-                return new CadBuyTableResponse(
-                    false,
-                    "В активной сборке не найдены покупные изделия (Стандартные изделия, Материалы, Прочие изделия).",
-                    string.Empty,
-                    0);
+                var emptyMsg = productionOnly
+                    ? "В активной сборке не найдены заказные изделия (детали или сварные сборочные единицы)."
+                    : "В активной сборке не найдены покупные изделия (Стандартные изделия, Материалы, Прочие изделия).";
+                return new CadBuyTableResponse(false, emptyMsg, string.Empty, 0);
             }
 
             var finalMeta = string.IsNullOrWhiteSpace(metadata.ProjectName)
                 ? metadata with { ProjectName = collected.AssemblyTitle }
                 : metadata;
 
-            var outputPath = BuyTableExcelWriter.BuildOutputPath(collected.AssemblyPath);
-            BuyTableExcelWriter.WriteDocument(outputPath, finalMeta, collected.Items);
+            var suffix = productionOnly ? "В-Изготовление" : "В-Покупные";
+            var docTitle = productionOnly ? "Ведомость заказных изделий" : "Ведомость покупных изделий";
+            var sheetName = productionOnly ? "Ведомость заказных" : "Ведомость покупных";
+
+            var outputPath = BuyTableExcelWriter.BuildOutputPath(collected.AssemblyPath, suffix);
+            BuyTableExcelWriter.WriteDocument(outputPath, finalMeta, collected.Items, docTitle, sheetName);
 
             return new CadBuyTableResponse(true, string.Empty, outputPath, collected.Items.Count);
         });

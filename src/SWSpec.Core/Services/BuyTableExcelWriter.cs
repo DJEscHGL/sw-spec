@@ -39,9 +39,9 @@ public static class BuyTableExcelWriter
     private static readonly XNamespace CtNs = "http://schemas.openxmlformats.org/package/2006/content-types";
 
     /// <summary>
-    /// Формирует путь выходного файла рядом со сборкой: <c>&lt;ИмяСборки&gt; - В-Покупные.xlsx</c>.
+    /// Формирует путь выходного файла рядом со сборкой: <c>&lt;ИмяСборки&gt; - В-Покупные.xlsx</c> (или иной суффикс).
     /// </summary>
-    public static string BuildOutputPath(string assemblyPath)
+    public static string BuildOutputPath(string assemblyPath, string fileSuffix = "В-Покупные")
     {
         if (string.IsNullOrWhiteSpace(assemblyPath))
         {
@@ -50,7 +50,7 @@ public static class BuyTableExcelWriter
 
         var dir = Path.GetDirectoryName(assemblyPath) ?? string.Empty;
         var baseName = Path.GetFileNameWithoutExtension(assemblyPath);
-        return Path.Combine(dir, $"{baseName} - В-Покупные.xlsx");
+        return Path.Combine(dir, $"{baseName} - {fileSuffix}.xlsx");
     }
 
     /// <summary>
@@ -59,7 +59,9 @@ public static class BuyTableExcelWriter
     public static void WriteDocument(
         string outputPath,
         BuyTableMetadata metadata,
-        IReadOnlyList<BuyTableItem> items)
+        IReadOnlyList<BuyTableItem> items,
+        string documentTitle = "Ведомость покупных изделий",
+        string sheetName = "Ведомость покупных")
     {
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(items);
@@ -83,10 +85,10 @@ public static class BuyTableExcelWriter
             {
                 WriteXmlEntry(archive, "[Content_Types].xml", BuildContentTypesXml());
                 WriteXmlEntry(archive, "_rels/.rels", BuildRootRelsXml());
-                WriteXmlEntry(archive, "xl/workbook.xml", BuildWorkbookXml());
+                WriteXmlEntry(archive, "xl/workbook.xml", BuildWorkbookXml(sheetName));
                 WriteXmlEntry(archive, "xl/_rels/workbook.xml.rels", BuildWorkbookRelsXml());
                 WriteXmlEntry(archive, "xl/styles.xml", BuildStylesXml());
-                WriteXmlEntry(archive, "xl/worksheets/sheet1.xml", BuildWorksheetXml(metadata, items));
+                WriteXmlEntry(archive, "xl/worksheets/sheet1.xml", BuildWorksheetXml(metadata, items, documentTitle));
             }
 
             File.Move(tempOutput, outputPath, overwrite: true);
@@ -127,14 +129,14 @@ public static class BuyTableExcelWriter
                     new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"),
                     new XAttribute("Target", "xl/workbook.xml"))));
 
-    private static XDocument BuildWorkbookXml() =>
+    private static XDocument BuildWorkbookXml(string sheetName) =>
         new(
             new XDeclaration("1.0", "UTF-8", "yes"),
             new XElement(MainNs + "workbook",
                 new XAttribute(XNamespace.Xmlns + "r", RelNs.NamespaceName),
                 new XElement(MainNs + "sheets",
                     new XElement(MainNs + "sheet",
-                        new XAttribute("name", "Ведомость покупных"),
+                        new XAttribute("name", string.IsNullOrWhiteSpace(sheetName) ? "Ведомость" : sheetName),
                         new XAttribute("sheetId", "1"),
                         new XAttribute(RelNs + "id", "rId1")))));
 
@@ -301,7 +303,7 @@ public static class BuyTableExcelWriter
         return xf;
     }
 
-    private static XDocument BuildWorksheetXml(BuyTableMetadata metadata, IReadOnlyList<BuyTableItem> items)
+    private static XDocument BuildWorksheetXml(BuyTableMetadata metadata, IReadOnlyList<BuyTableItem> items, string documentTitle)
     {
         var sheetData = new XElement(MainNs + "sheetData");
         var merges = new List<string>();
@@ -317,7 +319,7 @@ public static class BuyTableExcelWriter
 
         // --- Фиксированная шапка (строки 1..5) ---
         sheetData.Add(BuildRow(1, 18, true,
-            MakeTextCell("A1", "Ведомость покупных изделий", 1),
+            MakeTextCell("A1", string.IsNullOrWhiteSpace(documentTitle) ? "Ведомость покупных изделий" : documentTitle, 1),
             MakeEmptyCell("B1", 2), MakeEmptyCell("C1", 2), MakeEmptyCell("D1", 2),
             MakeEmptyCell("E1", 2), MakeEmptyCell("F1", 2), MakeEmptyCell("G1", 2), MakeEmptyCell("H1", 3)));
         merges.Add("A1:H1");

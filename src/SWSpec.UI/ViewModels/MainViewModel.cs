@@ -93,6 +93,7 @@ public class MainViewModel : ViewModelBase
         UpdateDrawingCommand          = new RelayCommand(async _ => await ExecuteUpdateDrawingAsync(null, false).ConfigureAwait(true));
         ApplyFileNameAsPropertiesCommand = new RelayCommand(async _ => await ExecuteApplyFileNameAsPropertiesAsync().ConfigureAwait(true));
         GenerateBuyTableCommand          = new RelayCommand(async _ => await ExecuteGenerateBuyTableAsync().ConfigureAwait(true));
+        GenerateProductionTableCommand   = new RelayCommand(async _ => await ExecuteGenerateProductionTableAsync().ConfigureAwait(true));
         TableEditor.ApplyFileNameAsPropertiesCommand = ApplyFileNameAsPropertiesCommand;
         SelectConfigurationsCommand   = new RelayCommand(_ => SelectConfigurationsRequested?.Invoke(this, EventArgs.Empty));
 
@@ -304,6 +305,7 @@ public class MainViewModel : ViewModelBase
     public ICommand UpdateDrawingCommand { get; }
     public ICommand ApplyFileNameAsPropertiesCommand { get; }
     public ICommand GenerateBuyTableCommand { get; }
+    public ICommand GenerateProductionTableCommand { get; }
     public ICommand SelectConfigurationsCommand { get; }
 
     public ICommand CheckUpdatesCommand { get; }
@@ -916,7 +918,7 @@ public class MainViewModel : ViewModelBase
         {
             ThemedMessageDialog.Show(
                 "Сервис интеграции SolidWorks не подключён.",
-                "Имя файла в свойства (FileNameAsProp)",
+                "Свойства из имени файла",
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Warning);
             return;
@@ -934,7 +936,7 @@ public class MainViewModel : ViewModelBase
         {
             ThemedMessageDialog.Show(
                 "Выделите в таблице хотя бы одну строку детали или сборки, связанную с файлом SolidWorks.",
-                "Имя файла в свойства (FileNameAsProp)",
+                "Свойства из имени файла",
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Info);
             return;
@@ -977,7 +979,7 @@ public class MainViewModel : ViewModelBase
             StatusMessage = res.ErrorMessage;
             ThemedMessageDialog.Show(
                 res.ErrorMessage,
-                "Имя файла в свойства (FileNameAsProp)",
+                "Свойства из имени файла",
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Warning);
             return;
@@ -1000,7 +1002,7 @@ public class MainViewModel : ViewModelBase
             TableEditor.ApplyFileNamePropertiesToRows(tableUpdates);
         }
 
-        StatusMessage = $"FileNameAsProp: обновлено файлов {res.UpdatedFiles.Count}, пропущено {res.SkippedNoUnderscore.Count}, ошибок {res.FailedFiles.Count}";
+        StatusMessage = $"Свойства из имени файла: обновлено файлов {res.UpdatedFiles.Count}, пропущено {res.SkippedNoUnderscore.Count}, ошибок {res.FailedFiles.Count}";
 
         var summaryLines = new List<string>
         {
@@ -1023,18 +1025,24 @@ public class MainViewModel : ViewModelBase
 
         ThemedMessageDialog.Show(
             string.Join("\n", summaryLines),
-            "Имя файла в свойства (FileNameAsProp)",
+            "Свойства из имени файла",
             ThemedMessageButtons.Ok,
             res.FailedFiles.Count > 0 ? ThemedMessageKind.Warning : ThemedMessageKind.Info);
     }
 
-    public async Task ExecuteGenerateBuyTableAsync()
+    public Task ExecuteGenerateBuyTableAsync() => ExecuteGenerateExcelReportAsync(productionOnly: false);
+
+    public Task ExecuteGenerateProductionTableAsync() => ExecuteGenerateExcelReportAsync(productionOnly: true);
+
+    private async Task ExecuteGenerateExcelReportAsync(bool productionOnly)
     {
+        var reportTitle = productionOnly ? "Ведомость заказных изделий" : "Ведомость покупных изделий";
+
         if (_cadBridge == null)
         {
             ThemedMessageDialog.Show(
                 "Сервис интеграции SolidWorks не подключён.",
-                "Ведомость покупных изделий (BuyTable)",
+                reportTitle,
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Warning);
             return;
@@ -1054,7 +1062,7 @@ public class MainViewModel : ViewModelBase
             ProjectManager: string.Empty,
             Manager: stamp.ApprovedBy);
 
-        var dialog = new Views.BuyTableDialog(initialMeta)
+        var dialog = new Views.BuyTableDialog(initialMeta, reportTitle)
         {
             Owner = Application.Current?.MainWindow,
             WindowStartupLocation = WindowStartupLocation.CenterOwner
@@ -1065,23 +1073,29 @@ public class MainViewModel : ViewModelBase
             return;
         }
 
-        StatusMessage = "Сбор покупных изделий из активной сборки SolidWorks...";
-        var res = await _cadBridge.GenerateBuyTableAsync(dialog.ResultMetadata).ConfigureAwait(true);
+        StatusMessage = productionOnly
+            ? "Сбор заказных изделий из активной сборки SolidWorks..."
+            : "Сбор покупных изделий из активной сборки SolidWorks...";
+
+        var res = productionOnly
+            ? await _cadBridge.GenerateProductionTableAsync(dialog.ResultMetadata).ConfigureAwait(true)
+            : await _cadBridge.GenerateBuyTableAsync(dialog.ResultMetadata).ConfigureAwait(true);
+
         if (!res.Success)
         {
             StatusMessage = res.ErrorMessage;
             ThemedMessageDialog.Show(
                 res.ErrorMessage,
-                "Ведомость покупных изделий (BuyTable)",
+                reportTitle,
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Warning);
             return;
         }
 
-        StatusMessage = $"Ведомость покупных создана: {Path.GetFileName(res.OutputFilePath)} ({res.ItemCount} поз.)";
+        StatusMessage = $"{reportTitle} сформирована: {Path.GetFileName(res.OutputFilePath)} ({res.ItemCount} поз.)";
         var openChoice = ThemedMessageDialog.Show(
-            $"Файл ведомости покупных изделий создан:\n{res.OutputFilePath}\n\nПозиций: {res.ItemCount}\n\nОткрыть файл в Excel?",
-            "Ведомость покупных изделий (BuyTable)",
+            $"Файл ведомости создан:\n{res.OutputFilePath}\n\nПозиций: {res.ItemCount}\n\nОткрыть файл в Excel?",
+            reportTitle,
             ThemedMessageButtons.YesNo,
             ThemedMessageKind.Info);
 
@@ -1098,7 +1112,7 @@ public class MainViewModel : ViewModelBase
             {
                 ThemedMessageDialog.Show(
                     $"Не удалось открыть файл: {ex.Message}",
-                    "Ведомость покупных изделий",
+                    reportTitle,
                     ThemedMessageButtons.Ok,
                     ThemedMessageKind.Warning);
             }

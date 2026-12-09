@@ -104,9 +104,14 @@ public interface ICadBridgeService
     Task<CadFileNameAsPropResponse> ApplyFileNameAsPropertiesAsync(IReadOnlyList<string> filePaths);
 
     /// <summary>
-    /// Формирует ведомость покупных изделий (BuyTable) по активной сборке SolidWorks и сохраняет в Excel.
+    /// Формирует ведомость покупных изделий по активной сборке SolidWorks и сохраняет в Excel.
     /// </summary>
     Task<CadBuyTableResponse> GenerateBuyTableAsync(BuyTableMetadata metadata);
+
+    /// <summary>
+    /// Формирует ведомость заказных изделий по активной сборке SolidWorks и сохраняет в Excel.
+    /// </summary>
+    Task<CadBuyTableResponse> GenerateProductionTableAsync(BuyTableMetadata metadata);
 
     (bool Success, string? ErrorMessage) ExportPdf(
         SpecificationDocument document,
