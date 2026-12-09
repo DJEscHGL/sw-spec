@@ -43,8 +43,8 @@ public static class RoutingMatrixExcelWriter
     private const int HeaderRow = 1;
     private const int FirstDataRow = 2;
     private const int NameColFirst = 1; // A
-    private const int NameColLast = 6;  // F
-    private const int LastCol = 20;     // T
+    private const int NameColLast = 5;  // E
+    private const int LastCol = 19;     // S
 
     private static readonly XNamespace MainNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static readonly XNamespace RelNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -53,18 +53,20 @@ public static class RoutingMatrixExcelWriter
 
     private static readonly string[] ColumnHeaders =
     {
-        "Наименование", "", "", "", "", "",
+        "Наименование", "", "", "", "",
         "Кол-во", "Материал", "Резка", "Гибка", "Слесар.", "Токар.", "Фрез.",
         "Сварка", "На 3D", "Сборка", "Покрытие", "Тип покрытия", "Надпись", "Примечание"
     };
 
+    // Ширины в единицах Excel (соответствуют: A-D=64px, E=286px, F=77px, G=216px, H-I=43px,
+    // J=56px, K=48px, L=44px, M=51px, N=42px, O=53px, P=72px, Q=195px, R=61px, S=242px)
     private static readonly double[] ColumnWidths =
     {
-        4, 4, 4, 4, 4, 34,     // A..F (иерархия наименования)
-        8, 22,                 // G (Кол-во), H (Материал)
-        7.5, 7.5, 8.5, 8, 7.5, // I..M (Резка..Фрез.)
-        8, 7.5, 8, 9.5,        // N..Q (Сварка..Покрытие)
-        16, 8.5, 18            // R..T (Тип покрытия, Надпись, Примечание)
+        8.43, 8.43, 8.43, 8.43, 40.14, // A..E
+        10.29, 30.14,                  // F (Кол-во), G (Материал)
+        5.43, 5.43, 7.29, 6.14, 5.57,  // H..L (Резка..Фрез.)
+        6.57, 5.29, 6.86, 9.57,        // M..P (Сварка..Покрытие)
+        27.14, 8.00, 33.86             // Q..S (Тип покрытия, Надпись, Примечание)
     };
 
     /// <summary>
@@ -220,8 +222,8 @@ public static class RoutingMatrixExcelWriter
         var xfs = new XElement(MainNs + "cellXfs");
         xfs.Add(MakeXf(0, 0, 0, null, null, false)); // 0: default
 
-        // 1: Header cell (bold 11pt, fill #EDEDED, medium box)
-        xfs.Add(MakeXf(1, 2, 2, "center", "center", true));
+        // 1: Header cell (bold 11pt, без серой заливки, medium box)
+        xfs.Add(MakeXf(1, 0, 2, "center", "center", true));
 
         // 2: Vertical hierarchy bracket cell (normal 11pt, center, medium box)
         xfs.Add(MakeXf(0, 0, 2, "center", "center", true));
@@ -248,12 +250,9 @@ public static class RoutingMatrixExcelWriter
                     MakeFont(11, false), // 0: normal 11
                     MakeFont(11, true),  // 1: bold 11
                     MakeFont(12, true)), // 2: bold 12 (assemblies / parents)
-                new XElement(MainNs + "fills", new XAttribute("count", "3"),
+                new XElement(MainNs + "fills", new XAttribute("count", "2"),
                     new XElement(MainNs + "fill", new XElement(MainNs + "patternFill", new XAttribute("patternType", "none"))),
-                    new XElement(MainNs + "fill", new XElement(MainNs + "patternFill", new XAttribute("patternType", "gray125"))),
-                    new XElement(MainNs + "fill",
-                        new XElement(MainNs + "patternFill", new XAttribute("patternType", "solid"),
-                            new XElement(MainNs + "fgColor", new XAttribute("rgb", "FFEDEDED"))))),
+                    new XElement(MainNs + "fill", new XElement(MainNs + "patternFill", new XAttribute("patternType", "gray125")))),
                 borders,
                 new XElement(MainNs + "cellStyleXfs", new XAttribute("count", "1"),
                     new XElement(MainNs + "xf", new XAttribute("numFmtId", "0"), new XAttribute("fontId", "0"), new XAttribute("fillId", "0"), new XAttribute("borderId", "0"))),
@@ -355,8 +354,8 @@ public static class RoutingMatrixExcelWriter
                 : MakeTextCell(refStr, text, 1));
         }
 
-        sheetData.Add(BuildRow(HeaderRow, 24, true, headerCells));
-        merges.Add("A1:F1");
+        sheetData.Add(BuildRow(HeaderRow, 22, true, headerCells));
+        merges.Add("A1:E1");
 
         // Предвычисляем вертикальные объединения для иерархии узлов
         var verticalMergeCellCoords = new HashSet<(int Row, int Col)>();
@@ -387,8 +386,16 @@ public static class RoutingMatrixExcelWriter
             var hasChildren = RowHasChildren(rows, i);
             var emphasize = row.Level == 0 || row.IsAssembly || hasChildren;
 
-            var topMed = i == 0 || row.Level <= rows[i - 1].Level;
-            var botMed = row.Level == 0 || i == rows.Count - 1;
+            var topMed = i == 0
+                || emphasize
+                || rows[i - 1].IsAssembly
+                || RowHasChildren(rows, i - 1)
+                || row.Level < rows[i - 1].Level;
+            var botMed = i == rows.Count - 1
+                || emphasize
+                || rows[i + 1].IsAssembly
+                || RowHasChildren(rows, i + 1)
+                || rows[i + 1].Level < row.Level;
 
             var displayName = row.DisplayName;
             if (row.Level > NameColLast - NameColFirst)
@@ -411,8 +418,8 @@ public static class RoutingMatrixExcelWriter
                     continue;
                 }
 
-                var leftMed = c == 1;
-                var rightMed = c == LastCol;
+                var leftMed = c == 1 || c == nameCol || c == NameColLast + 1;
+                var rightMed = c == NameColLast || c == LastCol;
                 var borderId = ResolveBorderId(topMed, botMed, leftMed, rightMed);
 
                 if (c >= nameCol && c <= NameColLast)
@@ -478,20 +485,20 @@ public static class RoutingMatrixExcelWriter
     private static XElement BuildColumnCell(string cellRef, int col, RoutingMatrixRow row, int style) =>
         col switch
         {
-            7 => MakeNumberCell(cellRef, row.Quantity, style),
-            8 => MakeTextCellOrEmpty(cellRef, row.Material, style),
-            9 => MakeMarkCell(cellRef, row.Cutting, style),
-            10 => MakeMarkCell(cellRef, row.Bending, style),
-            11 => MakeMarkCell(cellRef, row.Locksmith, style),
-            12 => MakeMarkCell(cellRef, row.Turning, style),
-            13 => MakeMarkCell(cellRef, row.Milling, style),
-            14 => MakeMarkCell(cellRef, row.Welding, style),
-            15 => MakeMarkCell(cellRef, row.Print3D, style),
-            16 => MakeMarkCell(cellRef, row.AssemblyOp || row.IsAssembly, style),
-            17 => MakeMarkCell(cellRef, row.Coating || !string.IsNullOrWhiteSpace(row.CoatingType), style),
-            18 => MakeTextCellOrEmpty(cellRef, row.CoatingType, style),
-            19 => MakeMarkCell(cellRef, row.Engraving, style),
-            20 => MakeTextCellOrEmpty(cellRef, row.Note, style),
+            6 => MakeNumberCell(cellRef, row.Quantity, style),
+            7 => MakeTextCellOrEmpty(cellRef, row.Material, style),
+            8 => MakeMarkCell(cellRef, row.Cutting, style),
+            9 => MakeMarkCell(cellRef, row.Bending, style),
+            10 => MakeMarkCell(cellRef, row.Locksmith, style),
+            11 => MakeMarkCell(cellRef, row.Turning, style),
+            12 => MakeMarkCell(cellRef, row.Milling, style),
+            13 => MakeMarkCell(cellRef, row.Welding, style),
+            14 => MakeMarkCell(cellRef, row.Print3D, style),
+            15 => MakeMarkCell(cellRef, row.AssemblyOp || row.IsAssembly, style),
+            16 => MakeMarkCell(cellRef, row.Coating || !string.IsNullOrWhiteSpace(row.CoatingType), style),
+            17 => MakeTextCellOrEmpty(cellRef, row.CoatingType, style),
+            18 => MakeMarkCell(cellRef, row.Engraving, style),
+            19 => MakeTextCellOrEmpty(cellRef, row.Note, style),
             _ => MakeEmptyCell(cellRef, style)
         };
 

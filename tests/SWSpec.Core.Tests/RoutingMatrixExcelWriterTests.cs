@@ -75,10 +75,10 @@ public sealed class RoutingMatrixExcelWriterTests
                 .ToList();
 
             // Header merge + vertical hierarchy merge on column A (rows 3..5) + horizontal name merges
-            merges.Should().Contain("A1:F1");
+            merges.Should().Contain("A1:E1");
             merges.Should().Contain("A3:A5");
-            merges.Should().Contain("B3:F3");
-            merges.Should().Contain("C4:F4");
+            merges.Should().Contain("B3:E3");
+            merges.Should().Contain("C4:E4");
 
             var sheetRows = wsDoc.Root.Element(ns + "sheetData")!.Elements(ns + "row").ToList();
             var bracketRow = sheetRows.First(r => r.Attribute("r")?.Value == "4"); // row index 4 = Level 2 part
@@ -90,12 +90,12 @@ public sealed class RoutingMatrixExcelWriterTests
             }
 
             GetCellText(bracketRow, "C4").Should().Be("АБВГ.101_Кронштейн");
-            GetCellText(bracketRow, "G4").Should().Be("4");
-            GetCellText(bracketRow, "H4").Should().Be("Лист Ст3, S=3 мм");
-            GetCellText(bracketRow, "I4").Should().Be("X"); // Резка
-            GetCellText(bracketRow, "J4").Should().Be("X"); // Гибка
-            GetCellText(bracketRow, "Q4").Should().Be("X"); // Покрытие автоматически при заполненном Тип покрытия
-            GetCellText(bracketRow, "R4").Should().Be("Цинкование");
+            GetCellText(bracketRow, "F4").Should().Be("4");
+            GetCellText(bracketRow, "G4").Should().Be("Лист Ст3, S=3 мм");
+            GetCellText(bracketRow, "H4").Should().Be("X"); // Резка
+            GetCellText(bracketRow, "I4").Should().Be("X"); // Гибка
+            GetCellText(bracketRow, "P4").Should().Be("X"); // Покрытие автоматически при заполненном Тип покрытия
+            GetCellText(bracketRow, "Q4").Should().Be("Цинкование");
         }
         finally
         {
