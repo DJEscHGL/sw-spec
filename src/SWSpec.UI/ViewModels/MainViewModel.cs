@@ -1088,7 +1088,7 @@ public class MainViewModel : ViewModelBase
 
     public async Task ExecuteGenerateRoutingMatrixAsync()
     {
-        const string reportTitle = "Маршрутная ведомость «Шахматка»";
+        const string reportTitle = "Производственная таблица";
 
         if (_cadBridge == null)
         {
@@ -1100,7 +1100,7 @@ public class MainViewModel : ViewModelBase
             return;
         }
 
-        StatusMessage = "Формирование маршрутной ведомости «Шахматка» из SolidWorks...";
+        StatusMessage = "Формирование производственной таблицы из SolidWorks...";
         var res = await _cadBridge.GenerateRoutingMatrixAsync().ConfigureAwait(true);
         HandleExcelReportResult(res, reportTitle, "Строк");
     }

@@ -176,7 +176,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding GenerateRoutingMatrixCommand}"
-                            ToolTip="Сформировать маршрутную ведомость «Шахматка» (Excel)">
+                            ToolTip="Сформировать производственную таблицу (Excel)">
                         <Viewbox Width="18" Height="18">
                             <Canvas Width="24" Height="24">
                                 <Path Data="{StaticResource Icon.Toolbar.RoutingMatrix}" Style="{StaticResource Style.ToolbarIconPath}" />
