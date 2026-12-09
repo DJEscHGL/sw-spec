@@ -68,6 +68,15 @@ public sealed record CadFileNameAsPropResponse(
     IReadOnlyList<(string FilePath, string Error)> FailedFiles);
 
 /// <summary>
+/// Результат формирования ведомости покупных изделий (BuyTable) в Excel.
+/// </summary>
+public sealed record CadBuyTableResponse(
+    bool Success,
+    string ErrorMessage,
+    string OutputFilePath,
+    int ItemCount);
+
+/// <summary>
 /// Контракт моста между UI/ViewModel и интеграцией SolidWorks + внешними инструментами (PDF-экспорт).
 /// </summary>
 public interface ICadBridgeService
@@ -92,6 +101,11 @@ public interface ICadBridgeService
     /// Записывает свойства «Наименование» и «Обозначение» из имени файла в модели SolidWorks (FileNameAsProp).
     /// </summary>
     Task<CadFileNameAsPropResponse> ApplyFileNameAsPropertiesAsync(IReadOnlyList<string> filePaths);
+
+    /// <summary>
+    /// Формирует ведомость покупных изделий (BuyTable) по активной сборке SolidWorks и сохраняет в Excel.
+    /// </summary>
+    Task<CadBuyTableResponse> GenerateBuyTableAsync();
 
     (bool Success, string? ErrorMessage) ExportPdf(
         SpecificationDocument document,

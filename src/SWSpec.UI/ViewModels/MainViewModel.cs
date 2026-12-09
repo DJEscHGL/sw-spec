@@ -92,6 +92,7 @@ public class MainViewModel : ViewModelBase
         ReadAssemblyCommand           = new RelayCommand(async _ => await ExecuteReadAssemblyAsync().ConfigureAwait(true));
         UpdateDrawingCommand          = new RelayCommand(async _ => await ExecuteUpdateDrawingAsync(null, false).ConfigureAwait(true));
         ApplyFileNameAsPropertiesCommand = new RelayCommand(async _ => await ExecuteApplyFileNameAsPropertiesAsync().ConfigureAwait(true));
+        GenerateBuyTableCommand          = new RelayCommand(async _ => await ExecuteGenerateBuyTableAsync().ConfigureAwait(true));
         TableEditor.ApplyFileNameAsPropertiesCommand = ApplyFileNameAsPropertiesCommand;
         SelectConfigurationsCommand   = new RelayCommand(_ => SelectConfigurationsRequested?.Invoke(this, EventArgs.Empty));
 
@@ -302,6 +303,7 @@ public class MainViewModel : ViewModelBase
     public ICommand ReadAssemblyCommand { get; }
     public ICommand UpdateDrawingCommand { get; }
     public ICommand ApplyFileNameAsPropertiesCommand { get; }
+    public ICommand GenerateBuyTableCommand { get; }
     public ICommand SelectConfigurationsCommand { get; }
 
     public ICommand CheckUpdatesCommand { get; }
@@ -1024,6 +1026,58 @@ public class MainViewModel : ViewModelBase
             "Имя файла в свойства (FileNameAsProp)",
             ThemedMessageButtons.Ok,
             res.FailedFiles.Count > 0 ? ThemedMessageKind.Warning : ThemedMessageKind.Info);
+    }
+
+    public async Task ExecuteGenerateBuyTableAsync()
+    {
+        if (_cadBridge == null)
+        {
+            ThemedMessageDialog.Show(
+                "Сервис интеграции SolidWorks не подключён.",
+                "Ведомость покупных изделий (BuyTable)",
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Warning);
+            return;
+        }
+
+        StatusMessage = "Сбор покупных изделий из активной сборки SolidWorks...";
+        var res = await _cadBridge.GenerateBuyTableAsync().ConfigureAwait(true);
+        if (!res.Success)
+        {
+            StatusMessage = res.ErrorMessage;
+            ThemedMessageDialog.Show(
+                res.ErrorMessage,
+                "Ведомость покупных изделий (BuyTable)",
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Warning);
+            return;
+        }
+
+        StatusMessage = $"Ведомость покупных создана: {Path.GetFileName(res.OutputFilePath)} ({res.ItemCount} поз.)";
+        var openChoice = ThemedMessageDialog.Show(
+            $"Файл ведомости покупных изделий создан:\n{res.OutputFilePath}\n\nПозиций: {res.ItemCount}\n\nОткрыть файл в Excel?",
+            "Ведомость покупных изделий (BuyTable)",
+            ThemedMessageButtons.YesNo,
+            ThemedMessageKind.Info);
+
+        if (openChoice == MessageBoxResult.Yes)
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(res.OutputFilePath)
+                {
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                ThemedMessageDialog.Show(
+                    $"Не удалось открыть файл: {ex.Message}",
+                    "Ведомость покупных изделий",
+                    ThemedMessageButtons.Ok,
+                    ThemedMessageKind.Warning);
+            }
+        }
     }
 
     public void RefreshCadStatus()

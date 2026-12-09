@@ -245,4 +245,55 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
                 res.FailedFiles);
         });
     }
+
+    public Task<CadBuyTableResponse> GenerateBuyTableAsync()
+    {
+        return Task.Run(() =>
+        {
+            var templatePath = ResolveTemplatePath("buy_table_template.xltx");
+            if (templatePath == null)
+            {
+                return new CadBuyTableResponse(
+                    false,
+                    "Не найден шаблон templates\\buy_table_template.xltx.",
+                    string.Empty,
+                    0);
+            }
+
+            using var connector = new SolidWorksConnector();
+            var collector = new SolidWorksBuyTableCollector(connector);
+            var collected = collector.CollectFromActiveAssembly();
+            if (!collected.Success)
+            {
+                return new CadBuyTableResponse(false, collected.ErrorMessage, string.Empty, 0);
+            }
+
+            if (collected.Items.Count == 0)
+            {
+                return new CadBuyTableResponse(
+                    false,
+                    "В активной сборке не найдены покупные изделия (Стандартные изделия, Материалы, Прочие изделия).",
+                    string.Empty,
+                    0);
+            }
+
+            var outputPath = BuyTableExcelWriter.BuildOutputPath(collected.AssemblyPath);
+            BuyTableExcelWriter.WriteFromTemplate(templatePath, outputPath, collected.AssemblyTitle, collected.Items);
+
+            return new CadBuyTableResponse(true, string.Empty, outputPath, collected.Items.Count);
+        });
+    }
+
+    private static string? ResolveTemplatePath(string fileName)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            var candidate = Path.Combine(dir.FullName, "templates", fileName);
+            if (File.Exists(candidate)) return candidate;
+            dir = dir.Parent;
+        }
+
+        return null;
+    }
 }
