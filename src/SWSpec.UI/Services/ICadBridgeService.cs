@@ -113,6 +113,11 @@ public interface ICadBridgeService
     /// </summary>
     Task<CadBuyTableResponse> GenerateProductionTableAsync(BuyTableMetadata metadata);
 
+    /// <summary>
+    /// Формирует маршрутную ведомость («Шахматка») по активной сборке SolidWorks и сохраняет в Excel.
+    /// </summary>
+    Task<CadBuyTableResponse> GenerateRoutingMatrixAsync();
+
     (bool Success, string? ErrorMessage) ExportPdf(
         SpecificationDocument document,
         string outputPdfPath,

@@ -252,6 +252,30 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
     public Task<CadBuyTableResponse> GenerateProductionTableAsync(BuyTableMetadata metadata) =>
         GenerateExcelReportAsync(metadata, productionOnly: true);
 
+    public Task<CadBuyTableResponse> GenerateRoutingMatrixAsync()
+    {
+        return Task.Run(() =>
+        {
+            using var connector = new SolidWorksConnector();
+            var collector = new SolidWorksRoutingMatrixCollector(connector);
+            var collected = collector.CollectFromActiveAssembly();
+            if (!collected.Success)
+            {
+                return new CadBuyTableResponse(false, collected.ErrorMessage, string.Empty, 0);
+            }
+
+            if (collected.Rows.Count == 0)
+            {
+                return new CadBuyTableResponse(false, "В активной сборке не найдены узлы или детали для маршрутной ведомости.", string.Empty, 0);
+            }
+
+            var outputPath = RoutingMatrixExcelWriter.BuildOutputPath(collected.AssemblyPath);
+            RoutingMatrixExcelWriter.WriteDocument(outputPath, collected.Rows);
+
+            return new CadBuyTableResponse(true, string.Empty, outputPath, collected.Rows.Count);
+        });
+    }
+
     private static Task<CadBuyTableResponse> GenerateExcelReportAsync(BuyTableMetadata metadata, bool productionOnly)
     {
         return Task.Run(() =>

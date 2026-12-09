@@ -94,6 +94,7 @@ public class MainViewModel : ViewModelBase
         ApplyFileNameAsPropertiesCommand = new RelayCommand(async _ => await ExecuteApplyFileNameAsPropertiesAsync().ConfigureAwait(true));
         GenerateBuyTableCommand          = new RelayCommand(async _ => await ExecuteGenerateBuyTableAsync().ConfigureAwait(true));
         GenerateProductionTableCommand   = new RelayCommand(async _ => await ExecuteGenerateProductionTableAsync().ConfigureAwait(true));
+        GenerateRoutingMatrixCommand     = new RelayCommand(async _ => await ExecuteGenerateRoutingMatrixAsync().ConfigureAwait(true));
         TableEditor.ApplyFileNameAsPropertiesCommand = ApplyFileNameAsPropertiesCommand;
         SelectConfigurationsCommand   = new RelayCommand(_ => SelectConfigurationsRequested?.Invoke(this, EventArgs.Empty));
 
@@ -306,6 +307,7 @@ public class MainViewModel : ViewModelBase
     public ICommand ApplyFileNameAsPropertiesCommand { get; }
     public ICommand GenerateBuyTableCommand { get; }
     public ICommand GenerateProductionTableCommand { get; }
+    public ICommand GenerateRoutingMatrixCommand { get; }
     public ICommand SelectConfigurationsCommand { get; }
 
     public ICommand CheckUpdatesCommand { get; }
@@ -1081,6 +1083,30 @@ public class MainViewModel : ViewModelBase
             ? await _cadBridge.GenerateProductionTableAsync(dialog.ResultMetadata).ConfigureAwait(true)
             : await _cadBridge.GenerateBuyTableAsync(dialog.ResultMetadata).ConfigureAwait(true);
 
+        HandleExcelReportResult(res, reportTitle, "Позиций");
+    }
+
+    public async Task ExecuteGenerateRoutingMatrixAsync()
+    {
+        const string reportTitle = "Маршрутная ведомость «Шахматка»";
+
+        if (_cadBridge == null)
+        {
+            ThemedMessageDialog.Show(
+                "Сервис интеграции SolidWorks не подключён.",
+                reportTitle,
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Warning);
+            return;
+        }
+
+        StatusMessage = "Формирование маршрутной ведомости «Шахматка» из SolidWorks...";
+        var res = await _cadBridge.GenerateRoutingMatrixAsync().ConfigureAwait(true);
+        HandleExcelReportResult(res, reportTitle, "Строк");
+    }
+
+    private void HandleExcelReportResult(CadBuyTableResponse res, string reportTitle, string countLabel)
+    {
         if (!res.Success)
         {
             StatusMessage = res.ErrorMessage;
@@ -1092,9 +1118,9 @@ public class MainViewModel : ViewModelBase
             return;
         }
 
-        StatusMessage = $"{reportTitle} сформирована: {Path.GetFileName(res.OutputFilePath)} ({res.ItemCount} поз.)";
+        StatusMessage = $"{reportTitle}: {Path.GetFileName(res.OutputFilePath)} ({res.ItemCount})";
         var openChoice = ThemedMessageDialog.Show(
-            $"Файл ведомости создан:\n{res.OutputFilePath}\n\nПозиций: {res.ItemCount}\n\nОткрыть файл в Excel?",
+            $"Файл сформирован:\n{res.OutputFilePath}\n\n{countLabel}: {res.ItemCount}\n\nОткрыть файл в Excel?",
             reportTitle,
             ThemedMessageButtons.YesNo,
             ThemedMessageKind.Info);
