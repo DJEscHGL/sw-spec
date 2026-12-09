@@ -450,6 +450,37 @@ public class TableEditorViewModel : ViewModelBase
     public ICommand UndoCommand { get; }
     public ICommand RedoCommand { get; }
     public ICommand ClearAllCommand { get; }
+    public ICommand? ApplyFileNameAsPropertiesCommand { get; set; }
+
+    public IReadOnlyList<SpecificationRowViewModel> SelectedRows { get; private set; } = Array.Empty<SpecificationRowViewModel>();
+
+    public void UpdateSelectedRows(IEnumerable<SpecificationRowViewModel> selectedRows)
+    {
+        SelectedRows = selectedRows?.ToList() ?? new List<SpecificationRowViewModel>();
+    }
+
+    public void ApplyFileNamePropertiesToRows(IEnumerable<(SpecificationRowViewModel Row, string Designation, string Name)> updates)
+    {
+        var list = updates.ToList();
+        if (list.Count == 0) return;
+
+        PushUndoSnapshot();
+        _suppressCellNotifications = true;
+        try
+        {
+            foreach (var (row, designation, name) in list)
+            {
+                row.Designation = designation;
+                row.Name = name;
+            }
+        }
+        finally
+        {
+            _suppressCellNotifications = false;
+        }
+
+        NotifyRowsChanged();
+    }
 
     public void PushUndoSnapshot()
     {

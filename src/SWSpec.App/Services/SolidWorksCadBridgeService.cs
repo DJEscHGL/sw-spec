@@ -229,4 +229,20 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
 
         return "python.exe";
     }
+
+    public Task<CadFileNameAsPropResponse> ApplyFileNameAsPropertiesAsync(IReadOnlyList<string> filePaths)
+    {
+        return Task.Run(() =>
+        {
+            using var connector = new SolidWorksConnector();
+            var writer = new SolidWorksPropertyWriter(connector);
+            var res = writer.ApplyFileNameAsProperties(filePaths);
+            return new CadFileNameAsPropResponse(
+                res.Success,
+                res.ErrorMessage,
+                res.UpdatedFiles,
+                res.SkippedNoUnderscore,
+                res.FailedFiles);
+        });
+    }
 }

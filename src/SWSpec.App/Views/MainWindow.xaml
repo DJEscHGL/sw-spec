@@ -144,6 +144,16 @@
                         </Viewbox>
                     </Button>
 
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding ApplyFileNameAsPropertiesCommand}"
+                            ToolTip="Имя файла в свойства SolidWorks (FileNameAsProp)">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="{StaticResource Icon.Toolbar.FileNameAsProp}" Style="{StaticResource Style.ToolbarIconPath}" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+
                     <Rectangle Width="1" Height="20" Fill="{DynamicResource Brush.Surface.Border}" Margin="7,0" />
 
                     <!-- Единая строка редактирования таблицы (Семантика: зелёный = Добавить, красный = Удалить) -->

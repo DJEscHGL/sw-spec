@@ -88,10 +88,12 @@ public class MainViewModel : ViewModelBase
         ExportPdfCommand = new RelayCommand(ExecuteExportPdf);
         EditStampCommand = new RelayCommand(ExecuteEditStamp);
 
-        // Команды SolidWorks (чтение сборки и обновление выносок чертежа)
-        ReadAssemblyCommand  = new RelayCommand(async _ => await ExecuteReadAssemblyAsync().ConfigureAwait(true));
-        UpdateDrawingCommand = new RelayCommand(async _ => await ExecuteUpdateDrawingAsync(null, false).ConfigureAwait(true));
-        SelectConfigurationsCommand = new RelayCommand(_ => SelectConfigurationsRequested?.Invoke(this, EventArgs.Empty));
+        // Команды SolidWorks (чтение сборки, обновление выносок чертежа и макросы)
+        ReadAssemblyCommand           = new RelayCommand(async _ => await ExecuteReadAssemblyAsync().ConfigureAwait(true));
+        UpdateDrawingCommand          = new RelayCommand(async _ => await ExecuteUpdateDrawingAsync(null, false).ConfigureAwait(true));
+        ApplyFileNameAsPropertiesCommand = new RelayCommand(async _ => await ExecuteApplyFileNameAsPropertiesAsync().ConfigureAwait(true));
+        TableEditor.ApplyFileNameAsPropertiesCommand = ApplyFileNameAsPropertiesCommand;
+        SelectConfigurationsCommand   = new RelayCommand(_ => SelectConfigurationsRequested?.Invoke(this, EventArgs.Empty));
 
         // Команды подсистемы обновлений
         CheckUpdatesCommand        = new RelayCommand(async _ => await CheckForUpdatesAsync(silent: false));
@@ -299,6 +301,7 @@ public class MainViewModel : ViewModelBase
 
     public ICommand ReadAssemblyCommand { get; }
     public ICommand UpdateDrawingCommand { get; }
+    public ICommand ApplyFileNameAsPropertiesCommand { get; }
     public ICommand SelectConfigurationsCommand { get; }
 
     public ICommand CheckUpdatesCommand { get; }
@@ -903,6 +906,124 @@ public class MainViewModel : ViewModelBase
             ThemedMessageKind.Info,
             showOverExternal: true);
         return true;
+    }
+
+    public async Task ExecuteApplyFileNameAsPropertiesAsync()
+    {
+        if (_cadBridge == null)
+        {
+            ThemedMessageDialog.Show(
+                "Сервис интеграции SolidWorks не подключён.",
+                "Имя файла в свойства (FileNameAsProp)",
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Warning);
+            return;
+        }
+
+        var rawSelected = TableEditor.SelectedRows.Count > 0
+            ? TableEditor.SelectedRows
+            : (TableEditor.SelectedRow != null ? new[] { TableEditor.SelectedRow } : Array.Empty<SpecificationRowViewModel>());
+
+        var targetRows = rawSelected
+            .Where(r => r.Kind == RowKind.Component && !string.IsNullOrWhiteSpace(r.CadFilePath))
+            .ToList();
+
+        if (targetRows.Count == 0)
+        {
+            ThemedMessageDialog.Show(
+                "Выделите в таблице хотя бы одну строку детали или сборки, связанную с файлом SolidWorks.",
+                "Имя файла в свойства (FileNameAsProp)",
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Info);
+            return;
+        }
+
+        if (targetRows.Any(r => r.IsRowLocked))
+        {
+            var answer = ThemedMessageDialog.Show(
+                "Среди выделенных строк есть заблокированные (под замком).\nОбновить их свойства в SolidWorks и значения в таблице?",
+                "Заблокированные строки",
+                ThemedMessageButtons.YesNoCancel,
+                ThemedMessageKind.Question);
+
+            if (answer == MessageBoxResult.Cancel || answer == MessageBoxResult.None)
+            {
+                return;
+            }
+
+            if (answer == MessageBoxResult.No)
+            {
+                targetRows = targetRows.Where(r => !r.IsRowLocked).ToList();
+                if (targetRows.Count == 0)
+                {
+                    StatusMessage = "Обработка отменена: все выделенные строки под замком.";
+                    return;
+                }
+            }
+        }
+
+        var uniquePaths = targetRows
+            .Select(r => r.CadFilePath.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        StatusMessage = $"Запись свойств из имён файлов ({uniquePaths.Count})...";
+        var res = await _cadBridge.ApplyFileNameAsPropertiesAsync(uniquePaths).ConfigureAwait(true);
+
+        if (!res.Success && !string.IsNullOrWhiteSpace(res.ErrorMessage))
+        {
+            StatusMessage = res.ErrorMessage;
+            ThemedMessageDialog.Show(
+                res.ErrorMessage,
+                "Имя файла в свойства (FileNameAsProp)",
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Warning);
+            return;
+        }
+
+        var updatedSet = new HashSet<string>(res.UpdatedFiles, StringComparer.OrdinalIgnoreCase);
+        var tableUpdates = new List<(SpecificationRowViewModel Row, string Designation, string Name)>();
+        foreach (var row in targetRows)
+        {
+            if (!updatedSet.Contains(row.CadFilePath.Trim())) continue;
+            var parsed = FileNamePropertyParser.Parse(row.CadFilePath);
+            if (parsed == null) continue;
+
+            var fullDes = FileNamePropertyParser.FormatDesignationForConfiguration(parsed.BaseDesignation, row.CadConfiguration);
+            tableUpdates.Add((row, fullDes, parsed.BaseName));
+        }
+
+        if (tableUpdates.Count > 0)
+        {
+            TableEditor.ApplyFileNamePropertiesToRows(tableUpdates);
+        }
+
+        StatusMessage = $"FileNameAsProp: обновлено файлов {res.UpdatedFiles.Count}, пропущено {res.SkippedNoUnderscore.Count}, ошибок {res.FailedFiles.Count}";
+
+        var summaryLines = new List<string>
+        {
+            $"Обновлено файлов SolidWorks: {res.UpdatedFiles.Count}",
+            $"Обновлено строк в таблице: {tableUpdates.Count}"
+        };
+
+        if (res.SkippedNoUnderscore.Count > 0)
+        {
+            var skippedNames = string.Join(", ", res.SkippedNoUnderscore.Take(5).Select(Path.GetFileName));
+            var more = res.SkippedNoUnderscore.Count > 5 ? $" и ещё {res.SkippedNoUnderscore.Count - 5}" : string.Empty;
+            summaryLines.Add($"\nПропущено (нет «_» в имени файла): {res.SkippedNoUnderscore.Count}\n{skippedNames}{more}");
+        }
+
+        if (res.FailedFiles.Count > 0)
+        {
+            var errDetails = string.Join("\n", res.FailedFiles.Take(5).Select(f => $"• {Path.GetFileName(f.FilePath)}: {f.Error}"));
+            summaryLines.Add($"\nОшибки ({res.FailedFiles.Count}):\n{errDetails}");
+        }
+
+        ThemedMessageDialog.Show(
+            string.Join("\n", summaryLines),
+            "Имя файла в свойства (FileNameAsProp)",
+            ThemedMessageButtons.Ok,
+            res.FailedFiles.Count > 0 ? ThemedMessageKind.Warning : ThemedMessageKind.Info);
     }
 
     public void RefreshCadStatus()

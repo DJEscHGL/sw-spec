@@ -1,4 +1,5 @@
-﻿using System.Windows.Controls;
+﻿using System.Linq;
+using System.Windows.Controls;
 using SWSpec.UI.ViewModels;
 
 namespace SWSpec.UI.Controls;
@@ -31,6 +32,14 @@ public partial class SpecificationDataGrid : UserControl
         if (e.Row.Item is SpecificationRowViewModel row && (row.IsSectionHeader || row.IsRowLocked))
         {
             e.Cancel = true;
+        }
+    }
+
+    private void OnSpecGridSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (DataContext is TableEditorViewModel vm)
+        {
+            vm.UpdateSelectedRows(SpecGrid.SelectedItems.OfType<SpecificationRowViewModel>());
         }
     }
 }

@@ -16,6 +16,7 @@
     <Geometry x:Key="Icon.Toolbar.Stamp">M3,5 A2,2 0 0,1 5,3 H19 A2,2 0 0,1 21,5 V19 A2,2 0 0,1 19,21 H5 A2,2 0 0,1 3,19 Z M9,14 H21 M9,14 V21 M15,14 V21 M9,17.5 H21</Geometry>
     <Geometry x:Key="Icon.Toolbar.ReadSw">M12,3 L20,7.5 V16.5 L12,21 L4,16.5 V7.5 Z M12,12 L20,7.5 M12,12 L4,7.5 M12,12 V21</Geometry>
     <Geometry x:Key="Icon.Toolbar.RefreshDrw">M20,12 A8,8 0 0,1 6.3,17.7 M4,12 A8,8 0 0,1 17.7,6.3 M18,3 V7 H14 M6,21 V17 H10</Geometry>
+    <Geometry x:Key="Icon.Toolbar.FileNameAsProp">M14,2 H6 A2,2 0 0,0 4,4 V20 A2,2 0 0,0 6,22 H18 A2,2 0 0,0 20,20 V8 Z M14,2 V8 H20 M8,13 H16 M8,17 H13</Geometry>
     <Geometry x:Key="Icon.Toolbar.Add">M12,5 V19 M5,12 H19</Geometry>
     <Geometry x:Key="Icon.Toolbar.Delete">M3,6 H21 M8,6 V4 A1,1 0 0,1 9,3 H15 A1,1 0 0,1 16,4 V6 M6,6 L7,20 A1,1 0 0,0 8,21 H16 A1,1 0 0,0 17,20 L18,6 M10,10 V17 M14,10 V17</Geometry>
     <Geometry x:Key="Icon.Toolbar.MoveUp">M12,19 V5 M6,11 L12,5 L18,11</Geometry>

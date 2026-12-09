@@ -58,6 +58,16 @@ public sealed record CadReadAssemblyResponse(
     IReadOnlyList<string> SelectedConfigurations);
 
 /// <summary>
+/// Результат пакетного применения свойств из имени файла (FileNameAsProp).
+/// </summary>
+public sealed record CadFileNameAsPropResponse(
+    bool Success,
+    string ErrorMessage,
+    IReadOnlyList<string> UpdatedFiles,
+    IReadOnlyList<string> SkippedNoUnderscore,
+    IReadOnlyList<(string FilePath, string Error)> FailedFiles);
+
+/// <summary>
 /// Контракт моста между UI/ViewModel и интеграцией SolidWorks + внешними инструментами (PDF-экспорт).
 /// </summary>
 public interface ICadBridgeService
@@ -77,6 +87,11 @@ public interface ICadBridgeService
         SpecificationDocument document,
         string? targetDrawingPath,
         bool fromApp);
+
+    /// <summary>
+    /// Записывает свойства «Наименование» и «Обозначение» из имени файла в модели SolidWorks (FileNameAsProp).
+    /// </summary>
+    Task<CadFileNameAsPropResponse> ApplyFileNameAsPropertiesAsync(IReadOnlyList<string> filePaths);
 
     (bool Success, string? ErrorMessage) ExportPdf(
         SpecificationDocument document,
