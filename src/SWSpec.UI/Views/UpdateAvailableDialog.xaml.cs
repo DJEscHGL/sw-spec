@@ -35,6 +35,7 @@ public partial class UpdateAvailableDialog : Window
         if (e.NewValue is UpdateAvailableViewModel newVm)
         {
             newVm.PropertyChanged += OnViewModelPropertyChanged;
+            ReleaseNotesViewer.Document = MarkdownFlowDocumentRenderer.Render(newVm.ReleaseNotes);
         }
     }
 

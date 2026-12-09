@@ -31,9 +31,13 @@ public partial class SettingsWindow : Window
 
     private void SyncStateFromManagers()
     {
-        var currentTheme = ThemeManager.Instance.CurrentTheme;
-        RadioThemeDark.IsChecked = currentTheme != AppTheme.Light;
-        RadioThemeLight.IsChecked = currentTheme == AppTheme.Light;
+        var themes = ThemeManager.Instance.GetAvailableThemes();
+        CmbTheme.ItemsSource = themes;
+        var currentThemeName = ThemeManager.Instance.CurrentThemeName;
+        var selected = System.Linq.Enumerable.FirstOrDefault(themes, t =>
+            string.Equals(t.Name, currentThemeName, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(t.Id, currentThemeName, StringComparison.OrdinalIgnoreCase));
+        CmbTheme.SelectedItem = selected ?? System.Linq.Enumerable.FirstOrDefault(themes);
 
         var currentLang = LocalizationManager.Instance.CurrentLanguage;
         RadioLangEn.IsChecked = string.Equals(currentLang, "en-US", StringComparison.OrdinalIgnoreCase);
@@ -68,7 +72,7 @@ public partial class SettingsWindow : Window
         try
         {
             var settings = cfgMgr.LoadSettings();
-            settings.General.Theme = ThemeManager.Instance.CurrentTheme == AppTheme.Light ? "Light" : "Dark";
+            settings.General.Theme = ThemeManager.Instance.CurrentThemeName;
             settings.General.Language = LocalizationManager.Instance.CurrentLanguage;
             if (!string.IsNullOrWhiteSpace(vm?.SelectedStampProfileName))
             {
@@ -87,9 +91,8 @@ public partial class SettingsWindow : Window
 
         Title = loc.GetString("Settings.Title", "Настройки");
         TxtAppearanceSection.Text = loc.GetString("Settings.AppearanceSection", "Оформление");
-        TxtThemeLabel.Text = loc.GetString("Settings.ThemeLabel", "Тема:");
-        RadioThemeDark.Content = loc.GetString("Settings.ThemeDark", "Тёмная");
-        RadioThemeLight.Content = loc.GetString("Settings.ThemeLight", "Светлая");
+        TxtThemeLabel.Text = loc.GetString("Settings.ThemeLabel", "Цветовая тема:");
+        BtnOpenThemesFolder.Content = loc.GetString("Settings.ThemesFolder", "Папка тем...");
         TxtLanguageLabel.Text = loc.GetString("Settings.LanguageLabel", "Язык интерфейса:");
         RadioLangRu.Content = loc.GetString("Settings.LangRu", "Русский");
         RadioLangEn.Content = loc.GetString("Settings.LangEn", "English");
@@ -101,13 +104,30 @@ public partial class SettingsWindow : Window
         BtnClose.Content = loc.GetString("Settings.Close", "Закрыть");
     }
 
-    private void OnThemeRadioChecked(object sender, RoutedEventArgs e)
+    private void OnThemeSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
     {
         if (_isInitializing) return;
 
-        var targetTheme = RadioThemeLight.IsChecked == true ? AppTheme.Light : AppTheme.Dark;
-        ThemeManager.Instance.SetTheme(targetTheme);
-        SavePersistentSettings();
+        if (CmbTheme.SelectedItem is ColorThemeDefinition def)
+        {
+            ThemeManager.Instance.SetThemeByName(def.Name);
+            SavePersistentSettings();
+        }
+    }
+
+    private void OnOpenThemesFolderClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            ThemeManager.EnsureUserThemeTemplate();
+            var dir = ThemeManager.GetUserThemesDirectory();
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = dir,
+                UseShellExecute = true
+            });
+        }
+        catch { }
     }
 
     private void OnLanguageRadioChecked(object sender, RoutedEventArgs e)

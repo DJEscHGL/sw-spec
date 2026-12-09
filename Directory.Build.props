@@ -7,10 +7,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
 
     <!-- Versioning -->
-    <Version>1.0.1</Version>
-    <AssemblyVersion>1.0.1.0</AssemblyVersion>
-    <FileVersion>1.0.1.0</FileVersion>
-    <InformationalVersion>1.0.1-alpha</InformationalVersion>
+    <Version>1.0.2</Version>
+    <AssemblyVersion>1.0.2.0</AssemblyVersion>
+    <FileVersion>1.0.2.0</FileVersion>
+    <InformationalVersion>1.0.2-alpha</InformationalVersion>
 
     <!-- White-Label & Assembly Metadata -->
     <Product>SW-Specification</Product>

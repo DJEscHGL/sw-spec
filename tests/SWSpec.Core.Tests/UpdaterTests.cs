@@ -303,6 +303,15 @@ public sealed class UpdaterTests : IDisposable
         result.Message.Should().Contain("отменен");
     }
 
+    [Fact]
+    public void UpdateInstaller_GetBlockingProcesses_ShouldExcludeCurrentProcess()
+    {
+        var currentDir = AppContext.BaseDirectory;
+        var running = UpdateInstaller.GetBlockingProcesses(currentDir);
+
+        running.Should().NotContain(p => p.Id == Environment.ProcessId);
+    }
+
     #endregion
 
     #region 3. Native Installer & White-Label Safety Tests

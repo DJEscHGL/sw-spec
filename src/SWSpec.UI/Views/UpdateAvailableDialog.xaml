@@ -34,7 +34,7 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Icon Badge -->
+                <!-- Icon Badge (Download/Update Arrow) -->
                 <Border Grid.Column="0"
                         Width="44" Height="44"
                         CornerRadius="8"
@@ -43,7 +43,7 @@
                         BorderThickness="1"
                         Margin="0,0,14,0"
                         VerticalAlignment="Center">
-                    <Path Data="{StaticResource Icon.CheckUpdates}"
+                    <Path Data="M12,4 V1 L8,5 L12,9 V6 C15.31,6 18,8.69 18,12 C18,13.04 17.73,14.02 17.26,14.87 L18.73,16.34 C19.53,15.11 20,13.62 20,12 C20,7.58 16.42,4 12,4 M12,18 C8.69,18 6,15.31 6,12 C6,10.96 6.27,9.98 6.74,9.13 L5.27,7.66 C4.47,8.89 4,10.38 4,12 C4,16.42 7.58,20 12,20 V23 L16,19 L12,15 V18 Z"
                           Width="22" Height="22"
                           Fill="{DynamicResource Brush.Accent}"
                           Stretch="Uniform"
@@ -118,19 +118,13 @@
                            Foreground="{DynamicResource Brush.Text.Secondary}"
                            Margin="0,0,0,8" />
 
-                <ScrollViewer Grid.Row="1"
-                              VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled">
-                    <TextBox Text="{Binding ReleaseNotes, Mode=OneWay}"
-                             IsReadOnly="True"
-                             TextWrapping="Wrap"
-                             Background="Transparent"
-                             Foreground="{DynamicResource Brush.Text.Primary}"
-                             BorderThickness="0"
-                             FontFamily="Segoe UI"
-                             FontSize="12"
-                             Cursor="Arrow" />
-                </ScrollViewer>
+                <FlowDocumentScrollViewer x:Name="ReleaseNotesViewer"
+                                          Grid.Row="1"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          IsToolBarVisible="False"
+                                          Background="Transparent"
+                                          BorderThickness="0" />
             </Grid>
         </Border>
 

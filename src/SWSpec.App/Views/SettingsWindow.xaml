@@ -35,29 +35,32 @@
                            Foreground="{DynamicResource Brush.Text.Primary}"
                            Margin="0,0,0,10" />
 
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
                     <TextBlock x:Name="TxtThemeLabel"
-                               Text="Тема:"
+                               Grid.Column="0"
+                               Text="Цветовая тема:"
                                FontSize="12"
                                Foreground="{DynamicResource Brush.Text.Secondary}"
                                VerticalAlignment="Center"
-                               Width="120" />
-                    <RadioButton x:Name="RadioThemeDark"
-                                 GroupName="ThemeGroup"
-                                 Content="Тёмная"
-                                 Foreground="{DynamicResource Brush.Text.Primary}"
-                                 FontSize="12"
-                                 Margin="0,0,20,0"
-                                 VerticalContentAlignment="Center"
-                                 Checked="OnThemeRadioChecked" />
-                    <RadioButton x:Name="RadioThemeLight"
-                                 GroupName="ThemeGroup"
-                                 Content="Светлая"
-                                 Foreground="{DynamicResource Brush.Text.Primary}"
-                                 FontSize="12"
-                                 VerticalContentAlignment="Center"
-                                 Checked="OnThemeRadioChecked" />
-                </StackPanel>
+                               Margin="0,0,12,0" />
+                    <ComboBox x:Name="CmbTheme"
+                              Grid.Column="1"
+                              Style="{StaticResource Style.ThemedComboBox}"
+                              DisplayMemberPath="Name"
+                              SelectionChanged="OnThemeSelectionChanged"
+                              Margin="0,0,8,0" />
+                    <Button x:Name="BtnOpenThemesFolder"
+                            Grid.Column="2"
+                            Content="Папка тем..."
+                            Style="{StaticResource Style.SecondaryButton}"
+                            ToolTip="Открыть папку пользовательских JSON-тем"
+                            Click="OnOpenThemesFolderClick" />
+                </Grid>
             </StackPanel>
         </Border>
 

@@ -7,6 +7,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
@@ -964,9 +965,9 @@ public class MainViewModel : ViewModelBase
         try
         {
             var settings = ConfigManager.LoadSettings();
-            if (Enum.TryParse<AppTheme>(settings.General.Theme, ignoreCase: true, out var theme))
+            if (!string.IsNullOrWhiteSpace(settings.General.Theme))
             {
-                ThemeManager.Instance.SetTheme(theme);
+                ThemeManager.Instance.SetThemeByName(settings.General.Theme);
             }
             if (!string.IsNullOrWhiteSpace(settings.General.Language))
             {
@@ -1289,43 +1290,103 @@ public class MainViewModel : ViewModelBase
             Path.GetTempPath(),
             isInstallerExe ? $"SWSpec_Setup_{targetVersion}.exe" : $"swspec_update_{targetVersion}.zip");
 
+        using var downloadCts = new CancellationTokenSource();
+        UpdateDownloadDialog? downloadDialog = null;
+
         try
         {
             StatusMessage = $"Загрузка обновления {targetVersion}...";
 
-            using (var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) })
+            if (Application.Current?.MainWindow != null)
             {
-                using var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl);
-                request.Headers.UserAgent.ParseAdd("SW-Specification-Updater/1.0");
-                if (!string.IsNullOrWhiteSpace(token))
+                downloadDialog = new UpdateDownloadDialog(targetVersion, downloadCts)
                 {
-                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                    request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream"));
-                }
+                    Owner = Application.Current.MainWindow
+                };
+                downloadDialog.Show();
+            }
 
-                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(true);
-                response.EnsureSuccessStatusCode();
+            const int maxAttempts = 3;
+            Exception? lastDownloadEx = null;
+            bool downloaded = false;
 
-                var totalBytes = response.Content.Headers.ContentLength;
-                await using var contentStream = await response.Content.ReadAsStreamAsync().ConfigureAwait(true);
-                await using var fileStream = new FileStream(tempPackagePath, FileMode.Create, FileAccess.Write, FileShare.None, 8192, true);
+            for (int attempt = 1; attempt <= maxAttempts && !downloaded; attempt++)
+            {
+                downloadCts.Token.ThrowIfCancellationRequested();
+                downloadDialog?.UpdateProgress(0, null, 0, attempt);
 
-                var buffer = new byte[8192];
-                long totalRead = 0;
-                int bytesRead;
-
-                while ((bytesRead = await contentStream.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(true)) > 0)
+                try
                 {
-                    await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead)).ConfigureAwait(true);
-                    totalRead += bytesRead;
-
-                    if (totalBytes.HasValue && totalBytes.Value > 0)
+                    using var handler = new SocketsHttpHandler
                     {
-                        var progress = (int)((totalRead * 100) / totalBytes.Value);
-                        StatusMessage = $"Загрузка обновления {targetVersion}: {progress}%";
+                        ConnectTimeout = TimeSpan.FromSeconds(20),
+                        AllowAutoRedirect = true
+                    };
+                    using var client = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(10) };
+                    using var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl);
+                    request.Headers.UserAgent.ParseAdd("SW-Specification-Updater/1.0");
+                    if (!string.IsNullOrWhiteSpace(token))
+                    {
+                        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream"));
                     }
+
+                    using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, downloadCts.Token).ConfigureAwait(true);
+                    response.EnsureSuccessStatusCode();
+
+                    var totalBytes = response.Content.Headers.ContentLength;
+                    await using var contentStream = await response.Content.ReadAsStreamAsync(downloadCts.Token).ConfigureAwait(true);
+                    await using var fileStream = new FileStream(tempPackagePath, FileMode.Create, FileAccess.Write, FileShare.None, 32768, true);
+
+                    var buffer = new byte[32768];
+                    long totalRead = 0;
+                    long lastUiBytes = 0;
+                    var sw = Stopwatch.StartNew();
+                    var lastUiMs = 0L;
+                    int bytesRead;
+
+                    while ((bytesRead = await contentStream.ReadAsync(buffer, 0, buffer.Length, downloadCts.Token).ConfigureAwait(true)) > 0)
+                    {
+                        await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), downloadCts.Token).ConfigureAwait(true);
+                        totalRead += bytesRead;
+
+                        var elapsedMs = sw.ElapsedMilliseconds;
+                        if (elapsedMs - lastUiMs >= 100 || (totalBytes.HasValue && totalRead >= totalBytes.Value))
+                        {
+                            var deltaSec = Math.Max(0.05, (elapsedMs - lastUiMs) / 1000.0);
+                            var speed = (totalRead - lastUiBytes) / deltaSec;
+                            lastUiBytes = totalRead;
+                            lastUiMs = elapsedMs;
+
+                            downloadDialog?.UpdateProgress(totalRead, totalBytes, speed, attempt);
+
+                            if (totalBytes.HasValue && totalBytes.Value > 0)
+                            {
+                                var progress = (int)((totalRead * 100) / totalBytes.Value);
+                                StatusMessage = $"Загрузка обновления {targetVersion}: {progress}%";
+                            }
+                        }
+                    }
+
+                    downloaded = true;
+                }
+                catch (OperationCanceledException) when (downloadCts.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (attempt < maxAttempts)
+                {
+                    lastDownloadEx = ex;
+                    await Task.Delay(1200, downloadCts.Token).ConfigureAwait(true);
                 }
             }
+
+            if (!downloaded && lastDownloadEx != null)
+            {
+                throw lastDownloadEx;
+            }
+
+            downloadDialog?.CompleteAndClose();
 
             var appDir = AppContext.BaseDirectory.TrimEnd('\\', '/');
 
@@ -1360,9 +1421,11 @@ public class MainViewModel : ViewModelBase
                 return;
             }
 
+            var stagedUpdaterExe = StageUpdaterToTemp(updaterExe);
+
             var psi = new ProcessStartInfo
             {
-                FileName = updaterExe,
+                FileName = stagedUpdaterExe,
                 Arguments = $"--target-dir \"{appDir}\" --package \"{tempPackagePath}\" --current-version \"{curVer}\" --new-version \"{targetVersion}\" --auto-restart",
                 UseShellExecute = true
             };
@@ -1374,14 +1437,37 @@ public class MainViewModel : ViewModelBase
             Process.Start(psi);
             Application.Current?.Shutdown();
         }
+        catch (OperationCanceledException)
+        {
+            downloadDialog?.CompleteAndClose();
+            try { if (File.Exists(tempPackagePath)) File.Delete(tempPackagePath); } catch { }
+            StatusMessage = "Загрузка обновления отменена";
+        }
         catch (Exception ex)
         {
+            downloadDialog?.CompleteAndClose();
             StatusMessage = $"Ошибка загрузки обновления: {ex.Message}";
-            ThemedMessageDialog.Show(
-                $"Не удалось загрузить или запустить обновление:\n{ex.Message}",
-                "Ошибка обновления",
-                ThemedMessageButtons.Ok,
-                ThemedMessageKind.Error);
+            if (!string.IsNullOrWhiteSpace(AvailableUpdateResult?.ReleasePageUrl))
+            {
+                var openBrowser = ThemedMessageDialog.Show(
+                    $"Не удалось загрузить обновление автоматически:\n{ex.Message}\n\n" +
+                    "Возможна блокировка или таймаут сервера файлов GitHub. Открыть страницу релиза в браузере, чтобы скачать установщик вручную?",
+                    "Ошибка обновления",
+                    ThemedMessageButtons.YesNo,
+                    ThemedMessageKind.Error);
+                if (openBrowser == MessageBoxResult.Yes)
+                {
+                    Process.Start(new ProcessStartInfo(AvailableUpdateResult.ReleasePageUrl) { UseShellExecute = true });
+                }
+            }
+            else
+            {
+                ThemedMessageDialog.Show(
+                    $"Не удалось загрузить или запустить обновление:\n{ex.Message}",
+                    "Ошибка обновления",
+                    ThemedMessageButtons.Ok,
+                    ThemedMessageKind.Error);
+            }
         }
     }
 
@@ -1446,6 +1532,47 @@ public class MainViewModel : ViewModelBase
         }
 
         return directPath;
+    }
+
+    private static string StageUpdaterToTemp(string updaterExePath)
+    {
+        try
+        {
+            var sourceDir = Path.GetDirectoryName(updaterExePath);
+            if (string.IsNullOrWhiteSpace(sourceDir) || !Directory.Exists(sourceDir))
+            {
+                return updaterExePath;
+            }
+
+            var tempDir = Path.Combine(Path.GetTempPath(), $"swspec_updater_run_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tempDir);
+
+            string[] filesToCopy =
+            {
+                "SWSpec.Updater.exe",
+                "SWSpec.Updater.dll",
+                "SWSpec.Updater.deps.json",
+                "SWSpec.Updater.runtimeconfig.json",
+                "SWSpec.Core.dll",
+                "SWSpec.UI.dll"
+            };
+
+            foreach (var fileName in filesToCopy)
+            {
+                var src = Path.Combine(sourceDir, fileName);
+                if (File.Exists(src))
+                {
+                    File.Copy(src, Path.Combine(tempDir, fileName), overwrite: true);
+                }
+            }
+
+            var stagedExe = Path.Combine(tempDir, "SWSpec.Updater.exe");
+            return File.Exists(stagedExe) ? stagedExe : updaterExePath;
+        }
+        catch
+        {
+            return updaterExePath;
+        }
     }
 
     private static bool CanWriteToDirectory(string directoryPath)

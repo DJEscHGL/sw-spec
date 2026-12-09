@@ -47,8 +47,8 @@ public partial class App : Application
         }
 
         // Определение темы оформления (из настроек установленного приложения или системы)
-        var theme = DetectPreferredTheme(options.TargetDirectory);
-        ThemeManager.Instance.SetTheme(theme);
+        var themeName = DetectPreferredThemeName(options.TargetDirectory);
+        ThemeManager.Instance.SetThemeByName(themeName);
 
         // Режим без графического интерфейса (--silent)
         if (options.Silent)
@@ -65,12 +65,25 @@ public partial class App : Application
         window.Show();
     }
 
-    private static AppTheme DetectPreferredTheme(string targetDirectory)
+    private static string DetectPreferredThemeName(string targetDirectory)
     {
         try
         {
             if (!string.IsNullOrWhiteSpace(targetDirectory) && Directory.Exists(targetDirectory))
             {
+                var settingsPath = Path.Combine(targetDirectory, "config", "settings.json");
+                if (File.Exists(settingsPath))
+                {
+                    var json = File.ReadAllText(settingsPath);
+                    using var doc = JsonDocument.Parse(json);
+                    if (doc.RootElement.TryGetProperty("General", out var generalProp) &&
+                        generalProp.TryGetProperty("Theme", out var themeProp))
+                    {
+                        var val = themeProp.GetString();
+                        if (!string.IsNullOrWhiteSpace(val)) return val;
+                    }
+                }
+
                 var candidates = new[]
                 {
                     Path.Combine(targetDirectory, "config", "user_settings.json"),
@@ -85,29 +98,15 @@ public partial class App : Application
                         using var doc = JsonDocument.Parse(json);
                         if (doc.RootElement.TryGetProperty("theme", out var themeProp))
                         {
-                            var themeStr = themeProp.GetString();
-                            if (string.Equals(themeStr, "Light", StringComparison.OrdinalIgnoreCase))
-                            {
-                                return AppTheme.Light;
-                            }
-                            if (string.Equals(themeStr, "System", StringComparison.OrdinalIgnoreCase))
-                            {
-                                return AppTheme.System;
-                            }
-                            if (string.Equals(themeStr, "Dark", StringComparison.OrdinalIgnoreCase))
-                            {
-                                return AppTheme.Dark;
-                            }
+                            var val = themeProp.GetString();
+                            if (!string.IsNullOrWhiteSpace(val)) return val;
                         }
                     }
                 }
             }
         }
-        catch
-        {
-            // Безопасный fallback при ошибках чтения файла настроек
-        }
+        catch { }
 
-        return AppTheme.Dark;
+        return "Dark";
     }
 }

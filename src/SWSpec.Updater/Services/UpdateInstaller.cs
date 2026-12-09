@@ -251,7 +251,22 @@ public sealed class UpdateInstaller
                         newFilesCreated.Add(destinationPath);
                     }
 
-                    entry.ExtractToFile(destinationPath, overwrite: true);
+                    try
+                    {
+                        entry.ExtractToFile(destinationPath, overwrite: true);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        // Если файл занят текущим процессом (например, сам SWSpec.Updater),
+                        // Windows позволяет переименовать запущенный бинарник в .old и записать новый.
+                        var stalePath = destinationPath + ".old";
+                        if (File.Exists(stalePath))
+                        {
+                            try { File.Delete(stalePath); } catch { }
+                        }
+                        File.Move(destinationPath, stalePath, overwrite: true);
+                        entry.ExtractToFile(destinationPath, overwrite: true);
+                    }
                     extractedCount++;
 
                     double pct = totalEntries > 0 ? (double)(i + 1) / totalEntries * 100.0 : 100.0;
@@ -388,10 +403,17 @@ public sealed class UpdateInstaller
             ? Path.GetFullPath(targetDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar
             : string.Empty;
 
+        var currentPid = Environment.ProcessId;
         foreach (var proc in allProcesses)
         {
             try
             {
+                if (proc.Id == currentPid ||
+                    proc.ProcessName.StartsWith("SWSpec.Updater", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
                 if (candidateNames.Contains(proc.ProcessName))
                 {
                     result.Add(proc);
