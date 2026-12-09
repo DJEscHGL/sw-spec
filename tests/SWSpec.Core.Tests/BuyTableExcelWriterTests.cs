@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -12,19 +11,6 @@ namespace SWSpec.Core.Tests;
 
 public sealed class BuyTableExcelWriterTests
 {
-    private static string FindTemplatePath()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null)
-        {
-            var candidate = Path.Combine(dir.FullName, "templates", "buy_table_template.xltx");
-            if (File.Exists(candidate)) return candidate;
-            dir = dir.Parent;
-        }
-
-        throw new FileNotFoundException("templates/buy_table_template.xltx not found from test directory.");
-    }
-
     [Fact]
     public void BuildOutputPath_ShouldAppendRussianSuffix()
     {
@@ -33,9 +19,8 @@ public sealed class BuyTableExcelWriterTests
     }
 
     [Fact]
-    public void WriteFromTemplate_MoreThanFiveItems_ShouldExpandRowsAndShiftFooter()
+    public void WriteDocument_MoreThanFiveItems_ShouldBuildValidXlsxWithFixedHeaderAndFooter()
     {
-        var templatePath = FindTemplatePath();
         var outputPath = Path.Combine(Path.GetTempPath(), $"buytable_test_{Guid.NewGuid():N}.xlsx");
         var items = Enumerable.Range(1, 7)
             .Select(i => new BuyTableItem($"Болт М{i} ГОСТ 7798-70", i * 2))
@@ -43,7 +28,7 @@ public sealed class BuyTableExcelWriterTests
 
         try
         {
-            BuyTableExcelWriter.WriteFromTemplate(templatePath, outputPath, "АБВГ.301182.001_Тест", items);
+            BuyTableExcelWriter.WriteDocument(outputPath, "АБВГ.301182.001_Тест", items);
 
             File.Exists(outputPath).Should().BeTrue();
             using var archive = ZipFile.OpenRead(outputPath);
@@ -52,16 +37,15 @@ public sealed class BuyTableExcelWriterTests
             {
                 var ctXml = ctReader.ReadToEnd();
                 ctXml.Should().Contain("spreadsheetml.sheet.main+xml");
-                ctXml.Should().NotContain("spreadsheetml.template.main+xml");
             }
 
             var ns = (XNamespace)"http://schemas.openxmlformats.org/spreadsheetml/2006/main";
             var wsDoc = XDocument.Load(archive.GetEntry("xl/worksheets/sheet1.xml")!.Open());
             var rows = wsDoc.Root!.Element(ns + "sheetData")!.Elements(ns + "row").ToList();
 
-            // 7 items start at row 6 -> rows 6..12, footer shifted by +2 -> starts at row 13
+            // 7 items start at row 6 -> rows 6..12, footer at rows 13..17
             rows.Any(r => r.Attribute("r")?.Value == "12").Should().BeTrue();
-            rows.Any(r => r.Attribute("r")?.Value == "17").Should().BeTrue(); // original row 15 shifted to 17
+            rows.Any(r => r.Attribute("r")?.Value == "17").Should().BeTrue();
 
             var row6 = rows.First(r => r.Attribute("r")?.Value == "6");
             var cellB6 = row6.Elements(ns + "c").First(c => c.Attribute("r")?.Value == "B6");

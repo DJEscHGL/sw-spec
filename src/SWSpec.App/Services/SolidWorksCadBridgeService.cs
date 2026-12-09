@@ -250,16 +250,6 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
     {
         return Task.Run(() =>
         {
-            var templatePath = ResolveTemplatePath("buy_table_template.xltx");
-            if (templatePath == null)
-            {
-                return new CadBuyTableResponse(
-                    false,
-                    "Не найден шаблон templates\\buy_table_template.xltx.",
-                    string.Empty,
-                    0);
-            }
-
             using var connector = new SolidWorksConnector();
             var collector = new SolidWorksBuyTableCollector(connector);
             var collected = collector.CollectFromActiveAssembly();
@@ -278,22 +268,9 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
             }
 
             var outputPath = BuyTableExcelWriter.BuildOutputPath(collected.AssemblyPath);
-            BuyTableExcelWriter.WriteFromTemplate(templatePath, outputPath, collected.AssemblyTitle, collected.Items);
+            BuyTableExcelWriter.WriteDocument(outputPath, collected.AssemblyTitle, collected.Items);
 
             return new CadBuyTableResponse(true, string.Empty, outputPath, collected.Items.Count);
         });
-    }
-
-    private static string? ResolveTemplatePath(string fileName)
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null)
-        {
-            var candidate = Path.Combine(dir.FullName, "templates", fileName);
-            if (File.Exists(candidate)) return candidate;
-            dir = dir.Parent;
-        }
-
-        return null;
     }
 }
