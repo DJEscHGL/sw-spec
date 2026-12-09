@@ -77,4 +77,31 @@ public sealed class BuyTableExcelWriterTests
             if (File.Exists(outputPath)) File.Delete(outputPath);
         }
     }
+
+    [Fact]
+    public void WriteDocument_SingleItem_ShouldNotPadExtraBlankRows()
+    {
+        var outputPath = Path.Combine(Path.GetTempPath(), $"buytable_single_{Guid.NewGuid():N}.xlsx");
+        var items = new[] { new BuyTableItem("Винт М4 ГОСТ 17473-80", 4) };
+
+        try
+        {
+            BuyTableExcelWriter.WriteDocument(outputPath, new BuyTableMetadata(ProjectName: "Тест"), items);
+
+            using var archive = ZipFile.OpenRead(outputPath);
+            var ns = (XNamespace)"http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+            var wsDoc = XDocument.Load(archive.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+            var rows = wsDoc.Root!.Element(ns + "sheetData")!.Elements(ns + "row").ToList();
+
+            // 1 item at row 6 -> footer starts immediately at row 7..11
+            rows.Any(r => r.Attribute("r")?.Value == "6").Should().BeTrue();
+            rows.Any(r => r.Attribute("r")?.Value == "7").Should().BeTrue();
+            rows.Any(r => r.Attribute("r")?.Value == "11").Should().BeTrue();
+            rows.Any(r => r.Attribute("r")?.Value == "12").Should().BeFalse();
+        }
+        finally
+        {
+            if (File.Exists(outputPath)) File.Delete(outputPath);
+        }
+    }
 }

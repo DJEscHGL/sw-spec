@@ -32,7 +32,6 @@ public sealed record BuyTableMetadata(
 public static class BuyTableExcelWriter
 {
     private const int StartRow = 6;
-    private const int MinDataRows = 5;
 
     private static readonly XNamespace MainNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     private static readonly XNamespace RelNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -291,36 +290,21 @@ public static class BuyTableExcelWriter
         merges.Add("B5:D5");
         merges.Add("F5:H5");
 
-        // --- Строки данных (начиная с 6) ---
-        var dataRowCount = Math.Max(MinDataRows, items.Count);
+        // --- Строки данных (ровно по количеству позиций, без фиксированного минимума) ---
+        var dataRowCount = items.Count;
         for (var i = 0; i < dataRowCount; i++)
         {
             var r = StartRow + i;
-            if (i < items.Count)
-            {
-                var item = items[i];
-                sheetData.Add(BuildRow(r, 20,
-                    MakeNumberCell($"A{r}", i + 1, 6),
-                    MakeTextCell($"B{r}", item.DisplayName, 7),
-                    MakeEmptyCell($"C{r}", 7),
-                    MakeEmptyCell($"D{r}", 7),
-                    MakeNumberCell($"E{r}", item.Quantity, 6),
-                    MakeEmptyCell($"F{r}", 7),
-                    MakeEmptyCell($"G{r}", 7),
-                    MakeEmptyCell($"H{r}", 7)));
-            }
-            else
-            {
-                sheetData.Add(BuildRow(r, 20,
-                    MakeEmptyCell($"A{r}", 6),
-                    MakeEmptyCell($"B{r}", 7),
-                    MakeEmptyCell($"C{r}", 7),
-                    MakeEmptyCell($"D{r}", 7),
-                    MakeEmptyCell($"E{r}", 6),
-                    MakeEmptyCell($"F{r}", 7),
-                    MakeEmptyCell($"G{r}", 7),
-                    MakeEmptyCell($"H{r}", 7)));
-            }
+            var item = items[i];
+            sheetData.Add(BuildRow(r, 20,
+                MakeNumberCell($"A{r}", i + 1, 6),
+                MakeTextCell($"B{r}", item.DisplayName, 7),
+                MakeEmptyCell($"C{r}", 7),
+                MakeEmptyCell($"D{r}", 7),
+                MakeNumberCell($"E{r}", item.Quantity, 6),
+                MakeEmptyCell($"F{r}", 7),
+                MakeEmptyCell($"G{r}", 7),
+                MakeEmptyCell($"H{r}", 7)));
 
             merges.Add($"B{r}:D{r}");
             merges.Add($"F{r}:H{r}");
