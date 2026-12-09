@@ -22,8 +22,8 @@ public class SheetPreviewViewModel : ViewModelBase
     private double _zoomLevel = 1.0;
     private List<SpecificationRowViewModel> _allRows = new();
 
-    // Поля основной надписи (штамп ГОСТ 2.104-2006 — строго White-Label, пустые по умолчанию)
-    private string _documentDesignation = "АБВГ.301182.001";
+    // Поля основной надписи (строго White-Label, пустые по умолчанию)
+    private string _documentDesignation = string.Empty;
     private string _documentName = "Спецификация";
     private string _developer = string.Empty;
     private string _developedDate = string.Empty;

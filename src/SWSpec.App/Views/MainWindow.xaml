@@ -396,28 +396,84 @@
                                                 </Style.Triggers>
                                             </Style>
                                         </StackPanel.Style>
-                                        <!-- Standard section folder icon (Neutral nodes) -->
-                                        <Path Data="{StaticResource Icon.DocumentTree}"
-                                              Fill="{DynamicResource Brush.Text.Secondary}"
-                                              Width="14" Height="14"
-                                              Stretch="Uniform"
-                                              Margin="0,0,6,0">
-                                            <Path.Style>
-                                                <Style TargetType="Path">
-                                                    <Setter Property="Visibility" Value="Visible" />
+                                        <!-- SolidWorks-style Section Icon / Unclassified Group Icon -->
+                                        <ContentControl Content="{Binding}"
+                                                        Margin="0,0,6,0"
+                                                        VerticalAlignment="Center"
+                                                        Focusable="False">
+                                            <ContentControl.Style>
+                                                <Style TargetType="ContentControl">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
                                                     <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding PlacementStatus}" Value="Placed">
-                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        <DataTrigger Binding="{Binding IsSectionGroup}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible" />
                                                         </DataTrigger>
-                                                        <DataTrigger Binding="{Binding PlacementStatus}" Value="Unclassified">
-                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsSectionGroup}" Value="True" />
+                                                                <Condition Binding="{Binding SectionType}" Value="Documentation" />
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="ContentTemplate" Value="{StaticResource TreeIcon.Documentation}" />
+                                                        </MultiDataTrigger>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsSectionGroup}" Value="True" />
+                                                                <Condition Binding="{Binding SectionType}" Value="Complexes" />
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="ContentTemplate" Value="{StaticResource TreeIcon.Complexes}" />
+                                                        </MultiDataTrigger>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsSectionGroup}" Value="True" />
+                                                                <Condition Binding="{Binding SectionType}" Value="AssemblyUnits" />
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="ContentTemplate" Value="{StaticResource TreeIcon.AssemblyUnits}" />
+                                                        </MultiDataTrigger>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsSectionGroup}" Value="True" />
+                                                                <Condition Binding="{Binding SectionType}" Value="Parts" />
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="ContentTemplate" Value="{StaticResource TreeIcon.Parts}" />
+                                                        </MultiDataTrigger>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsSectionGroup}" Value="True" />
+                                                                <Condition Binding="{Binding SectionType}" Value="StandardProducts" />
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="ContentTemplate" Value="{StaticResource TreeIcon.StandardProducts}" />
+                                                        </MultiDataTrigger>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsSectionGroup}" Value="True" />
+                                                                <Condition Binding="{Binding SectionType}" Value="OtherProducts" />
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="ContentTemplate" Value="{StaticResource TreeIcon.OtherProducts}" />
+                                                        </MultiDataTrigger>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsSectionGroup}" Value="True" />
+                                                                <Condition Binding="{Binding SectionType}" Value="Materials" />
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="ContentTemplate" Value="{StaticResource TreeIcon.Materials}" />
+                                                        </MultiDataTrigger>
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding IsSectionGroup}" Value="True" />
+                                                                <Condition Binding="{Binding SectionType}" Value="Kits" />
+                                                            </MultiDataTrigger.Conditions>
+                                                            <Setter Property="ContentTemplate" Value="{StaticResource TreeIcon.Kits}" />
+                                                        </MultiDataTrigger>
+                                                        <DataTrigger Binding="{Binding IsUnclassifiedGroup}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                            <Setter Property="ContentTemplate" Value="{StaticResource TreeIcon.Unclassified}" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
-                                            </Path.Style>
-                                        </Path>
+                                            </ContentControl.Style>
+                                        </ContentControl>
 
-                                        <!-- Green / Red placement status indicator dot -->
+                                        <!-- Green / Red placement status indicator dot (only leaf items) -->
                                         <Ellipse Width="8" Height="8"
                                                  Margin="2,0,7,0"
                                                  VerticalAlignment="Center">
@@ -430,10 +486,14 @@
                                                             <Setter Property="Visibility" Value="Visible" />
                                                             <Setter Property="Fill" Value="{DynamicResource Brush.Accent.Success}" />
                                                         </DataTrigger>
-                                                        <DataTrigger Binding="{Binding PlacementStatus}" Value="Unclassified">
+                                                        <MultiDataTrigger>
+                                                            <MultiDataTrigger.Conditions>
+                                                                <Condition Binding="{Binding PlacementStatus}" Value="Unclassified" />
+                                                                <Condition Binding="{Binding IsUnclassifiedGroup}" Value="False" />
+                                                            </MultiDataTrigger.Conditions>
                                                             <Setter Property="Visibility" Value="Visible" />
                                                             <Setter Property="Fill" Value="{DynamicResource Brush.Accent.Danger}" />
-                                                        </DataTrigger>
+                                                        </MultiDataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
                                             </Ellipse.Style>
@@ -480,10 +540,20 @@
                                            FontWeight="Bold"
                                            Foreground="{DynamicResource Brush.Text.Muted}" />
                             </DockPanel>
-                            <TextBlock Text="{Binding SheetPreview.DocumentDesignation}"
-                                       FontWeight="Bold"
-                                       FontSize="13"
-                                       Foreground="{DynamicResource Brush.Text.Primary}" />
+                            <TextBlock FontWeight="Bold" FontSize="13">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="{Binding SheetPreview.DocumentDesignation}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SheetPreview.DocumentDesignation}" Value="">
+                                                <Setter Property="Text" Value="Новый документ" />
+                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <TextBlock Text="{Binding SheetPreview.DocumentName}"
                                        FontSize="12"
                                        Foreground="{DynamicResource Brush.Text.Secondary}"
@@ -582,16 +652,23 @@
                 BorderBrush="{DynamicResource Brush.Surface.Border}"
                 BorderThickness="0,1,0,0"
                 Padding="12,5">
-            <DockPanel LastChildFill="True">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
                 <!-- Status Message (Left) -->
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding StatusMessage}"
-                               Foreground="{DynamicResource Brush.StatusBar.Foreground}"
-                               FontSize="12" />
-                </StackPanel>
+                <TextBlock Grid.Column="0"
+                           Text="{Binding StatusMessage}"
+                           Foreground="{DynamicResource Brush.StatusBar.Foreground}"
+                           FontSize="12"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           Margin="0,0,16,0" />
 
                 <!-- Status Items (Right) -->
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <!-- Selected Position -->
                     <TextBlock Text="{Binding SelectedPositionText}"
                                Foreground="{DynamicResource Brush.StatusBar.Foreground}"
@@ -653,7 +730,7 @@
                                FontSize="11"
                                VerticalAlignment="Center" />
                 </StackPanel>
-            </DockPanel>
+            </Grid>
         </Border>
     </Grid>
 </Window>

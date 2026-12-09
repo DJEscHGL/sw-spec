@@ -379,8 +379,6 @@ public class TableEditorViewModel : ViewModelBase
         UndoCommand               = new RelayCommand(Undo, () => CanUndo);
         RedoCommand               = new RelayCommand(Redo, () => CanRedo);
         ClearAllCommand           = new RelayCommand(ClearAllRows);
-
-        LoadSampleData();
     }
 
     public event EventHandler? RowsChanged;
@@ -1068,40 +1066,5 @@ public class TableEditorViewModel : ViewModelBase
         OnPropertyChanged(nameof(CanRedo));
         (UndoCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (RedoCommand as RelayCommand)?.RaiseCanExecuteChanged();
-    }
-
-    private void LoadSampleData()
-    {
-        var sample = new List<SpecificationRowViewModel>
-        {
-            SpecificationRowViewModel.CreateHeader(SectionType.Documentation),
-            SpecificationRowViewModel.CreateBlank(SectionType.Documentation),
-            SpecificationRowViewModel.CreateRow("", "", "", "АБВГ.301182.001СБ", "Сборочный чертеж", "", "", "Документация"),
-            SpecificationRowViewModel.CreateBlank(SectionType.Documentation),
-
-            SpecificationRowViewModel.CreateHeader(SectionType.AssemblyUnits),
-            SpecificationRowViewModel.CreateBlank(SectionType.AssemblyUnits),
-            SpecificationRowViewModel.CreateRow("А4", "", "1", "АБВГ.301182.010", "Рукоятка", "1", "", "Сборочные единицы"),
-            SpecificationRowViewModel.CreateBlank(SectionType.AssemblyUnits),
-
-            SpecificationRowViewModel.CreateHeader(SectionType.Parts),
-            SpecificationRowViewModel.CreateBlank(SectionType.Parts),
-            SpecificationRowViewModel.CreateRow("А4", "", "2", "АБВГ.713141.001", "Вилка наружная", "1", "", "Детали"),
-            SpecificationRowViewModel.CreateRow("А4", "", "3", "АБВГ.713141.002", "Вилка внутренняя", "1", "", "Детали"),
-            SpecificationRowViewModel.CreateRow("БЧ", "", "4", "АБВГ.715112.003", "Ось", "2", "", "Детали"),
-            SpecificationRowViewModel.CreateBlank(SectionType.Parts),
-
-            SpecificationRowViewModel.CreateHeader(SectionType.StandardProducts),
-            SpecificationRowViewModel.CreateBlank(SectionType.StandardProducts),
-            SpecificationRowViewModel.CreateRow("", "", "5", "", "Болт М8х25 ГОСТ 7805-70", "4", "", "Стандартные изделия"),
-            SpecificationRowViewModel.CreateRow("", "", "6", "", "Шайба 8 ГОСТ 11371-78", "4", "", "Стандартные изделия"),
-            SpecificationRowViewModel.CreateBlank(SectionType.StandardProducts),
-
-            SpecificationRowViewModel.CreateHeader(SectionType.Materials),
-            SpecificationRowViewModel.CreateBlank(SectionType.Materials),
-            SpecificationRowViewModel.CreateRow("", "", "7", "", "Сталь 45 ГОСТ 1050-88", "", "1.2 кг", "Материалы")
-        };
-
-        ReplaceAllRows(sample);
     }
 }

@@ -560,7 +560,13 @@ public class MainViewModel : ViewModelBase
         _isLoading = true;
         try
         {
-            _document.Stamp = SheetPreview.ExportToStamp();
+            _document = new SpecificationDocument
+            {
+                ProfileName = _activeStampProfile.ProfileName,
+                Stamp       = new StampData { Name = "Спецификация" }
+            };
+            _activeStampProfile.ApplyTo(_document.Stamp, overwriteExisting: true);
+            SheetPreview.LoadFromStamp(_document.Stamp);
             DocumentTree.UpdateFromRows(TableEditor.Rows);
             SheetPreview.UpdateFromSpecification(TableEditor.Rows);
             SelectedPositionText = TableEditor.SelectedPositionInfo;
