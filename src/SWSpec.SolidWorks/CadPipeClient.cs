@@ -539,10 +539,14 @@ public sealed class CadPipeClient
             if (seen.Add(trimmed)) candidates.Add(trimmed);
         }
 
-        // 1. Marker files addin.active (LocalAppData / ProgramData)
+        // 0. Default pipe name started by SWSpecAddIn
+        AddCandidate(BasePipeName);
+
+        // 1. Marker files addin.active (LocalAppData / logs / ProgramData)
         foreach (var markerDir in new[]
         {
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SWSpec"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SWSpec", "logs"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SWSpec")
         })
         {
@@ -564,9 +568,19 @@ public sealed class CadPipeClient
             }
         }
 
-        // 2. Registry HKCU\Software\SWSpec\Runtime
+        // 2. Registry HKCU\Software\SolidWorks\AddIns\{...} (RuntimePipe) & HKCU\Software\SWSpec\Runtime
         if (OperatingSystem.IsWindows())
         {
+            try
+            {
+                using var addinRk = Registry.CurrentUser.OpenSubKey(@"Software\SolidWorks\AddIns\{4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10}");
+                if (addinRk?.GetValue("RuntimePipe") is string addinPipe)
+                {
+                    AddCandidate(addinPipe);
+                }
+            }
+            catch { }
+
             try
             {
                 using var rk = Registry.CurrentUser.OpenSubKey(@"Software\SWSpec\Runtime");

@@ -99,15 +99,17 @@
                                     </StackPanel>
 
                                     <Border Grid.Column="2"
-                                            Background="#1E3A8A"
+                                            Background="#14532D"
+                                            BorderBrush="#22C55E"
+                                            BorderThickness="1"
                                             CornerRadius="4"
-                                            Padding="6,2"
+                                            Padding="7,2"
                                             VerticalAlignment="Center"
                                             Visibility="{Binding IsActive, Converter={StaticResource BoolToVis}}">
                                         <TextBlock Text="Активная"
                                                    FontSize="10"
                                                    FontWeight="SemiBold"
-                                                   Foreground="#93C5FD" />
+                                                   Foreground="#4ADE80" />
                                     </Border>
                                 </Grid>
                             </Border>
@@ -126,7 +128,12 @@
                 Padding="12,10"
                 Margin="0,12,0,16">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Text="📋 " FontSize="14" VerticalAlignment="Center" />
+                <Path Data="{StaticResource Icon.NumberedList}"
+                      Fill="{DynamicResource Brush.Accent}"
+                      Width="15" Height="15"
+                      Stretch="Uniform"
+                      Margin="0,0,8,0"
+                      VerticalAlignment="Center" />
                 <TextBlock Text="{Binding SpecificationTypeSummary}"
                            FontSize="12"
                            FontWeight="Medium"

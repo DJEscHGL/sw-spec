@@ -115,7 +115,7 @@
 
                     <Rectangle Width="1" Height="20" Fill="{DynamicResource Brush.Surface.Border}" Margin="7,0" />
 
-                    <!-- SolidWorks: Чтение сборки и обновление выносок -->
+                    <!-- SolidWorks: Чтение сборки, оформление и обновление выносок -->
                     <Button Style="{StaticResource Style.AccentIconToolbarButton}"
                             Command="{Binding ReadAssemblyCommand}"
                             ToolTip="Прочитать из сборки SolidWorks">
@@ -124,6 +124,16 @@
                                 <Path Data="{StaticResource Icon.Toolbar.ReadSw}"
                                       Style="{StaticResource Style.ToolbarIconPath}"
                                       Stroke="{DynamicResource Brush.Accent.Foreground}" />
+                            </Canvas>
+                        </Viewbox>
+                    </Button>
+
+                    <Button Style="{StaticResource Style.IconToolbarButton}"
+                            Command="{Binding TableEditor.FormatSpecificationCommand}"
+                            ToolTip="Оформить спецификацию: сортировка → нумерация → перенос строк">
+                        <Viewbox Width="18" Height="18">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="{StaticResource Icon.Toolbar.Format}" Style="{StaticResource Style.ToolbarIconPath}" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -182,16 +192,6 @@
                         <Viewbox Width="18" Height="18">
                             <Canvas Width="24" Height="24">
                                 <Path Data="{StaticResource Icon.Toolbar.MoveDown}" Style="{StaticResource Style.ToolbarIconPath}" />
-                            </Canvas>
-                        </Viewbox>
-                    </Button>
-
-                    <Button Style="{StaticResource Style.IconToolbarButton}"
-                            Command="{Binding TableEditor.FormatSpecificationCommand}"
-                            ToolTip="Оформить: убрать лишние пустые строки → сортировка → перенумерация → автоперенос">
-                        <Viewbox Width="18" Height="18">
-                            <Canvas Width="24" Height="24">
-                                <Path Data="{StaticResource Icon.Toolbar.Format}" Style="{StaticResource Style.ToolbarIconPath}" />
                             </Canvas>
                         </Viewbox>
                     </Button>

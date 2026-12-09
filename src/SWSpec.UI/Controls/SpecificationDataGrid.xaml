@@ -298,17 +298,10 @@
                 BorderBrush="{DynamicResource Brush.Surface.Border}"
                 BorderThickness="0,1,0,0"
                 Padding="10,5">
-            <DockPanel LastChildFill="True">
-                <TextBlock DockPanel.Dock="Right"
-                           Text="{Binding SelectedPositionInfo}"
-                           Foreground="{DynamicResource Brush.Text.Secondary}"
-                           FontSize="12"
-                           VerticalAlignment="Center" />
-                <TextBlock Text="Двойной клик по ячейке для редактирования"
-                           Foreground="{DynamicResource Brush.Text.Muted}"
-                           FontSize="11"
-                           VerticalAlignment="Center" />
-            </DockPanel>
+            <TextBlock Text="Двойной клик по ячейке для редактирования"
+                       Foreground="{DynamicResource Brush.Text.Muted}"
+                       FontSize="11"
+                       VerticalAlignment="Center" />
         </Border>
     </Grid>
 </UserControl>

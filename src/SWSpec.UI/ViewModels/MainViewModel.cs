@@ -632,11 +632,23 @@ public class MainViewModel : ViewModelBase
             ? SaveToFile(CurrentFilePath)
             : PromptAndSaveAs();
 
+    private string BuildDefaultDocumentFileBaseName()
+    {
+        var desig = (SheetPreview.DocumentDesignation ?? string.Empty).Trim();
+        var name = (SheetPreview.DocumentName ?? string.Empty).Trim();
+        var baseName = (!string.IsNullOrEmpty(desig) && !string.IsNullOrEmpty(name))
+            ? $"сп_{desig}_{name}"
+            : (!string.IsNullOrEmpty(desig) ? $"сп_{desig}" : (!string.IsNullOrEmpty(name) ? $"сп_{name}" : "сп_Спецификация"));
+        foreach (var ch in Path.GetInvalidFileNameChars())
+        {
+            baseName = baseName.Replace(ch, '_');
+        }
+        return baseName;
+    }
+
     private bool PromptAndSaveAs()
     {
-        var defaultName = string.IsNullOrWhiteSpace(SheetPreview.DocumentDesignation)
-            ? "specification.swspec"
-            : $"{SheetPreview.DocumentDesignation.Trim()}.swspec";
+        var defaultName = $"{BuildDefaultDocumentFileBaseName()}.swspec";
 
         var dialog = new SaveFileDialog
         {
@@ -657,15 +669,7 @@ public class MainViewModel : ViewModelBase
 
     private void ExecuteExportPdf()
     {
-        var desig = (SheetPreview.DocumentDesignation ?? string.Empty).Trim();
-        var name = (SheetPreview.DocumentName ?? string.Empty).Trim();
-        var baseName = (!string.IsNullOrEmpty(desig) && !string.IsNullOrEmpty(name))
-            ? $"сп_{desig}_{name}"
-            : (!string.IsNullOrEmpty(desig) ? $"сп_{desig}" : (!string.IsNullOrEmpty(name) ? $"сп_{name}" : "сп_Спецификация"));
-        foreach (var ch in Path.GetInvalidFileNameChars())
-        {
-            baseName = baseName.Replace(ch, '_');
-        }
+        var baseName = BuildDefaultDocumentFileBaseName();
 
         var dialog = new SaveFileDialog
         {

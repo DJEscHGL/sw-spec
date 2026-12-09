@@ -41,6 +41,9 @@ public partial class App : Application
     private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
     [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
 
     [DllImport("user32.dll")]
@@ -267,7 +270,14 @@ public partial class App : Application
     {
         try
         {
-            ShowWindow(hWnd, 9);
+            if (IsIconic(hWnd))
+            {
+                ShowWindow(hWnd, 9); // SW_RESTORE только если окно свёрнуто
+            }
+            else
+            {
+                ShowWindow(hWnd, 5); // SW_SHOW сохраняет Maximized состояние
+            }
             BringWindowToTop(hWnd);
             var foreHwnd = GetForegroundWindow();
             uint foreThread = foreHwnd != IntPtr.Zero ? GetWindowThreadProcessId(foreHwnd, out _) : 0;
