@@ -11,23 +11,6 @@ public sealed class SwSpecFileFormatTests
     private readonly SwSpecFileSerializer _serializer = new();
     private readonly SwSpecFileValidator _validator = new();
 
-    private static string? TryFindRepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null)
-        {
-            if (Directory.Exists(Path.Combine(dir.FullName, "examples")) &&
-                Directory.Exists(Path.Combine(dir.FullName, "schemas")))
-            {
-                return dir.FullName;
-            }
-
-            dir = dir.Parent;
-        }
-
-        return null;
-    }
-
     [Fact]
     public void SerializeAndDeserialize_V2_ShouldLosslesslyPreserveAllMetadataStampLayoutAndCadLinks()
     {
@@ -230,21 +213,42 @@ public sealed class SwSpecFileFormatTests
     }
 
     [Fact]
-    public void SampleHingeFile_ShouldValidateAndLoadWithTwoSheets()
+    public void MultiSheetDocument_ShouldValidateAndLoadWithTwoSheets()
     {
-        var repoRoot = TryFindRepoRoot();
-        repoRoot.Should().NotBeNull();
+        var doc = new SpecificationDocument
+        {
+            Language = "ru-RU",
+            FormType = SpecificationFormType.Single,
+            Stamp = new StampData
+            {
+                Designation = "АБВГ.301182.001",
+                Name = "Петля шарнирная",
+                Organization = ""
+            }
+        };
 
-        var samplePath = Path.Combine(repoRoot!, "examples", "sample_hinge.swspec");
-        File.Exists(samplePath).Should().BeTrue();
+        var parts = doc.GetOrCreateSection(SectionType.Parts);
+        for (var i = 1; i <= 30; i++)
+        {
+            parts.Rows.Add(SpecificationRow.CreateComponent(SectionType.Parts, position: i.ToString(), designation: $"АБВГ.301182.{i:D3}", name: $"Деталь {i}", quantity: "1"));
+        }
 
-        var (doc, validation) = _serializer.ValidateAndLoadFromFile(samplePath);
+        var tempFile = Path.Combine(Path.GetTempPath(), $"swspec_multisheet_{Guid.NewGuid():N}.swspec");
+        try
+        {
+            _serializer.SaveToFile(doc, tempFile);
+            var (loaded, validation) = _serializer.ValidateAndLoadFromFile(tempFile);
 
-        validation.IsValid.Should().BeTrue(string.Join("; ", validation.Errors));
-        validation.DetectedSchemaVersion.Should().Be("2.0");
-        doc.Should().NotBeNull();
-        doc!.Pages.Should().HaveCount(2);
-        doc.Stamp.Designation.Should().Be("АБВГ.301182.001");
-        doc.Stamp.DevelopedBy.Should().BeEmpty("эталонный файл обязан быть White-Label");
+            validation.IsValid.Should().BeTrue(string.Join("; ", validation.Errors));
+            validation.DetectedSchemaVersion.Should().Be("2.0");
+            loaded.Should().NotBeNull();
+            loaded!.Pages.Should().HaveCount(2);
+            loaded.Stamp.Designation.Should().Be("АБВГ.301182.001");
+            loaded.Stamp.DevelopedBy.Should().BeEmpty();
+        }
+        finally
+        {
+            if (File.Exists(tempFile)) File.Delete(tempFile);
+        }
     }
 }
