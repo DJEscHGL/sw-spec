@@ -1040,8 +1040,33 @@ public class MainViewModel : ViewModelBase
             return;
         }
 
+        var stamp = SheetPreview.ExportToStamp();
+        var defaultProjectName = !string.IsNullOrWhiteSpace(stamp.Designation)
+            ? $"{stamp.Designation} {stamp.Name}".Trim()
+            : stamp.Name;
+
+        var initialMeta = new BuyTableMetadata(
+            ProjectName: defaultProjectName,
+            Note: "Заявка №",
+            DateText: DateTime.Today.ToString("dd.MM.yyyy"),
+            DevelopedBy: stamp.DevelopedBy,
+            CheckedBy: stamp.CheckedBy,
+            ProjectManager: string.Empty,
+            Manager: stamp.ApprovedBy);
+
+        var dialog = new Views.BuyTableDialog(initialMeta)
+        {
+            Owner = Application.Current?.MainWindow,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+
+        if (dialog.ShowDialog() != true || dialog.ResultMetadata == null)
+        {
+            return;
+        }
+
         StatusMessage = "Сбор покупных изделий из активной сборки SolidWorks...";
-        var res = await _cadBridge.GenerateBuyTableAsync().ConfigureAwait(true);
+        var res = await _cadBridge.GenerateBuyTableAsync(dialog.ResultMetadata).ConfigureAwait(true);
         if (!res.Success)
         {
             StatusMessage = res.ErrorMessage;

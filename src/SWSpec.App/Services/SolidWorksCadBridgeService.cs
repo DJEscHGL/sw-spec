@@ -246,7 +246,7 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
         });
     }
 
-    public Task<CadBuyTableResponse> GenerateBuyTableAsync()
+    public Task<CadBuyTableResponse> GenerateBuyTableAsync(BuyTableMetadata metadata)
     {
         return Task.Run(() =>
         {
@@ -267,8 +267,12 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
                     0);
             }
 
+            var finalMeta = string.IsNullOrWhiteSpace(metadata.ProjectName)
+                ? metadata with { ProjectName = collected.AssemblyTitle }
+                : metadata;
+
             var outputPath = BuyTableExcelWriter.BuildOutputPath(collected.AssemblyPath);
-            BuyTableExcelWriter.WriteDocument(outputPath, collected.AssemblyTitle, collected.Items);
+            BuyTableExcelWriter.WriteDocument(outputPath, finalMeta, collected.Items);
 
             return new CadBuyTableResponse(true, string.Empty, outputPath, collected.Items.Count);
         });

@@ -26,9 +26,18 @@ public sealed class BuyTableExcelWriterTests
             .Select(i => new BuyTableItem($"Болт М{i} ГОСТ 7798-70", i * 2))
             .ToList();
 
+        var meta = new BuyTableMetadata(
+            ProjectName: "АБВГ.301182.001_Тест",
+            Note: "Заявка №42",
+            DateText: "09.12.2026",
+            DevelopedBy: "Иванов И.И.",
+            CheckedBy: "Петров П.П.",
+            ProjectManager: "Сидоров С.С.",
+            Manager: "Кузнецов К.К.");
+
         try
         {
-            BuyTableExcelWriter.WriteDocument(outputPath, "АБВГ.301182.001_Тест", items);
+            BuyTableExcelWriter.WriteDocument(outputPath, meta, items);
 
             File.Exists(outputPath).Should().BeTrue();
             using var archive = ZipFile.OpenRead(outputPath);
@@ -47,6 +56,10 @@ public sealed class BuyTableExcelWriterTests
             rows.Any(r => r.Attribute("r")?.Value == "12").Should().BeTrue();
             rows.Any(r => r.Attribute("r")?.Value == "17").Should().BeTrue();
 
+            var row3 = rows.First(r => r.Attribute("r")?.Value == "3");
+            row3.Elements(ns + "c").First(c => c.Attribute("r")?.Value == "C3")
+                .Element(ns + "is")!.Element(ns + "t")!.Value.Should().Be("Заявка №42");
+
             var row6 = rows.First(r => r.Attribute("r")?.Value == "6");
             var cellB6 = row6.Elements(ns + "c").First(c => c.Attribute("r")?.Value == "B6");
             cellB6.Element(ns + "is")!.Element(ns + "t")!.Value.Should().Be("Болт М1 ГОСТ 7798-70");
@@ -54,6 +67,10 @@ public sealed class BuyTableExcelWriterTests
             var row12 = rows.First(r => r.Attribute("r")?.Value == "12");
             var cellE12 = row12.Elements(ns + "c").First(c => c.Attribute("r")?.Value == "E12");
             cellE12.Element(ns + "v")!.Value.Should().Be("14");
+
+            var row14 = rows.First(r => r.Attribute("r")?.Value == "14");
+            row14.Elements(ns + "c").First(c => c.Attribute("r")?.Value == "C14")
+                .Element(ns + "is")!.Element(ns + "t")!.Value.Should().Be("Иванов И.И.");
         }
         finally
         {

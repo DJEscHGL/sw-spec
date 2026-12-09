@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using SWSpec.Core.Models;
+using SWSpec.Core.Services;
 
 namespace SWSpec.UI.Services;
 
@@ -105,7 +106,7 @@ public interface ICadBridgeService
     /// <summary>
     /// Формирует ведомость покупных изделий (BuyTable) по активной сборке SolidWorks и сохраняет в Excel.
     /// </summary>
-    Task<CadBuyTableResponse> GenerateBuyTableAsync();
+    Task<CadBuyTableResponse> GenerateBuyTableAsync(BuyTableMetadata metadata);
 
     (bool Success, string? ErrorMessage) ExportPdf(
         SpecificationDocument document,

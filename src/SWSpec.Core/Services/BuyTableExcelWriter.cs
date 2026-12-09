@@ -14,6 +14,18 @@ namespace SWSpec.Core.Services;
 public sealed record BuyTableItem(string DisplayName, int Quantity);
 
 /// <summary>
+/// Метаданные шапки и блока подписей ведомости покупных изделий.
+/// </summary>
+public sealed record BuyTableMetadata(
+    string ProjectName = "",
+    string Note = "Заявка №",
+    string DateText = "",
+    string DevelopedBy = "",
+    string CheckedBy = "",
+    string ProjectManager = "",
+    string Manager = "");
+
+/// <summary>
 /// Автономный генератор Excel-файла «Ведомость покупных изделий» (.xlsx) с собственными правилами оформления,
 /// фиксированной шапкой и блоком подписей снизу (без зависимости от внешнего файла шаблона).
 /// </summary>
@@ -47,9 +59,10 @@ public static class BuyTableExcelWriter
     /// </summary>
     public static void WriteDocument(
         string outputPath,
-        string projectTitle,
+        BuyTableMetadata metadata,
         IReadOnlyList<BuyTableItem> items)
     {
+        ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(items);
         if (string.IsNullOrWhiteSpace(outputPath))
         {
@@ -74,7 +87,7 @@ public static class BuyTableExcelWriter
                 WriteXmlEntry(archive, "xl/workbook.xml", BuildWorkbookXml());
                 WriteXmlEntry(archive, "xl/_rels/workbook.xml.rels", BuildWorkbookRelsXml());
                 WriteXmlEntry(archive, "xl/styles.xml", BuildStylesXml());
-                WriteXmlEntry(archive, "xl/worksheets/sheet1.xml", BuildWorksheetXml(projectTitle ?? string.Empty, items));
+                WriteXmlEntry(archive, "xl/worksheets/sheet1.xml", BuildWorksheetXml(metadata, items));
             }
 
             File.Move(tempOutput, outputPath, overwrite: true);
@@ -227,11 +240,19 @@ public static class BuyTableExcelWriter
         return xf;
     }
 
-    private static XDocument BuildWorksheetXml(string projectTitle, IReadOnlyList<BuyTableItem> items)
+    private static XDocument BuildWorksheetXml(BuyTableMetadata metadata, IReadOnlyList<BuyTableItem> items)
     {
         var sheetData = new XElement(MainNs + "sheetData");
         var merges = new List<string>();
-        var excelDateSerial = (DateTime.Today - new DateTime(1899, 12, 30)).Days.ToString(CultureInfo.InvariantCulture);
+
+        var dateValue = DateTime.Today;
+        if (!string.IsNullOrWhiteSpace(metadata.DateText) &&
+            DateTime.TryParseExact(metadata.DateText.Trim(), new[] { "dd.MM.yyyy", "d.M.yyyy", "yyyy-MM-dd" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate))
+        {
+            dateValue = parsedDate;
+        }
+
+        var excelDateSerial = (dateValue - new DateTime(1899, 12, 30)).Days;
 
         // --- Фиксированная шапка (строки 1..5) ---
         sheetData.Add(BuildRow(1, 24, MakeTextCell("A1", "Ведомость покупных изделий", 1)));
@@ -239,21 +260,21 @@ public static class BuyTableExcelWriter
 
         sheetData.Add(BuildRow(2, 20,
             MakeTextCell("A2", "Наименование проекта:", 2),
-            MakeTextCell("C2", projectTitle, 3),
+            MakeTextCell("C2", metadata.ProjectName ?? string.Empty, 3),
             MakeEmptyCell("D2", 3), MakeEmptyCell("E2", 3), MakeEmptyCell("F2", 3), MakeEmptyCell("G2", 3), MakeEmptyCell("H2", 3)));
         merges.Add("A2:B2");
         merges.Add("C2:H2");
 
         sheetData.Add(BuildRow(3, 20,
             MakeTextCell("A3", "Примечания:", 2),
-            MakeTextCell("C3", "Заявка №", 3),
+            MakeTextCell("C3", metadata.Note ?? string.Empty, 3),
             MakeEmptyCell("D3", 3), MakeEmptyCell("E3", 3), MakeEmptyCell("F3", 3), MakeEmptyCell("G3", 3), MakeEmptyCell("H3", 3)));
         merges.Add("A3:B3");
         merges.Add("C3:H3");
 
         sheetData.Add(BuildRow(4, 20,
             MakeTextCell("A4", "Дата составления:", 2),
-            MakeFormulaCell("C4", "TODAY()", excelDateSerial, 4),
+            MakeNumberCell("C4", excelDateSerial, 4),
             MakeEmptyCell("D4", 4)));
         merges.Add("A4:B4");
         merges.Add("C4:D4");
@@ -315,17 +336,23 @@ public static class BuyTableExcelWriter
             MakeTextCell($"F{f}", "Дата", 8)));
         merges.Add($"C{f}:D{f}");
 
-        var roles = new[] { "Разработал:", "Проверил:", "Руководитель проекта:", "Руководитель:" };
+        var roles = new (string Label, string Fio)[]
+        {
+            ("Разработал:", metadata.DevelopedBy ?? string.Empty),
+            ("Проверил:", metadata.CheckedBy ?? string.Empty),
+            ("Руководитель проекта:", metadata.ProjectManager ?? string.Empty),
+            ("Руководитель:", metadata.Manager ?? string.Empty)
+        };
         for (var idx = 0; idx < roles.Length; idx++)
         {
             var rr = f + 1 + idx;
             var dateCell = idx == 0
-                ? MakeFormulaCell($"F{rr}", "TODAY()", excelDateSerial, 10)
+                ? MakeNumberCell($"F{rr}", excelDateSerial, 10)
                 : MakeEmptyCell($"F{rr}", 10);
 
             sheetData.Add(BuildRow(rr, 22,
-                MakeTextCell($"B{rr}", roles[idx], 9),
-                MakeEmptyCell($"C{rr}", 9),
+                MakeTextCell($"B{rr}", roles[idx].Label, 9),
+                MakeTextCell($"C{rr}", roles[idx].Fio, 9),
                 MakeEmptyCell($"D{rr}", 9),
                 MakeEmptyCell($"E{rr}", 9),
                 dateCell));
