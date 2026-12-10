@@ -150,6 +150,8 @@ public sealed class SolidWorksDrawingUpdater
                     ref unchanged,
                     ref unmatched);
             }
+
+            try { drawingModel.GraphicsRedraw2(); } catch { }
         }
         catch (COMException ex)
         {
@@ -329,40 +331,42 @@ public sealed class SolidWorksDrawingUpdater
 
         while (currentView is not null)
         {
-            if (!isSheetFormatView)
+            if (currentView.GetNotes() is Array rawNotes)
             {
-                if (currentView.GetNotes() is Array rawNotes)
+                foreach (var noteObj in rawNotes)
                 {
-                    foreach (var noteObj in rawNotes)
+                    if (noteObj is not INote note)
                     {
-                        if (noteObj is not INote note)
-                        {
-                            continue;
-                        }
+                        continue;
+                    }
 
-                        if (!SafeIsBomBalloon(note))
-                        {
-                            continue;
-                        }
+                    var isBomBalloon = SafeIsBomBalloon(note);
+                    var isManualBalloon = !isBomBalloon && !isSheetFormatView && SafeIsManualBalloon(note);
+                    if (!isBomBalloon && !isManualBalloon)
+                    {
+                        continue;
+                    }
 
-                        inspected++;
+                    inspected++;
 
-                        var attachedComp = TryGetAttachedComponent(note);
-                        if (attachedComp is null)
-                        {
-                            unmatched++;
-                            continue;
-                        }
+                    var attachedComp = TryGetAttachedComponent(note);
+                    if (attachedComp is null)
+                    {
+                        unmatched++;
+                        continue;
+                    }
 
-                        var targetPosition = ResolveTargetPosition(attachedComp, lookup);
-                        if (string.IsNullOrWhiteSpace(targetPosition))
-                        {
-                            unmatched++;
-                            continue;
-                        }
+                    var targetPosition = ResolveTargetPosition(attachedComp, lookup);
+                    if (string.IsNullOrWhiteSpace(targetPosition))
+                    {
+                        unmatched++;
+                        continue;
+                    }
 
-                        matchedPositions.Add(targetPosition.Trim());
+                    matchedPositions.Add(targetPosition.Trim());
 
+                    if (isBomBalloon)
+                    {
                         var currentUpperText = SafeGetBomBalloonText(note, upper: true);
                         if (string.Equals(currentUpperText, targetPosition, StringComparison.Ordinal))
                         {
@@ -381,6 +385,15 @@ public sealed class SolidWorksDrawingUpdater
                                 lowerStyle,
                                 lowerText);
 
+                            if (!setOk && lowerStyle != (int)swBalloonTextContent_e.swBalloonTextCustom && string.IsNullOrEmpty(lowerText))
+                            {
+                                setOk = note.SetBomBalloonText(
+                                    (int)swBalloonTextContent_e.swBalloonTextCustom,
+                                    targetPosition,
+                                    (int)swBalloonTextContent_e.swBalloonTextCustom,
+                                    string.Empty);
+                            }
+
                             if (setOk)
                             {
                                 updated++;
@@ -394,6 +407,33 @@ public sealed class SolidWorksDrawingUpdater
                         catch (COMException ex)
                         {
                             warnings.Add($"Ошибка обновления выноски на позицию «{targetPosition}»: {ex.Message}");
+                            unmatched++;
+                        }
+                    }
+                    else
+                    {
+                        var currentText = SafeGetNoteText(note);
+                        if (string.Equals(currentText, targetPosition, StringComparison.Ordinal))
+                        {
+                            unchanged++;
+                            continue;
+                        }
+
+                        try
+                        {
+                            if (note.SetText(targetPosition))
+                            {
+                                updated++;
+                            }
+                            else
+                            {
+                                warnings.Add($"SolidWorks отклонил установку позиции «{targetPosition}» для ручной выноски.");
+                                unmatched++;
+                            }
+                        }
+                        catch (COMException ex)
+                        {
+                            warnings.Add($"Ошибка обновления ручной выноски на позицию «{targetPosition}»: {ex.Message}");
                             unmatched++;
                         }
                     }
@@ -621,6 +661,30 @@ public sealed class SolidWorksDrawingUpdater
         catch
         {
             return false;
+        }
+    }
+
+    private static bool SafeIsManualBalloon(INote note)
+    {
+        try
+        {
+            return note.GetBalloonStyle() != (int)swBalloonStyle_e.swBS_None;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string SafeGetNoteText(INote note)
+    {
+        try
+        {
+            return (note.GetText() ?? string.Empty).Trim();
+        }
+        catch
+        {
+            return string.Empty;
         }
     }
 

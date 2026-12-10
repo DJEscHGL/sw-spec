@@ -925,33 +925,36 @@ namespace SWSpec.AddIn
 
             while (currentView != null)
             {
-                if (!isSheetFormatView)
+                Array rawNotes = null;
+                try { rawNotes = currentView.GetNotes() as Array; } catch { }
+                if (rawNotes != null)
                 {
-                    Array rawNotes = null;
-                    try { rawNotes = currentView.GetNotes() as Array; } catch { }
-                    if (rawNotes != null)
+                    foreach (object noteObj in rawNotes)
                     {
-                        foreach (object noteObj in rawNotes)
+                        INote note = noteObj as INote;
+                        if (note == null) continue;
+
+                        bool isBomBalloon = SafeIsBomBalloon(note);
+                        bool isManualBalloon = !isBomBalloon && !isSheetFormatView && SafeIsManualBalloon(note);
+                        if (!isBomBalloon && !isManualBalloon) continue;
+
+                        inspected++;
+
+                        IComponent2 attachedComp = TryGetAttachedComponent(note, currentView);
+                        string targetPosition = ResolveTargetPositionForBalloon(attachedComp, currentView, lookup, propCache);
+                        if (string.IsNullOrEmpty(targetPosition))
                         {
-                            INote note = noteObj as INote;
-                            if (note == null) continue;
-                            if (!SafeIsBomBalloon(note)) continue;
+                            unmatched++;
+                            continue;
+                        }
 
-                            inspected++;
+                        if (matchedPositions != null)
+                        {
+                            matchedPositions.Add(targetPosition.Trim());
+                        }
 
-                            IComponent2 attachedComp = TryGetAttachedComponent(note, currentView);
-                            string targetPosition = ResolveTargetPositionForBalloon(attachedComp, currentView, lookup, propCache);
-                            if (string.IsNullOrEmpty(targetPosition))
-                            {
-                                unmatched++;
-                                continue;
-                            }
-
-                            if (matchedPositions != null)
-                            {
-                                matchedPositions.Add(targetPosition.Trim());
-                            }
-
+                        if (isBomBalloon)
+                        {
                             string currentUpper = SafeGetBomBalloonText(note, true);
                             if (string.Equals(currentUpper, targetPosition, StringComparison.Ordinal))
                             {
@@ -991,6 +994,32 @@ namespace SWSpec.AddIn
                             catch (COMException exSet)
                             {
                                 AddInLogger.Warn("Balloons", "SetBomBalloonText failed for pos '" + targetPosition + "': " + exSet.Message);
+                                unmatched++;
+                            }
+                        }
+                        else
+                        {
+                            string currentText = SafeGetNoteText(note);
+                            if (string.Equals(currentText, targetPosition, StringComparison.Ordinal))
+                            {
+                                unchanged++;
+                                continue;
+                            }
+
+                            try
+                            {
+                                if (note.SetText(targetPosition))
+                                {
+                                    updated++;
+                                }
+                                else
+                                {
+                                    unmatched++;
+                                }
+                            }
+                            catch (COMException exNote)
+                            {
+                                AddInLogger.Warn("Balloons", "SetText failed for manual balloon pos '" + targetPosition + "': " + exNote.Message);
                                 unmatched++;
                             }
                         }
@@ -1407,6 +1436,22 @@ namespace SWSpec.AddIn
         {
             try { return note.IsBomBalloon(); }
             catch { return false; }
+        }
+
+        private static bool SafeIsManualBalloon(INote note)
+        {
+            try { return note.GetBalloonStyle() != (int)swBalloonStyle_e.swBS_None; }
+            catch { return false; }
+        }
+
+        private static string SafeGetNoteText(INote note)
+        {
+            try
+            {
+                string txt = note.GetText();
+                return txt != null ? txt.Trim() : "";
+            }
+            catch { return ""; }
         }
 
         private static string SafeGetBomBalloonText(INote note, bool upper)
