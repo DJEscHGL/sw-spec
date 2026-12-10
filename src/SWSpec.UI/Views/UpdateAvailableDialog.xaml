@@ -91,6 +91,15 @@
                         <TextBlock Text="{Binding ReleaseDateText}"
                                    FontSize="11"
                                    FontWeight="Medium"
+                                   Foreground="{DynamicResource Brush.Text.Secondary}"
+                                   Margin="0,0,12,0" />
+
+                        <TextBlock Text="Размер: "
+                                   FontSize="11"
+                                   Foreground="{DynamicResource Brush.Text.Muted}" />
+                        <TextBlock Text="{Binding UpdateSizeText}"
+                                   FontSize="11"
+                                   FontWeight="Medium"
                                    Foreground="{DynamicResource Brush.Text.Secondary}" />
                     </StackPanel>
                 </StackPanel>

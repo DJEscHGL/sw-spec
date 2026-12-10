@@ -27,6 +27,7 @@ public sealed class UpdateCheckResult
     public string DownloadApiUrl { get; init; } = string.Empty;
     public string UpdatePackageUrl { get; init; } = string.Empty;
     public string UpdatePackageApiUrl { get; init; } = string.Empty;
+    public long? DownloadSizeBytes { get; init; }
     public DateTimeOffset? PublishedAt { get; init; }
     public string ErrorMessage { get; init; } = string.Empty;
 
@@ -270,6 +271,9 @@ public sealed class UpdateCheckerService
             var downloadApiUrl = bestAsset?.ApiUrl ?? string.Empty;
             var updatePackageUrl = updateAsset?.BrowserDownloadUrl ?? string.Empty;
             var updatePackageApiUrl = updateAsset?.ApiUrl ?? string.Empty;
+            long? downloadSizeBytes = updateAsset?.Size > 0
+                ? updateAsset.Size
+                : (bestAsset?.Size > 0 ? bestAsset.Size : null);
 
             return new UpdateCheckResult
             {
@@ -284,6 +288,7 @@ public sealed class UpdateCheckerService
                 DownloadApiUrl      = downloadApiUrl,
                 UpdatePackageUrl    = updatePackageUrl,
                 UpdatePackageApiUrl = updatePackageApiUrl,
+                DownloadSizeBytes   = downloadSizeBytes,
                 PublishedAt         = selectedRelease.PublishedAt
             };
         }
@@ -407,5 +412,8 @@ public sealed class UpdateCheckerService
 
         [JsonPropertyName("browser_download_url")]
         public string? BrowserDownloadUrl { get; set; }
+
+        [JsonPropertyName("size")]
+        public long Size { get; set; }
     }
 }

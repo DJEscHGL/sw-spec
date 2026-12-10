@@ -425,10 +425,10 @@
 
     <!-- Modern TabItem Style (100% readable in Dark & Light themes) -->
     <Style x:Key="Style.ModernTabItem" TargetType="TabItem">
-        <Setter Property="Background" Value="{DynamicResource Brush.Tab.InactiveBackground}" />
+        <Setter Property="Background" Value="{DynamicResource Brush.Surface.Background}" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Tab.InactiveForeground}" />
-        <Setter Property="BorderThickness" Value="0,0,0,2" />
-        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="1,1,1,2" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Surface.Border}" />
         <Setter Property="Padding" Value="16,9" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FontSize" Value="13" />

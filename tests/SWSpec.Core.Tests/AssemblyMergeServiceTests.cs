@@ -374,4 +374,107 @@ public sealed class AssemblyMergeServiceTests
         cfg.GetCandidates("ToolboxFileNameAsProductName").Should().Contain("file_name_as_product_name");
         cfg.GetCandidates("ToolboxIsFastener").Should().Contain("IsFastener");
     }
+
+    [Fact]
+    public void Merge_ToolboxFastenerWithEmptyName_ShouldUseConfigurationInsteadOfInternalFileName()
+    {
+        var snapshot = new SwAssemblySnapshot
+        {
+            FilePath = @"C:\CAD\Assembly\Unit.SLDASM",
+            Components = new List<SwComponentSnapshot>
+            {
+                new SwComponentSnapshot
+                {
+                    FilePath              = @"C:\SolidWorks Data\browser\gost\SC GOST 11738_gost.sldprt",
+                    FileNameWithoutExt    = "SC GOST 11738_gost",
+                    Configuration         = "Винт М6х16 ГОСТ 11738-84",
+                    Name                  = string.Empty,
+                    SectionRaw            = string.Empty,
+                    Quantity              = 2,
+                    IsToolbox             = true,
+                    FileNameAsProductName = false
+                },
+                new SwComponentSnapshot
+                {
+                    FilePath              = @"C:\SolidWorks Data\browser\gost\Washer 11371_gost.sldprt",
+                    FileNameWithoutExt    = "Washer 11371_gost",
+                    Configuration         = "Шайба 6 ГОСТ 11371-78",
+                    Name                  = string.Empty,
+                    SectionRaw            = string.Empty,
+                    Quantity              = 2,
+                    IsToolbox             = true,
+                    FileNameAsProductName = false
+                }
+            }
+        };
+
+        var svc = new AssemblyMergeService();
+        var (merged, result) = svc.MergeFlatRows(Array.Empty<SpecificationRow>(), new StampData(), snapshot);
+
+        result.UnclassifiedComponents.Should().BeEmpty();
+        merged.Should().ContainSingle(r =>
+            r.Section == SectionType.StandardProducts &&
+            r.Name == "Винт М6х16 ГОСТ 11738-84" &&
+            r.Quantity == "2");
+        merged.Should().ContainSingle(r =>
+            r.Section == SectionType.StandardProducts &&
+            r.Name == "Шайба 6 ГОСТ 11371-78" &&
+            r.Quantity == "2");
+    }
+
+    [Fact]
+    public void Merge_ReReadingWrappedCadRows_ShouldNotLeaveOrphanedContinuationsOrDuplicateName()
+    {
+        var snapshot = new SwAssemblySnapshot
+        {
+            FilePath = @"C:\CAD\Assembly\Unit.SLDASM",
+            Components = new List<SwComponentSnapshot>
+            {
+                new SwComponentSnapshot
+                {
+                    FilePath           = @"C:\CAD\Parts\handle.sldprt",
+                    FileNameWithoutExt = "handle",
+                    Configuration      = "Default",
+                    Name               = "Ручка скоба Essentra (Mesan) 287-200",
+                    SectionRaw         = "Прочие изделия",
+                    Quantity           = 1
+                }
+            }
+        };
+
+        var parentRow = SpecificationRow.CreateComponent(
+            SectionType.OtherProducts,
+            string.Empty,
+            string.Empty,
+            "Ручка скоба Essentra",
+            "1");
+        parentRow.CadFilePath = @"C:\CAD\Parts\handle.sldprt";
+        parentRow.CadConfiguration = "Default";
+        parentRow.IsSolidWorksLinked = true;
+
+        var wrappedChild = new SpecificationRow
+        {
+            Kind = RowKind.WrappedContinuation,
+            Section = SectionType.OtherProducts,
+            Name = "(Mesan) 287-200",
+            IsSolidWorksLinked = false
+        };
+
+        var existing = new List<SpecificationRow>
+        {
+            SpecificationRow.CreateSectionHeader(SectionType.OtherProducts),
+            SpecificationRow.CreateBlank(SectionType.OtherProducts),
+            parentRow,
+            wrappedChild
+        };
+
+        var svc = new AssemblyMergeService();
+        var (merged, _) = svc.MergeFlatRows(existing, new StampData(), snapshot);
+
+        merged.Count(r => r.Kind == RowKind.WrappedContinuation).Should().Be(0);
+        merged.Should().ContainSingle(r =>
+            r.Kind == RowKind.Component &&
+            r.Name == "Ручка скоба Essentra (Mesan) 287-200" &&
+            r.Quantity == "1");
+    }
 }

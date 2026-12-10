@@ -30,6 +30,7 @@ public sealed class UpdateAvailableViewModel : ViewModelBase
         ReleaseDateText = updateResult.PublishedAt.HasValue
             ? updateResult.PublishedAt.Value.ToLocalTime().ToString("dd.MM.yyyy")
             : "Не указана";
+        UpdateSizeText = FormatBytes(updateResult.DownloadSizeBytes);
         DownloadUrl = updateResult.DownloadUrl;
         ReleasePageUrl = updateResult.ReleasePageUrl;
 
@@ -62,6 +63,32 @@ public sealed class UpdateAvailableViewModel : ViewModelBase
     /// Текстовое представление даты публикации релиза.
     /// </summary>
     public string ReleaseDateText { get; }
+
+    /// <summary>
+    /// Текстовое представление размера пакета обновления.
+    /// </summary>
+    public string UpdateSizeText { get; }
+
+    private static string FormatBytes(long? bytes)
+    {
+        if (!bytes.HasValue || bytes.Value <= 0)
+        {
+            return "Не указан";
+        }
+
+        double value = bytes.Value;
+        if (value >= 1024 * 1024)
+        {
+            return $"{value / (1024 * 1024):0.##} МБ";
+        }
+
+        if (value >= 1024)
+        {
+            return $"{value / 1024:0.#} КБ";
+        }
+
+        return $"{bytes.Value} Б";
+    }
 
     /// <summary>
     /// Прямая ссылка на загрузку пакета обновления.

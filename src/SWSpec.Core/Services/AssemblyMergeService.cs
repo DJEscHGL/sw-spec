@@ -87,8 +87,10 @@ public sealed class AssemblyMergeService
         // 2. Классификация и группировка компонентов 1-го уровня + формирование авто-строки «Сборочный чертеж»
         var (incomingItems, unclassified) = BuildIncomingItems(snapshot);
 
-        // 3. Smart Merge с защитой ручных строк и автоудалением удаленных из 3D деталей
-        var working = existingFlatRows.Select(r => r.Clone()).ToList();
+        // 3. Smart Merge с защитой ручных строк и автоудалением удаленных из 3D деталей.
+        // Предварительно сворачиваем WrappedContinuation у разблокированных CAD-строк, чтобы при повторном чтении
+        // перенесённые хвосты не оставались сиротами и не дублировались после следующего «Оформить».
+        var working = PrepareRowsForMerge(existingFlatRows);
         var consumedIncoming = new HashSet<int>();
 
         int addedCount = 0;
@@ -323,6 +325,43 @@ public sealed class AssemblyMergeService
         public string Reason { get; init; } = string.Empty;
     }
 
+    private static List<SpecificationRow> PrepareRowsForMerge(IEnumerable<SpecificationRow> existingFlatRows)
+    {
+        var working = new List<SpecificationRow>();
+        foreach (var source in existingFlatRows)
+        {
+            var row = source.Clone();
+            if (row.Kind == RowKind.WrappedContinuation &&
+                working.Count > 0 &&
+                working[^1].Kind == RowKind.Component &&
+                working[^1].IsSolidWorksLinked &&
+                !working[^1].IsRowLocked)
+            {
+                var parent = working[^1];
+                parent.Designation = AppendWrappedPart(parent.Designation, row.Designation);
+                parent.Name        = AppendWrappedPart(parent.Name, row.Name);
+                parent.Note        = AppendWrappedPart(parent.Note, row.Note);
+                continue;
+            }
+
+            working.Add(row);
+        }
+
+        return working;
+    }
+
+    private static string AppendWrappedPart(string current, string continuation)
+    {
+        var part = (continuation ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(part))
+        {
+            return current;
+        }
+
+        var head = (current ?? string.Empty).Trim();
+        return string.IsNullOrEmpty(head) ? part : $"{head} {part}";
+    }
+
     private static string ResolveComponentName(SwComponentSnapshot comp, bool isToolboxItem)
     {
         if (comp.FileNameAsProductName && !string.IsNullOrWhiteSpace(comp.FileNameWithoutExt))
@@ -335,12 +374,21 @@ public sealed class AssemblyMergeService
             return comp.Name.Trim();
         }
 
-        if (isToolboxItem && !string.IsNullOrWhiteSpace(comp.FileNameWithoutExt))
+        if (isToolboxItem &&
+            !string.IsNullOrWhiteSpace(comp.Configuration) &&
+            !IsDefaultConfigurationName(comp.Configuration))
         {
-            return comp.FileNameWithoutExt.Trim();
+            return comp.Configuration.Trim();
         }
 
         return (comp.FileNameWithoutExt ?? string.Empty).Trim();
+    }
+
+    private static bool IsDefaultConfigurationName(string configuration)
+    {
+        var trimmed = configuration.Trim();
+        return string.Equals(trimmed, "Default", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(trimmed, "По умолчанию", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string ResolveUnclassifiedDisplayName(SwComponentSnapshot comp)
