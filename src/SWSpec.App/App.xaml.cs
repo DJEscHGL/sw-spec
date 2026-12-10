@@ -89,11 +89,6 @@ public partial class App : Application
             }
         };
 
-        if (OperatingSystem.IsWindows())
-        {
-            try { SetCurrentProcessExplicitAppUserModelID("SWSpec.Application"); } catch { }
-        }
-
         ThemeManager.Instance.SetTheme(AppTheme.Dark);
         var args = e.Args ?? Array.Empty<string>();
 
