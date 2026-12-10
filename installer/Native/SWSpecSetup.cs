@@ -713,8 +713,10 @@ namespace SWSpec.Installer
                         string parent = Path.GetDirectoryName(destPath);
                         if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
 
-                        // White-Label protection: do NOT overwrite existing user profiles
+                        // White-Label & User Settings protection: do NOT overwrite existing user profiles, themes, or settings
                         if (destPath.IndexOf("config\\profiles\\", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            destPath.IndexOf("config\\themes\\", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            destPath.EndsWith("settings.json", StringComparison.OrdinalIgnoreCase) ||
                             destPath.EndsWith("user_settings.json", StringComparison.OrdinalIgnoreCase))
                         {
                             if (File.Exists(destPath))
@@ -727,6 +729,16 @@ namespace SWSpec.Installer
                     }
                 }
             }
+
+            // Clean up legacy _backup_* folders from previous updaters
+            try
+            {
+                foreach (string legacyBackup in Directory.GetDirectories(targetDir, "_backup_*"))
+                {
+                    try { Directory.Delete(legacyBackup, true); } catch { }
+                }
+            }
+            catch { }
 
             // Install Font
             if (installFont)
@@ -1054,7 +1066,7 @@ namespace SWSpec.Installer
                         lnk.TargetPath = exePath;
                         lnk.WorkingDirectory = targetDir;
                         lnk.Description = "Редактор спецификаций";
-                        if (File.Exists(icoPath)) lnk.IconLocation = icoPath + ",0";
+                        lnk.IconLocation = File.Exists(icoPath) ? (icoPath + ",0") : (exePath + ",0");
                         lnk.Save();
                     }
                 }
@@ -1071,7 +1083,7 @@ namespace SWSpec.Installer
                         lnk.TargetPath = exePath;
                         lnk.WorkingDirectory = targetDir;
                         lnk.Description = "Редактор спецификаций";
-                        if (File.Exists(icoPath)) lnk.IconLocation = icoPath + ",0";
+                        lnk.IconLocation = File.Exists(icoPath) ? (icoPath + ",0") : (exePath + ",0");
                         lnk.Save();
 
                         dynamic lnkLog = shell.CreateShortcut(Path.Combine(menuDir, "Журнал работы (логи).lnk"));

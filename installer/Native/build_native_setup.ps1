@@ -85,6 +85,7 @@ if (Test-Path $comhostTmp) { Remove-Item $comhostTmp -Force -ErrorAction Silentl
 
 $launcherOut = Join-Path $stageDir "SWSpec.exe"
 Copy-Item -Path $launcherOut -Destination (Join-Path $scriptDir "SWSpec.exe") -Force
+Copy-Item -Path $icoPath -Destination (Join-Path $stageDir "SWSpec.ico") -Force
 
 # 3. Compile uninstall.exe (Uninstaller)
 Write-Host "Compiling uninstall.exe..." -ForegroundColor Yellow

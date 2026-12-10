@@ -135,7 +135,7 @@ public sealed class UpdateInstaller
         string currentVerTag = !string.IsNullOrWhiteSpace(options.CurrentVersion)
             ? options.CurrentVersion.Trim().TrimStart('v', 'V')
             : "previous";
-        string backupDir = Path.Combine(targetDir, $"_backup_v{currentVerTag}");
+        string backupDir = Path.Combine(Path.GetTempPath(), $"SWSpec_backup_v{currentVerTag}_{Guid.NewGuid():N}");
 
         // 1. Ожидание закрытия запущенных процессов SolidWorks и SWSpec
         if (!options.SkipProcessWait)
@@ -206,17 +206,20 @@ public sealed class UpdateInstaller
 
                     var destinationPath = Path.Combine(targetDir, rawFullName.Replace('/', Path.DirectorySeparatorChar));
 
-                    // CRITICAL WHITE-LABEL PROTECTION:
-                    // 1. Никогда не перезаписывать файлы внутри config/profiles/
-                    if (normalizedUnix.StartsWith("config/profiles/", StringComparison.OrdinalIgnoreCase) &&
+                    // CRITICAL WHITE-LABEL & USER SETTINGS PROTECTION:
+                    // 1. Никогда не перезаписывать файлы внутри config/profiles/ и config/themes/
+                    if ((normalizedUnix.StartsWith("config/profiles/", StringComparison.OrdinalIgnoreCase) ||
+                         normalizedUnix.StartsWith("config/themes/", StringComparison.OrdinalIgnoreCase)) &&
                         File.Exists(destinationPath))
                     {
                         skippedWhiteLabelCount++;
                         continue;
                     }
 
-                    // 2. Никогда не перезаписывать user_settings.json
-                    if ((normalizedUnix.Equals("user_settings.json", StringComparison.OrdinalIgnoreCase) ||
+                    // 2. Никогда не перезаписывать settings.json и user_settings.json
+                    if ((normalizedUnix.Equals("settings.json", StringComparison.OrdinalIgnoreCase) ||
+                         normalizedUnix.Equals("config/settings.json", StringComparison.OrdinalIgnoreCase) ||
+                         normalizedUnix.Equals("user_settings.json", StringComparison.OrdinalIgnoreCase) ||
                          normalizedUnix.Equals("config/user_settings.json", StringComparison.OrdinalIgnoreCase)) &&
                         File.Exists(destinationPath))
                     {
@@ -314,7 +317,10 @@ public sealed class UpdateInstaller
             }
         }
 
-        // 5. Автоматический перезапуск приложения при наличии флага --auto-restart
+        // 5. Очистка временного бэкапа и старых папок _backup_* из каталога программы
+        CleanupBackups(targetDir, backupDir);
+
+        // 6. Автоматический перезапуск приложения при наличии флага --auto-restart
         bool restarted = false;
         if (options.AutoRestart)
         {
@@ -342,6 +348,30 @@ public sealed class UpdateInstaller
             skippedWhiteLabelCount,
             registeredOk,
             restarted);
+    }
+
+    private static void CleanupBackups(string targetDir, string tempBackupDir)
+    {
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(tempBackupDir) && Directory.Exists(tempBackupDir))
+            {
+                Directory.Delete(tempBackupDir, recursive: true);
+            }
+        }
+        catch { }
+
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(targetDir) && Directory.Exists(targetDir))
+            {
+                foreach (var legacyDir in Directory.EnumerateDirectories(targetDir, "_backup_*"))
+                {
+                    try { Directory.Delete(legacyDir, recursive: true); } catch { }
+                }
+            }
+        }
+        catch { }
     }
 
     /// <summary>
