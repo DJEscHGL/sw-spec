@@ -638,6 +638,25 @@ public sealed class UpdateInstaller
             return false;
         }
 
+        // Важно: запускаем SWSpec.exe через explorer.exe (без прав администратора),
+        // чтобы Windows UIPI не блокировал скриншоты и горячие клавиши внутри программы.
+        try
+        {
+            var explorerStart = new ProcessStartInfo("explorer.exe", $"\"{appExe}\"")
+            {
+                UseShellExecute = true
+            };
+            var explorerProc = Process.Start(explorerStart);
+            if (explorerProc != null)
+            {
+                return true;
+            }
+        }
+        catch
+        {
+            // Fallback below
+        }
+
         var startInfo = new ProcessStartInfo
         {
             FileName = appExe,

@@ -66,6 +66,17 @@ public sealed class WindowCaptureSafetyTests
         File.ReadAllText(mainWindowXaml).Should().NotContain(
             "AllowsTransparency=\"True\"",
             because: "AllowsTransparency=True на главном окне может вызывать чёрный экран при снятии скриншотов");
+
+        var appManifest = Path.Combine(repoRoot, "src", "SWSpec.App", "app.manifest");
+        File.Exists(appManifest).Should().BeTrue("app.manifest должен явно задавать asInvoker и PerMonitorV2");
+        var manifestText = File.ReadAllText(appManifest);
+        manifestText.Should().Contain("level=\"asInvoker\"");
+        manifestText.Should().Contain("PerMonitorV2");
+
+        var updateInstaller = Path.Combine(repoRoot, "src", "SWSpec.Updater", "Services", "UpdateInstaller.cs");
+        File.ReadAllText(updateInstaller).Should().Contain(
+            "\"explorer.exe\"",
+            because: "SWSpec.Updater запускается с правами администратора и должен перезапускать SWSpec.exe через explorer.exe без повышения прав, иначе UIPI блокирует скриншоты");
     }
 
     [Fact]

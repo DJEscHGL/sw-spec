@@ -32,10 +32,11 @@
     <!-- Shared Stroked Toolbar Icon Style -->
     <Style x:Key="Style.ToolbarIconPath" TargetType="Path">
         <Setter Property="Stroke" Value="{DynamicResource Brush.Text.Primary}" />
-        <Setter Property="StrokeThickness" Value="1.8" />
+        <Setter Property="StrokeThickness" Value="1.9" />
         <Setter Property="StrokeStartLineCap" Value="Round" />
         <Setter Property="StrokeEndLineCap" Value="Round" />
         <Setter Property="StrokeLineJoin" Value="Round" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Fill" Value="Transparent" />
     </Style>
 
@@ -277,10 +278,12 @@
         </Setter>
     </Style>
 
-    <!-- Icon-Only Toolbar Button Style (Uniform 34x34, CornerRadius=6, Padding=0) -->
+    <!-- Icon-Only Toolbar Button Style (Uniform 38x36, CornerRadius=6, Padding=0) -->
     <Style x:Key="Style.IconToolbarButton" TargetType="Button">
-        <Setter Property="Width" Value="34" />
-        <Setter Property="Height" Value="34" />
+        <Setter Property="Width" Value="38" />
+        <Setter Property="Height" Value="36" />
+        <Setter Property="UseLayoutRounding" Value="True" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
         <Setter Property="BorderThickness" Value="1" />
