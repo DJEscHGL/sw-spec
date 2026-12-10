@@ -5,11 +5,12 @@ using System.Linq;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 using SWSpec.Core.Services;
+using static SWSpec.SolidWorks.SolidWorksComponentHelper;
 
 namespace SWSpec.SolidWorks;
 
 /// <summary>
-/// Результат сбора покупных изделий из активной сборки SolidWorks.
+/// Результат сбора покупных или заказных изделий из активной сборки SolidWorks.
 /// </summary>
 public sealed record BuyTableCollectResult
 {
@@ -21,12 +22,15 @@ public sealed record BuyTableCollectResult
 }
 
 /// <summary>
-/// Рекурсивный сборщик покупных изделий («Стандартные изделия», «Материалы», «Прочие изделия»)
-/// по активной сборке SolidWorks (логика макроса BuyTable).
+/// Рекурсивный сборщик покупных («Стандартные изделия», «Материалы», «Прочие изделия»)
+/// и заказных изделий («Детали» и сварные «Сборочные единицы») по активной сборке SolidWorks
+/// с кэшированием COM-свойств на уровне пары (файл, конфигурация).
 /// </summary>
 public sealed class SolidWorksBuyTableCollector
 {
     private readonly ISolidWorksConnector _connector;
+
+    private sealed record CachedComponentMeta(string NormalizedSection, string DisplayName, bool IsWelded);
 
     public SolidWorksBuyTableCollector(ISolidWorksConnector connector)
     {
@@ -88,6 +92,8 @@ public sealed class SolidWorksBuyTableCollector
         }
 
         var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var cache = new Dictionary<(string Path, string Config), CachedComponentMeta>();
+
         if (rootComp.GetChildren() is object[] children)
         {
             foreach (var rawChild in children)
@@ -95,9 +101,9 @@ public sealed class SolidWorksBuyTableCollector
                 if (rawChild is IComponent2 child)
                 {
                     if (productionOnly)
-                        TraverseProductionComponent(child, counts);
+                        TraverseProductionComponent(child, counts, cache);
                     else
-                        TraverseComponent(child, counts);
+                        TraversePurchasedComponent(child, counts, cache);
                 }
             }
         }
@@ -122,51 +128,62 @@ public sealed class SolidWorksBuyTableCollector
         };
     }
 
-    private static void TraverseProductionComponent(IComponent2 comp, Dictionary<string, int> counts)
+    private static void TraversePurchasedComponent(
+        IComponent2 comp,
+        Dictionary<string, int> counts,
+        Dictionary<(string Path, string Config), CachedComponentMeta> cache)
     {
-        if (comp.GetSuppression() == (int)swComponentSuppressionState_e.swComponentSuppressed)
-        {
-            return;
-        }
+        if (comp.GetSuppression() == (int)swComponentSuppressionState_e.swComponentSuppressed) return;
+        if (IsEnvelopeComponent(comp)) return;
 
-        try
-        {
-            if (comp.IsEnvelope()) return;
-        }
-        catch
-        {
-            // Ignore IsEnvelope errors on older interfaces
-        }
-
-        var model = comp.GetModelDoc2() as IModelDoc2;
-        if (model == null)
-        {
-            try
-            {
-                comp.SetSuppression2((int)swComponentSuppressionState_e.swComponentFullyResolved);
-                model = comp.GetModelDoc2() as IModelDoc2;
-            }
-            catch
-            {
-                // Ignore resolve failure
-            }
-
-            if (model == null) return;
-        }
+        var model = TryResolveModel(comp);
+        if (model == null) return;
 
         var docType = DetectDocType(comp, model);
         var cfgName = comp.ReferencedConfiguration ?? string.Empty;
-        var normalizedSection = NormalizeText(GetPropertyValue(model, cfgName, "Раздел"));
+        var meta = GetOrReadMeta(comp, model, cfgName, allowToolboxShortcut: true, checkWeld: false, cache);
+
+        if (meta.NormalizedSection is "стандартные изделия" or "материалы" or "прочие изделия")
+        {
+            IncrementCount(counts, meta.DisplayName);
+            return;
+        }
+
+        if (meta.NormalizedSection == "комплекты")
+        {
+            if (docType == (int)swDocumentTypes_e.swDocASSEMBLY)
+                TraverseChildren(comp, counts, cache, productionOnly: false);
+            else
+                IncrementCount(counts, meta.DisplayName);
+            return;
+        }
+
+        if (docType == (int)swDocumentTypes_e.swDocASSEMBLY)
+        {
+            TraverseChildren(comp, counts, cache, productionOnly: false);
+        }
+    }
+
+    private static void TraverseProductionComponent(
+        IComponent2 comp,
+        Dictionary<string, int> counts,
+        Dictionary<(string Path, string Config), CachedComponentMeta> cache)
+    {
+        if (comp.GetSuppression() == (int)swComponentSuppressionState_e.swComponentSuppressed) return;
+        if (IsEnvelopeComponent(comp)) return;
+
+        var model = TryResolveModel(comp);
+        if (model == null) return;
+
+        var docType = DetectDocType(comp, model);
+        var cfgName = comp.ReferencedConfiguration ?? string.Empty;
+        var meta = GetOrReadMeta(comp, model, cfgName, allowToolboxShortcut: false, checkWeld: docType == (int)swDocumentTypes_e.swDocASSEMBLY, cache);
 
         if (docType == (int)swDocumentTypes_e.swDocPART)
         {
-            if (normalizedSection == "детали")
+            if (meta.NormalizedSection == "детали")
             {
-                var displayName = BuildDisplayName(comp, model, cfgName, allowToolboxShortcut: false);
-                if (!string.IsNullOrWhiteSpace(displayName))
-                {
-                    counts[displayName] = counts.TryGetValue(displayName, out var existing) ? existing + 1 : 1;
-                }
+                IncrementCount(counts, meta.DisplayName);
             }
 
             return;
@@ -174,164 +191,73 @@ public sealed class SolidWorksBuyTableCollector
 
         if (docType == (int)swDocumentTypes_e.swDocASSEMBLY)
         {
-            if (normalizedSection == "прочие изделия")
+            if (meta.NormalizedSection == "прочие изделия") return;
+
+            if ((meta.NormalizedSection is "сборочные единицы" or "сборочные еденицы") && meta.IsWelded)
             {
+                IncrementCount(counts, meta.DisplayName);
                 return;
             }
 
-            if (normalizedSection is "сборочные единицы" or "сборочные еденицы")
-            {
-                var weldVal = NormalizeText(GetPropertyValue(model, cfgName, "Сварка"));
-                if (weldVal == "выбран")
-                {
-                    var displayName = BuildDisplayName(comp, model, cfgName, allowToolboxShortcut: false);
-                    if (!string.IsNullOrWhiteSpace(displayName))
-                    {
-                        counts[displayName] = counts.TryGetValue(displayName, out var existing) ? existing + 1 : 1;
-                    }
-
-                    return;
-                }
-            }
-
-            if (comp.GetChildren() is object[] children)
-            {
-                foreach (var rawChild in children)
-                {
-                    if (rawChild is IComponent2 child)
-                    {
-                        TraverseProductionComponent(child, counts);
-                    }
-                }
-            }
+            TraverseChildren(comp, counts, cache, productionOnly: true);
         }
     }
 
-    private static void TraverseComponent(IComponent2 comp, Dictionary<string, int> counts)
-    {
-        if (comp.GetSuppression() == (int)swComponentSuppressionState_e.swComponentSuppressed)
-        {
-            return;
-        }
-
-        try
-        {
-            if (comp.IsEnvelope()) return;
-        }
-        catch
-        {
-            // Ignore IsEnvelope errors on older interfaces
-        }
-
-        var model = comp.GetModelDoc2() as IModelDoc2;
-        if (model == null)
-        {
-            try
-            {
-                comp.SetSuppression2((int)swComponentSuppressionState_e.swComponentFullyResolved);
-                model = comp.GetModelDoc2() as IModelDoc2;
-            }
-            catch
-            {
-                // Ignore resolve failure
-            }
-
-            if (model == null) return;
-        }
-
-        var docType = DetectDocType(comp, model);
-        var cfgName = comp.ReferencedConfiguration ?? string.Empty;
-        var sectionRaw = GetPropertyValue(model, cfgName, "Раздел");
-        var normalizedSection = NormalizeText(sectionRaw);
-
-        if (IsPurchasedSection(normalizedSection))
-        {
-            var displayName = BuildDisplayName(comp, model, cfgName);
-            if (!string.IsNullOrWhiteSpace(displayName))
-            {
-                counts[displayName] = counts.TryGetValue(displayName, out var existing) ? existing + 1 : 1;
-            }
-
-            return;
-        }
-
-        if (IsKitSection(normalizedSection))
-        {
-            if (docType == (int)swDocumentTypes_e.swDocASSEMBLY)
-            {
-                TraverseChildren(comp, counts);
-            }
-            else
-            {
-                var displayName = BuildDisplayName(comp, model, cfgName);
-                if (!string.IsNullOrWhiteSpace(displayName))
-                {
-                    counts[displayName] = counts.TryGetValue(displayName, out var existing) ? existing + 1 : 1;
-                }
-            }
-
-            return;
-        }
-
-        if (docType == (int)swDocumentTypes_e.swDocASSEMBLY)
-        {
-            TraverseChildren(comp, counts);
-        }
-    }
-
-    private static void TraverseChildren(IComponent2 comp, Dictionary<string, int> counts)
+    private static void TraverseChildren(
+        IComponent2 comp,
+        Dictionary<string, int> counts,
+        Dictionary<(string Path, string Config), CachedComponentMeta> cache,
+        bool productionOnly)
     {
         if (comp.GetChildren() is not object[] children) return;
         foreach (var rawChild in children)
         {
             if (rawChild is IComponent2 child)
             {
-                TraverseComponent(child, counts);
+                if (productionOnly)
+                    TraverseProductionComponent(child, counts, cache);
+                else
+                    TraversePurchasedComponent(child, counts, cache);
             }
         }
     }
 
-    private static bool IsPurchasedSection(string normalized) =>
-        normalized is "стандартные изделия" or "материалы" or "прочие изделия";
-
-    private static bool IsKitSection(string normalized) =>
-        normalized == "комплекты";
-
-    private static int DetectDocType(IComponent2 comp, IModelDoc2? model)
+    private static CachedComponentMeta GetOrReadMeta(
+        IComponent2 comp,
+        IModelDoc2 model,
+        string cfgName,
+        bool allowToolboxShortcut,
+        bool checkWeld,
+        Dictionary<(string Path, string Config), CachedComponentMeta> cache)
     {
-        if (model != null) return model.GetType();
-        var ext = Path.GetExtension(comp.GetPathName() ?? string.Empty);
-        if (string.Equals(ext, ".SLDPRT", StringComparison.OrdinalIgnoreCase)) return (int)swDocumentTypes_e.swDocPART;
-        if (string.Equals(ext, ".SLDASM", StringComparison.OrdinalIgnoreCase)) return (int)swDocumentTypes_e.swDocASSEMBLY;
-        return 0;
+        var pathKey = model.GetPathName() ?? model.GetTitle() ?? string.Empty;
+        var cacheKey = (pathKey.ToUpperInvariant(), cfgName.ToUpperInvariant());
+        if (cache.TryGetValue(cacheKey, out var cached))
+        {
+            return cached;
+        }
+
+        var normalizedSection = NormalizeText(GetPropertyByApply(model, cfgName, "Раздел", configFirst: true));
+        var displayName = BuildDisplayName(comp, model, cfgName, allowToolboxShortcut);
+        var isWelded = checkWeld && NormalizeText(GetPropertyByApply(model, cfgName, "Сварка", configFirst: true)) == "выбран";
+
+        var result = new CachedComponentMeta(normalizedSection, displayName, isWelded);
+        cache[cacheKey] = result;
+        return result;
     }
 
-    private static bool IsToolboxPart(IModelDoc2 model)
-    {
-        if (model.GetType() != (int)swDocumentTypes_e.swDocPART) return false;
-        try
-        {
-            var ext = model.Extension;
-            return ext != null && ext.ToolboxPartType > 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static string BuildDisplayName(IComponent2 comp, IModelDoc2 model, string cfgName, bool allowToolboxShortcut = true)
+    private static string BuildDisplayName(IComponent2 comp, IModelDoc2 model, string cfgName, bool allowToolboxShortcut)
     {
         if (allowToolboxShortcut && IsToolboxPart(model) && !string.IsNullOrWhiteSpace(cfgName))
         {
             return cfgName.Trim();
         }
 
-        var partName = GetPropertyValue(model, cfgName, "Наименование");
-        var designation = GetPropertyValue(model, cfgName, "обозначение");
+        var partName = GetPropertyByApply(model, cfgName, "Наименование", configFirst: true);
+        var designation = GetPropertyByApply(model, cfgName, "обозначение", configFirst: true);
         if (string.IsNullOrWhiteSpace(designation))
         {
-            designation = GetPropertyValue(model, cfgName, "Обозначение");
+            designation = GetPropertyByApply(model, cfgName, "Обозначение", configFirst: true);
         }
 
         if (string.IsNullOrWhiteSpace(partName))
@@ -344,71 +270,12 @@ public sealed class SolidWorksBuyTableCollector
 
         if (partName.Length > 0 && designation.Length > 0) return $"{designation}_{partName}";
         if (partName.Length > 0) return partName;
-        if (designation.Length > 0) return designation;
-        return string.Empty;
+        return designation;
     }
 
-    private static string GetPropertyValue(IModelDoc2 model, string cfgName, string propName)
+    private static void IncrementCount(Dictionary<string, int> counts, string displayName)
     {
-        var ext = model.Extension;
-        if (ext == null) return string.Empty;
-
-        if (!string.IsNullOrWhiteSpace(cfgName))
-        {
-            var cfgVal = ReadFromPropertyManager(ext.get_CustomPropertyManager(cfgName), propName);
-            if (!string.IsNullOrWhiteSpace(cfgVal)) return cfgVal;
-        }
-
-        return ReadFromPropertyManager(ext.get_CustomPropertyManager(string.Empty), propName);
-    }
-
-    private static string ReadFromPropertyManager(CustomPropertyManager? mgr, string propName)
-    {
-        if (mgr == null) return string.Empty;
-        try
-        {
-            string valOut = string.Empty;
-            string resolvedVal = string.Empty;
-            bool wasResolved = false;
-            mgr.Get5(propName, false, out valOut, out resolvedVal, out wasResolved);
-            if (!string.IsNullOrWhiteSpace(resolvedVal)) return resolvedVal.Trim();
-            if (!string.IsNullOrWhiteSpace(valOut)) return valOut.Trim();
-        }
-        catch
-        {
-            // Ignore property read errors
-        }
-
-        return string.Empty;
-    }
-
-    private static string GetFallbackName(IComponent2 comp, IModelDoc2 model)
-    {
-        var title = Path.GetFileNameWithoutExtension(model.GetTitle() ?? string.Empty);
-        if (!string.IsNullOrWhiteSpace(title)) return title;
-
-        var path = Path.GetFileNameWithoutExtension(comp.GetPathName() ?? string.Empty);
-        if (!string.IsNullOrWhiteSpace(path)) return path;
-
-        var compName = comp.Name2 ?? string.Empty;
-        var dashIdx = compName.LastIndexOf('-');
-        if (dashIdx > 0 && int.TryParse(compName[(dashIdx + 1)..], out _))
-        {
-            return compName[..dashIdx];
-        }
-
-        return compName;
-    }
-
-    private static string NormalizeText(string? input)
-    {
-        if (string.IsNullOrWhiteSpace(input)) return string.Empty;
-        var t = input.Trim().Replace('\t', ' ').Replace('\u00A0', ' ').Replace('Ё', 'Е').Replace('ё', 'е');
-        while (t.Contains("  ", StringComparison.Ordinal))
-        {
-            t = t.Replace("  ", " ", StringComparison.Ordinal);
-        }
-
-        return t.ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(displayName)) return;
+        counts[displayName] = counts.TryGetValue(displayName, out var existing) ? existing + 1 : 1;
     }
 }

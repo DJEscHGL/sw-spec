@@ -3,18 +3,18 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
-using System.Text;
 using System.Xml.Linq;
+using static SWSpec.Core.Services.OpenXmlSpreadsheetHelper;
 
 namespace SWSpec.Core.Services;
 
 /// <summary>
-/// Позиция ведомости покупных изделий (BuyTable).
+/// Позиция ведомости покупных изделий (или ведомости заказных изделий).
 /// </summary>
 public sealed record BuyTableItem(string DisplayName, int Quantity);
 
 /// <summary>
-/// Метаданные шапки и блока подписей ведомости покупных изделий.
+/// Метаданные шапки и блока подписей ведомости.
 /// </summary>
 public sealed record BuyTableMetadata(
     string ProjectName = "",
@@ -26,17 +26,12 @@ public sealed record BuyTableMetadata(
     string Manager = "");
 
 /// <summary>
-/// Автономный генератор Excel-файла «Ведомость покупных изделий» (.xlsx) с собственными правилами оформления,
+/// Автономный генератор Excel-файла ведомости (.xlsx) с собственными правилами оформления,
 /// фиксированной шапкой, визуальным выделением блоков рамками и блоком подписей снизу.
 /// </summary>
 public static class BuyTableExcelWriter
 {
     private const int StartRow = 6;
-
-    private static readonly XNamespace MainNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
-    private static readonly XNamespace RelNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-    private static readonly XNamespace PkgRelNs = "http://schemas.openxmlformats.org/package/2006/relationships";
-    private static readonly XNamespace CtNs = "http://schemas.openxmlformats.org/package/2006/content-types";
 
     /// <summary>
     /// Формирует путь выходного файла рядом со сборкой: <c>&lt;ИмяСборки&gt; - В-Покупные.xlsx</c> (или иной суффикс).
@@ -85,7 +80,7 @@ public static class BuyTableExcelWriter
             {
                 WriteXmlEntry(archive, "[Content_Types].xml", BuildContentTypesXml());
                 WriteXmlEntry(archive, "_rels/.rels", BuildRootRelsXml());
-                WriteXmlEntry(archive, "xl/workbook.xml", BuildWorkbookXml(sheetName));
+                WriteXmlEntry(archive, "xl/workbook.xml", BuildWorkbookXml(string.IsNullOrWhiteSpace(sheetName) ? "Ведомость" : sheetName));
                 WriteXmlEntry(archive, "xl/_rels/workbook.xml.rels", BuildWorkbookRelsXml());
                 WriteXmlEntry(archive, "xl/styles.xml", BuildStylesXml());
                 WriteXmlEntry(archive, "xl/worksheets/sheet1.xml", BuildWorksheetXml(metadata, items, documentTitle));
@@ -101,91 +96,6 @@ public static class BuyTableExcelWriter
             }
         }
     }
-
-    private static void WriteXmlEntry(ZipArchive archive, string entryName, XDocument doc)
-    {
-        var entry = archive.CreateEntry(entryName, CompressionLevel.Optimal);
-        using var stream = entry.Open();
-        using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-        doc.Save(writer);
-    }
-
-    private static XDocument BuildContentTypesXml() =>
-        new(
-            new XDeclaration("1.0", "UTF-8", "yes"),
-            new XElement(CtNs + "Types",
-                new XElement(CtNs + "Default", new XAttribute("Extension", "rels"), new XAttribute("ContentType", "application/vnd.openxmlformats-package.relationships+xml")),
-                new XElement(CtNs + "Default", new XAttribute("Extension", "xml"), new XAttribute("ContentType", "application/xml")),
-                new XElement(CtNs + "Override", new XAttribute("PartName", "/xl/workbook.xml"), new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml")),
-                new XElement(CtNs + "Override", new XAttribute("PartName", "/xl/worksheets/sheet1.xml"), new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml")),
-                new XElement(CtNs + "Override", new XAttribute("PartName", "/xl/styles.xml"), new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"))));
-
-    private static XDocument BuildRootRelsXml() =>
-        new(
-            new XDeclaration("1.0", "UTF-8", "yes"),
-            new XElement(PkgRelNs + "Relationships",
-                new XElement(PkgRelNs + "Relationship",
-                    new XAttribute("Id", "rId1"),
-                    new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"),
-                    new XAttribute("Target", "xl/workbook.xml"))));
-
-    private static XDocument BuildWorkbookXml(string sheetName) =>
-        new(
-            new XDeclaration("1.0", "UTF-8", "yes"),
-            new XElement(MainNs + "workbook",
-                new XAttribute(XNamespace.Xmlns + "r", RelNs.NamespaceName),
-                new XElement(MainNs + "sheets",
-                    new XElement(MainNs + "sheet",
-                        new XAttribute("name", string.IsNullOrWhiteSpace(sheetName) ? "Ведомость" : sheetName),
-                        new XAttribute("sheetId", "1"),
-                        new XAttribute(RelNs + "id", "rId1")))));
-
-    private static XDocument BuildWorkbookRelsXml() =>
-        new(
-            new XDeclaration("1.0", "UTF-8", "yes"),
-            new XElement(PkgRelNs + "Relationships",
-                new XElement(PkgRelNs + "Relationship",
-                    new XAttribute("Id", "rId1"),
-                    new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"),
-                    new XAttribute("Target", "worksheets/sheet1.xml")),
-                new XElement(PkgRelNs + "Relationship",
-                    new XAttribute("Id", "rId2"),
-                    new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles"),
-                    new XAttribute("Target", "styles.xml"))));
-
-    // Индексы рамок (borderId):
-    // 0: нет рамки
-    // 1: thin/thin/thin/thin (базовая сетка)
-    // 2: medium/thin/medium/thin (левая и верхняя внешние — A1)
-    // 3: thin/thin/medium/thin (верхняя внешняя — B1..G1)
-    // 4: thin/medium/medium/thin (правая и верхняя внешние — H1)
-    // 5: medium/thin/thin/thin (левая внешняя — A2, A3, B12..B14)
-    // 6: thin/medium/thin/thin (правая внешняя — H2, H3, F12..F14)
-    // 7: medium/thin/thin/medium (левая и нижняя внешние — A4, A_last, B15)
-    // 8: thin/thin/thin/medium (нижняя внешняя — B4..G4, B..G_last, C15..E15)
-    // 9: thin/medium/thin/medium (правая и нижняя внешние — H4, H_last, F15)
-    // 10: medium/medium/medium/medium (полная жирная рамка — A5)
-    // 11: thin/thin/medium/medium (верх+низ жирные — B5..D5, E5, F5..G5)
-    // 12: thin/medium/medium/medium (право+верх+низ жирные — H5, F11)
-    // 13: medium/medium/thin/thin (лево+право жирные — A6..A_{last-1})
-    // 14: medium/medium/thin/medium (лево+право+низ жирные — A_last)
-    // 15: medium/thin/medium/medium (лево+верх+низ жирные — B11)
-
-    // Индексы стилей (cellXf):
-    // 0: default
-    // 1..3: title (A1=b2, B1..G1=b3, H1=b4)
-    // 4..5: header label bold left (A2/A3=b5, A4=b7, B2/B3=b1, B4=b8)
-    // 6..8: header value left (C..G 2/3=b1, H 2/3=b6, C..G 4=b8, H4=b9)
-    // 9: header date centered (C4:D4 = b8, fmt 164)
-    // 10..12: table header bold centered wrap (A5=b10, B5..G5=b11, H5=b12)
-    // 13..14: data pos № п/п bold centered (normal=b13, last=b14)
-    // 15..16: data name text left wrap (normal=b1, last=b8)
-    // 17..18: data qty centered (normal=b1, last=b8)
-    // 19..20: data note right-edge (normal=b6, last=b9)
-    // 21..23: footer header bold centered (B11=b15, C11..E11=b11, F11=b12)
-    // 24..25: footer role bold left (B12..B14=b5, B15=b7)
-    // 26..27: footer value left (C..E 12..14=b1, C..E 15=b8)
-    // 28: footer date centered merged (F12..F15 = b6/b9 -> F12=b6, F15=b9)
 
     private static XDocument BuildStylesXml() =>
         new(
@@ -252,57 +162,6 @@ public static class BuyTableExcelWriter
                     MakeXf(164, 0, 0, 6, "center", "center", false),         // 29: F12..F14 date
                     MakeXf(164, 0, 0, 9, "center", "center", false))));      // 30: F15 date last
 
-    private static XElement MakeFont(int size, bool bold)
-    {
-        var el = new XElement(MainNs + "font");
-        if (bold) el.Add(new XElement(MainNs + "b"));
-        el.Add(new XElement(MainNs + "sz", new XAttribute("val", size.ToString(CultureInfo.InvariantCulture))));
-        el.Add(new XElement(MainNs + "name", new XAttribute("val", "Calibri")));
-        return el;
-    }
-
-    private static XElement MakeBorder(string? left, string? right, string? top, string? bottom)
-    {
-        static XElement Side(string name, string? style) =>
-            style == null
-                ? new XElement(MainNs + name)
-                : new XElement(MainNs + name, new XAttribute("style", style), new XElement(MainNs + "color", new XAttribute("auto", "1")));
-
-        return new XElement(MainNs + "border",
-            Side("left", left),
-            Side("right", right),
-            Side("top", top),
-            Side("bottom", bottom),
-            new XElement(MainNs + "diagonal"));
-    }
-
-    private static XElement MakeXf(int numFmtId, int fontId, int fillId, int borderId, string? hAlign, string? vAlign, bool wrapText)
-    {
-        var xf = new XElement(MainNs + "xf",
-            new XAttribute("numFmtId", numFmtId.ToString(CultureInfo.InvariantCulture)),
-            new XAttribute("fontId", fontId.ToString(CultureInfo.InvariantCulture)),
-            new XAttribute("fillId", fillId.ToString(CultureInfo.InvariantCulture)),
-            new XAttribute("borderId", borderId.ToString(CultureInfo.InvariantCulture)),
-            new XAttribute("xfId", "0"));
-
-        if (numFmtId > 0) xf.Add(new XAttribute("applyNumberFormat", "1"));
-        if (fontId > 0) xf.Add(new XAttribute("applyFont", "1"));
-        if (fillId > 0) xf.Add(new XAttribute("applyFill", "1"));
-        if (borderId > 0) xf.Add(new XAttribute("applyBorder", "1"));
-
-        if (hAlign != null || vAlign != null || wrapText)
-        {
-            xf.Add(new XAttribute("applyAlignment", "1"));
-            var al = new XElement(MainNs + "alignment");
-            if (hAlign != null) al.Add(new XAttribute("horizontal", hAlign));
-            if (vAlign != null) al.Add(new XAttribute("vertical", vAlign));
-            if (wrapText) al.Add(new XAttribute("wrapText", "1"));
-            xf.Add(al);
-        }
-
-        return xf;
-    }
-
     private static XDocument BuildWorksheetXml(BuyTableMetadata metadata, IReadOnlyList<BuyTableItem> items, string documentTitle)
     {
         var sheetData = new XElement(MainNs + "sheetData");
@@ -318,39 +177,49 @@ public static class BuyTableExcelWriter
         var excelDateSerial = (dateValue - new DateTime(1899, 12, 30)).Days;
 
         // --- Фиксированная шапка (строки 1..5) ---
-        sheetData.Add(BuildRow(1, 18, true,
+        sheetData.Add(BuildRow(1, 18, true, new[]
+        {
             MakeTextCell("A1", string.IsNullOrWhiteSpace(documentTitle) ? "Ведомость покупных изделий" : documentTitle, 1),
             MakeEmptyCell("B1", 2), MakeEmptyCell("C1", 2), MakeEmptyCell("D1", 2),
-            MakeEmptyCell("E1", 2), MakeEmptyCell("F1", 2), MakeEmptyCell("G1", 2), MakeEmptyCell("H1", 3)));
+            MakeEmptyCell("E1", 2), MakeEmptyCell("F1", 2), MakeEmptyCell("G1", 2), MakeEmptyCell("H1", 3)
+        }));
         merges.Add("A1:H1");
 
-        sheetData.Add(BuildRow(2, 16, true,
+        sheetData.Add(BuildRow(2, 16, true, new[]
+        {
             MakeTextCell("A2", "Наименование проекта:", 4), MakeEmptyCell("B2", 5),
             MakeTextCell("C2", metadata.ProjectName ?? string.Empty, 8),
-            MakeEmptyCell("D2", 8), MakeEmptyCell("E2", 8), MakeEmptyCell("F2", 8), MakeEmptyCell("G2", 8), MakeEmptyCell("H2", 9)));
+            MakeEmptyCell("D2", 8), MakeEmptyCell("E2", 8), MakeEmptyCell("F2", 8), MakeEmptyCell("G2", 8), MakeEmptyCell("H2", 9)
+        }));
         merges.Add("A2:B2");
         merges.Add("C2:H2");
 
-        sheetData.Add(BuildRow(3, 16, true,
+        sheetData.Add(BuildRow(3, 16, true, new[]
+        {
             MakeTextCell("A3", "Примечания:", 4), MakeEmptyCell("B3", 5),
             MakeTextCell("C3", metadata.Note ?? string.Empty, 8),
-            MakeEmptyCell("D3", 8), MakeEmptyCell("E3", 8), MakeEmptyCell("F3", 8), MakeEmptyCell("G3", 8), MakeEmptyCell("H3", 9)));
+            MakeEmptyCell("D3", 8), MakeEmptyCell("E3", 8), MakeEmptyCell("F3", 8), MakeEmptyCell("G3", 8), MakeEmptyCell("H3", 9)
+        }));
         merges.Add("A3:B3");
         merges.Add("C3:H3");
 
-        sheetData.Add(BuildRow(4, 16, true,
+        sheetData.Add(BuildRow(4, 16, true, new[]
+        {
             MakeTextCell("A4", "Дата составления:", 6), MakeEmptyCell("B4", 7),
             MakeNumberCell("C4", excelDateSerial, 10), MakeEmptyCell("D4", 11),
-            MakeEmptyCell("E4", 11), MakeEmptyCell("F4", 11), MakeEmptyCell("G4", 11), MakeEmptyCell("H4", 12)));
+            MakeEmptyCell("E4", 11), MakeEmptyCell("F4", 11), MakeEmptyCell("G4", 11), MakeEmptyCell("H4", 12)
+        }));
         merges.Add("A4:B4");
         merges.Add("C4:D4");
         merges.Add("E4:H4");
 
-        sheetData.Add(BuildRow(5, 28, true,
+        sheetData.Add(BuildRow(5, 28, true, new[]
+        {
             MakeTextCell("A5", "№ п/п", 13),
             MakeTextCell("B5", "Наименование", 14), MakeEmptyCell("C5", 14), MakeEmptyCell("D5", 14),
             MakeTextCell("E5", "Кол-во", 14),
-            MakeTextCell("F5", "Примечание", 14), MakeEmptyCell("G5", 14), MakeEmptyCell("H5", 15)));
+            MakeTextCell("F5", "Примечание", 14), MakeEmptyCell("G5", 14), MakeEmptyCell("H5", 15)
+        }));
         merges.Add("B5:D5");
         merges.Add("F5:H5");
 
@@ -367,12 +236,11 @@ public static class BuyTableExcelWriter
             var qtyStyle = isLast ? 21 : 20;
             var noteRightStyle = isLast ? 23 : 22;
 
-            // Примерная ширина объединённой колонки B:D ~ 56 символов; при превышении увеличиваем высоту кратно строкам
             var wrappedLines = EstimateWrappedLines(item.DisplayName, 54);
             var rowHeight = wrappedLines > 1 ? wrappedLines * 15.0 : 15.0;
-            var fixHeight = wrappedLines > 1;
 
-            sheetData.Add(BuildRow(r, rowHeight, fixHeight,
+            sheetData.Add(BuildRow(r, rowHeight, wrappedLines > 1, new[]
+            {
                 MakeNumberCell($"A{r}", i + 1, posStyle),
                 MakeTextCell($"B{r}", item.DisplayName, textStyle),
                 MakeEmptyCell($"C{r}", textStyle),
@@ -380,7 +248,8 @@ public static class BuyTableExcelWriter
                 MakeNumberCell($"E{r}", item.Quantity, qtyStyle),
                 MakeEmptyCell($"F{r}", textStyle),
                 MakeEmptyCell($"G{r}", textStyle),
-                MakeEmptyCell($"H{r}", noteRightStyle)));
+                MakeEmptyCell($"H{r}", noteRightStyle)
+            }));
 
             merges.Add($"B{r}:D{r}");
             merges.Add($"F{r}:H{r}");
@@ -388,12 +257,14 @@ public static class BuyTableExcelWriter
 
         // --- Фиксированный блок подписей снизу ---
         var f = StartRow + dataRowCount;
-        sheetData.Add(BuildRow(f, 16, true,
+        sheetData.Add(BuildRow(f, 16, true, new[]
+        {
             MakeTextCell($"B{f}", "Должность:", 24),
             MakeTextCell($"C{f}", "Ф.И.О.", 25),
             MakeEmptyCell($"D{f}", 25),
             MakeTextCell($"E{f}", "Подпись", 25),
-            MakeTextCell($"F{f}", "Дата", 26)));
+            MakeTextCell($"F{f}", "Дата", 26)
+        }));
         merges.Add($"C{f}:D{f}");
 
         var roles = new (string Label, string Fio)[]
@@ -415,12 +286,14 @@ public static class BuyTableExcelWriter
                 ? MakeNumberCell($"F{rr}", excelDateSerial, dateStyle)
                 : MakeEmptyCell($"F{rr}", dateStyle);
 
-            sheetData.Add(BuildRow(rr, 22, true,
+            sheetData.Add(BuildRow(rr, 22, true, new[]
+            {
                 MakeTextCell($"B{rr}", roles[idx].Label, roleStyle),
                 MakeTextCell($"C{rr}", roles[idx].Fio, valStyle),
                 MakeEmptyCell($"D{rr}", valStyle),
                 MakeEmptyCell($"E{rr}", valStyle),
-                dateCell));
+                dateCell
+            }));
             merges.Add($"C{rr}:D{rr}");
         }
 
@@ -447,47 +320,4 @@ public static class BuyTableExcelWriter
                     new XAttribute("paperSize", "9"),
                     new XAttribute("orientation", "portrait"))));
     }
-
-    private static int EstimateWrappedLines(string? text, int maxCharsPerLine)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return 1;
-        var lines = 0;
-        foreach (var paragraph in text.Split('\n'))
-        {
-            var len = paragraph.TrimEnd('\r').Length;
-            lines += Math.Max(1, (int)Math.Ceiling(len / (double)maxCharsPerLine));
-        }
-        return Math.Max(1, lines);
-    }
-
-    private static XElement BuildRow(int rowIndex, double height, bool customHeight, params XElement[] cells)
-    {
-        var row = new XElement(MainNs + "row",
-            new XAttribute("r", rowIndex.ToString(CultureInfo.InvariantCulture)),
-            new XAttribute("ht", height.ToString(CultureInfo.InvariantCulture)));
-        if (customHeight)
-        {
-            row.Add(new XAttribute("customHeight", "1"));
-        }
-        row.Add(cells);
-        return row;
-    }
-
-    private static XElement MakeTextCell(string cellRef, string text, int styleIndex) =>
-        new(MainNs + "c",
-            new XAttribute("r", cellRef),
-            new XAttribute("s", styleIndex.ToString(CultureInfo.InvariantCulture)),
-            new XAttribute("t", "inlineStr"),
-            new XElement(MainNs + "is", new XElement(MainNs + "t", text)));
-
-    private static XElement MakeNumberCell(string cellRef, int number, int styleIndex) =>
-        new(MainNs + "c",
-            new XAttribute("r", cellRef),
-            new XAttribute("s", styleIndex.ToString(CultureInfo.InvariantCulture)),
-            new XElement(MainNs + "v", number.ToString(CultureInfo.InvariantCulture)));
-
-    private static XElement MakeEmptyCell(string cellRef, int styleIndex) =>
-        new(MainNs + "c",
-            new XAttribute("r", cellRef),
-            new XAttribute("s", styleIndex.ToString(CultureInfo.InvariantCulture)));
 }

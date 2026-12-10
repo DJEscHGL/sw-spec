@@ -916,6 +916,7 @@ public class MainViewModel : ViewModelBase
 
     public async Task ExecuteApplyFileNameAsPropertiesAsync()
     {
+        if (IsBusy) return;
         if (_cadBridge == null)
         {
             ThemedMessageDialog.Show(
@@ -974,7 +975,16 @@ public class MainViewModel : ViewModelBase
             .ToList();
 
         StatusMessage = $"Запись свойств из имён файлов ({uniquePaths.Count})...";
-        var res = await _cadBridge.ApplyFileNameAsPropertiesAsync(uniquePaths).ConfigureAwait(true);
+        CadFileNameAsPropResponse res;
+        IsBusy = true;
+        try
+        {
+            res = await _cadBridge.ApplyFileNameAsPropertiesAsync(uniquePaths).ConfigureAwait(true);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
 
         if (!res.Success && !string.IsNullOrWhiteSpace(res.ErrorMessage))
         {
@@ -1038,6 +1048,7 @@ public class MainViewModel : ViewModelBase
 
     private async Task ExecuteGenerateExcelReportAsync(bool productionOnly)
     {
+        if (IsBusy) return;
         var reportTitle = productionOnly ? "Ведомость заказных изделий" : "Ведомость покупных изделий";
 
         if (_cadBridge == null)
@@ -1079,15 +1090,25 @@ public class MainViewModel : ViewModelBase
             ? "Сбор заказных изделий из активной сборки SolidWorks..."
             : "Сбор покупных изделий из активной сборки SolidWorks...";
 
-        var res = productionOnly
-            ? await _cadBridge.GenerateProductionTableAsync(dialog.ResultMetadata).ConfigureAwait(true)
-            : await _cadBridge.GenerateBuyTableAsync(dialog.ResultMetadata).ConfigureAwait(true);
+        CadBuyTableResponse res;
+        IsBusy = true;
+        try
+        {
+            res = productionOnly
+                ? await _cadBridge.GenerateProductionTableAsync(dialog.ResultMetadata).ConfigureAwait(true)
+                : await _cadBridge.GenerateBuyTableAsync(dialog.ResultMetadata).ConfigureAwait(true);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
 
         HandleExcelReportResult(res, reportTitle, "Позиций");
     }
 
     public async Task ExecuteGenerateRoutingMatrixAsync()
     {
+        if (IsBusy) return;
         const string reportTitle = "Производственная таблица";
 
         if (_cadBridge == null)
@@ -1101,7 +1122,17 @@ public class MainViewModel : ViewModelBase
         }
 
         StatusMessage = "Формирование производственной таблицы из SolidWorks...";
-        var res = await _cadBridge.GenerateRoutingMatrixAsync().ConfigureAwait(true);
+        CadBuyTableResponse res;
+        IsBusy = true;
+        try
+        {
+            res = await _cadBridge.GenerateRoutingMatrixAsync().ConfigureAwait(true);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
         HandleExcelReportResult(res, reportTitle, "Строк");
     }
 

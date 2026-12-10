@@ -14,7 +14,6 @@
     <Geometry x:Key="Icon.Toolbar.Save">M19,21 H5 A2,2 0 0,1 3,19 V5 A2,2 0 0,1 5,3 H16 L21,8 V19 A2,2 0 0,1 19,21 Z M7,3 V8 H15 V3 M7,21 V14 H17 V21</Geometry>
     <Geometry x:Key="Icon.Toolbar.ExportPdf">M14,2 H6 A2,2 0 0,0 4,4 V20 A2,2 0 0,0 6,22 H18 A2,2 0 0,0 20,20 V8 Z M14,2 V8 H20 M12,11 V18 M9,15 L12,18 L15,15</Geometry>
     <Geometry x:Key="Icon.Toolbar.Stamp">M3,5 A2,2 0 0,1 5,3 H19 A2,2 0 0,1 21,5 V19 A2,2 0 0,1 19,21 H5 A2,2 0 0,1 3,19 Z M9,14 H21 M9,14 V21 M15,14 V21 M9,17.5 H21</Geometry>
-    <Geometry x:Key="Icon.Toolbar.ReadSw">M12,3 L20,7.5 V16.5 L12,21 L4,16.5 V7.5 Z M12,12 L20,7.5 M12,12 L4,7.5 M12,12 V21</Geometry>
     <Geometry x:Key="Icon.Toolbar.RefreshDrw">M20,12 A8,8 0 0,1 6.3,17.7 M4,12 A8,8 0 0,1 17.7,6.3 M18,3 V7 H14 M6,21 V17 H10</Geometry>
     <Geometry x:Key="Icon.Toolbar.FileNameAsProp">M14,2 H6 A2,2 0 0,0 4,4 V20 A2,2 0 0,0 6,22 H18 A2,2 0 0,0 20,20 V8 Z M14,2 V8 H20 M8,13 H16 M8,17 H13</Geometry>
     <Geometry x:Key="Icon.Toolbar.BuyTable">M3,4 H5 L7,14 H17 L20,7 H6 M9,19 A1,1 0 1,1 7,19 A1,1 0 1,1 9,19 M18,19 A1,1 0 1,1 16,19 A1,1 0 1,1 18,19</Geometry>
@@ -312,47 +311,6 @@
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.38" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <!-- Primary Accent Icon-Only Toolbar Button Style (Read from SolidWorks, Uniform 34x34) -->
-    <Style x:Key="Style.AccentIconToolbarButton" TargetType="Button">
-        <Setter Property="Width" Value="34" />
-        <Setter Property="Height" Value="34" />
-        <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
-        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent.Foreground}" />
-        <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-        <Setter Property="Margin" Value="2,0" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="Button">
-                    <Border x:Name="border"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="6"
-                            Padding="{TemplateBinding Padding}"
-                            SnapsToDevicePixels="True">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="{DynamicResource Brush.Accent.Hover}" />
-                            <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource Brush.Accent.Hover}" />
-                        </Trigger>
-                        <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="border" Property="Opacity" Value="0.88" />
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

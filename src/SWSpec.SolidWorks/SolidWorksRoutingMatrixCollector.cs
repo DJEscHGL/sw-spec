@@ -6,11 +6,12 @@ using System.Linq;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 using SWSpec.Core.Services;
+using static SWSpec.SolidWorks.SolidWorksComponentHelper;
 
 namespace SWSpec.SolidWorks;
 
 /// <summary>
-/// Результат сбора маршрутной ведомости («Шахматка») по активной сборке SolidWorks.
+/// Результат сбора производственной таблицы («Шахматка») по активной сборке SolidWorks.
 /// </summary>
 public sealed record RoutingMatrixCollectResult
 {
@@ -21,9 +22,8 @@ public sealed record RoutingMatrixCollectResult
 }
 
 /// <summary>
-/// Рекурсивный сборщик маршрутной ведомости («Шахматка») из активной сборки SolidWorks:
-/// строит иерархию узлов и деталей, подсчитывает вхождения, считывает материал (включая толщину листового металла)
-/// и отметки технологических операций.
+/// Рекурсивный сборщик производственной таблицы («Шахматка») из активной сборки SolidWorks
+/// с кэшированием COM-свойств на уровне пары (файл, конфигурация).
 /// </summary>
 public sealed class SolidWorksRoutingMatrixCollector
 {
@@ -98,13 +98,18 @@ public sealed class SolidWorksRoutingMatrixCollector
             };
         }
 
-        var rows = new List<RoutingMatrixRow>();
-        rows.Add(BuildRow(swModel, activeCfgName, level: 0, quantity: 1, isAssembly: true));
+        var rowTemplateCache = new Dictionary<(string Path, string Config, bool IsAsm), RoutingMatrixRow>();
+        var filterCache = new Dictionary<(string Path, string Config), bool>();
+
+        var rows = new List<RoutingMatrixRow>
+        {
+            BuildOrGetCachedRow(swModel, activeCfgName, level: 0, quantity: 1, isAssembly: true, rowTemplateCache)
+        };
 
         var rootComp = activeCfg?.GetRootComponent3(true);
         if (rootComp != null)
         {
-            TraverseChildren(rootComp, level: 1, rows);
+            TraverseChildren(rootComp, level: 1, rows, rowTemplateCache, filterCache);
         }
 
         return new RoutingMatrixCollectResult
@@ -125,7 +130,12 @@ public sealed class SolidWorksRoutingMatrixCollector
         public int Quantity { get; set; }
     }
 
-    private static void TraverseChildren(IComponent2 parentComp, int level, List<RoutingMatrixRow> rows)
+    private static void TraverseChildren(
+        IComponent2 parentComp,
+        int level,
+        List<RoutingMatrixRow> rows,
+        Dictionary<(string Path, string Config, bool IsAsm), RoutingMatrixRow> rowTemplateCache,
+        Dictionary<(string Path, string Config), bool> filterCache)
     {
         if (parentComp.GetChildren() is not object[] rawChildren || rawChildren.Length == 0)
         {
@@ -139,21 +149,8 @@ public sealed class SolidWorksRoutingMatrixCollector
             if (raw is not IComponent2 childComp) continue;
             if (childComp.GetSuppression() == (int)swComponentSuppressionState_e.swComponentSuppressed) continue;
 
-            var childModel = childComp.GetModelDoc2() as IModelDoc2;
-            if (childModel == null)
-            {
-                try
-                {
-                    childComp.SetSuppression2((int)swComponentSuppressionState_e.swComponentFullyResolved);
-                    childModel = childComp.GetModelDoc2() as IModelDoc2;
-                }
-                catch
-                {
-                    // Ignore resolve error
-                }
-
-                if (childModel == null) continue;
-            }
+            var childModel = TryResolveModel(childComp);
+            if (childModel == null) continue;
 
             var docType = childModel.GetType();
             if (docType != (int)swDocumentTypes_e.swDocPART && docType != (int)swDocumentTypes_e.swDocASSEMBLY)
@@ -167,7 +164,7 @@ public sealed class SolidWorksRoutingMatrixCollector
                 cfgName = childModel.ConfigurationManager?.ActiveConfiguration?.Name ?? string.Empty;
             }
 
-            if (!ShouldIncludeComponent(childComp, childModel, cfgName)) continue;
+            if (!ShouldIncludeComponent(childComp, childModel, cfgName, filterCache)) continue;
 
             var isAsm = docType == (int)swDocumentTypes_e.swDocASSEMBLY;
             var pathKey = childModel.GetPathName() ?? childModel.GetTitle() ?? string.Empty;
@@ -179,50 +176,51 @@ public sealed class SolidWorksRoutingMatrixCollector
             }
             else
             {
+                var rowTemplate = BuildOrGetCachedRow(childModel, cfgName, 0, 1, isAsm, rowTemplateCache);
                 grouped[groupKey] = new ChildGroup
                 {
                     Component = childComp,
                     Model = childModel,
                     ConfigName = cfgName,
                     IsAssembly = isAsm,
-                    SortKey = BuildDisplayName(childModel, cfgName).ToUpperInvariant(),
+                    SortKey = rowTemplate.DisplayName.ToUpperInvariant(),
                     Quantity = 1
                 };
             }
         }
 
-        var assemblies = grouped.Values
-            .Where(g => g.IsAssembly)
-            .OrderBy(g => g.SortKey, StringComparer.OrdinalIgnoreCase);
-
-        foreach (var agg in assemblies)
+        foreach (var agg in grouped.Values.Where(g => g.IsAssembly).OrderBy(g => g.SortKey, StringComparer.OrdinalIgnoreCase))
         {
-            rows.Add(BuildRow(agg.Model, agg.ConfigName, level, agg.Quantity, isAssembly: true));
+            var row = BuildOrGetCachedRow(agg.Model, agg.ConfigName, level, agg.Quantity, isAssembly: true, rowTemplateCache);
+            rows.Add(row);
 
-            var isBoard = IsChecked(GetPropertyByApply(agg.Model, agg.ConfigName, "Плата", configFirst: true));
-            if (!isBoard)
+            if (!string.Equals(row.Note, "Плата", StringComparison.Ordinal))
             {
-                TraverseChildren(agg.Component, level + 1, rows);
+                TraverseChildren(agg.Component, level + 1, rows, rowTemplateCache, filterCache);
             }
         }
 
-        var parts = grouped.Values
-            .Where(g => !g.IsAssembly)
-            .OrderBy(g => g.SortKey, StringComparer.OrdinalIgnoreCase);
-
-        foreach (var agg in parts)
+        foreach (var agg in grouped.Values.Where(g => !g.IsAssembly).OrderBy(g => g.SortKey, StringComparer.OrdinalIgnoreCase))
         {
-            rows.Add(BuildRow(agg.Model, agg.ConfigName, level, agg.Quantity, isAssembly: false));
+            rows.Add(BuildOrGetCachedRow(agg.Model, agg.ConfigName, level, agg.Quantity, isAssembly: false, rowTemplateCache));
         }
     }
 
-    private static RoutingMatrixRow BuildRow(
+    private static RoutingMatrixRow BuildOrGetCachedRow(
         IModelDoc2 model,
         string cfgName,
         int level,
         int quantity,
-        bool isAssembly)
+        bool isAssembly,
+        Dictionary<(string Path, string Config, bool IsAsm), RoutingMatrixRow> cache)
     {
+        var pathKey = (model.GetPathName() ?? model.GetTitle() ?? string.Empty).ToUpperInvariant();
+        var key = (pathKey, cfgName.ToUpperInvariant(), isAssembly);
+        if (cache.TryGetValue(key, out var cached))
+        {
+            return cached with { Level = level, Quantity = quantity };
+        }
+
         var displayName = BuildDisplayName(model, cfgName);
         var material = isAssembly ? string.Empty : GetMaterialValue(model, cfgName);
         var coatingType = GetPropertyByApply(model, cfgName, "Тип покрытия", configFirst: true);
@@ -235,7 +233,7 @@ public sealed class SolidWorksRoutingMatrixCollector
         var coatingChecked = IsChecked(GetPropertyByApply(model, cfgName, "Покрытие", configFirst: true))
                              || !string.IsNullOrWhiteSpace(coatingType);
 
-        return new RoutingMatrixRow
+        var template = new RoutingMatrixRow
         {
             Level = level,
             Quantity = quantity,
@@ -255,21 +253,29 @@ public sealed class SolidWorksRoutingMatrixCollector
             Engraving = IsChecked(GetPropertyByApply(model, cfgName, "Надпись", configFirst: true)),
             Note = isBoard ? "Плата" : string.Empty
         };
+
+        cache[key] = template;
+        return template;
     }
 
-    private static bool ShouldIncludeComponent(IComponent2 comp, IModelDoc2 model, string cfgName)
+    private static bool ShouldIncludeComponent(
+        IComponent2 comp,
+        IModelDoc2 model,
+        string cfgName,
+        Dictionary<(string Path, string Config), bool> filterCache)
     {
-        try
+        if (IsEnvelopeComponent(comp)) return false;
+
+        var pathKey = (model.GetPathName() ?? model.GetTitle() ?? string.Empty).ToUpperInvariant();
+        var cacheKey = (pathKey, cfgName.ToUpperInvariant());
+        if (filterCache.TryGetValue(cacheKey, out var allowed))
         {
-            if (comp.IsEnvelope()) return false;
-        }
-        catch
-        {
-            // Ignore IsEnvelope errors
+            return allowed;
         }
 
-        if (IsEnvelopeModel(model, cfgName)) return false;
-        return IsAllowedSection(model, cfgName);
+        allowed = !IsEnvelopeModel(model, cfgName) && IsAllowedSection(model, cfgName);
+        filterCache[cacheKey] = allowed;
+        return allowed;
     }
 
     private static bool IsEnvelopeModel(IModelDoc2 model, string cfgName) =>
@@ -343,63 +349,5 @@ public sealed class SolidWorksRoutingMatrixCollector
         }
 
         return 0;
-    }
-
-    private static string GetPropertyByApply(IModelDoc2 model, string cfgName, string propName, bool configFirst)
-    {
-        var ext = model.Extension;
-        if (ext == null) return string.Empty;
-
-        if (configFirst)
-        {
-            if (!string.IsNullOrWhiteSpace(cfgName))
-            {
-                var cfgVal = ReadProp(ext.get_CustomPropertyManager(cfgName), propName);
-                if (!string.IsNullOrWhiteSpace(cfgVal)) return cfgVal;
-            }
-
-            return ReadProp(ext.get_CustomPropertyManager(string.Empty), propName);
-        }
-
-        var globalVal = ReadProp(ext.get_CustomPropertyManager(string.Empty), propName);
-        if (!string.IsNullOrWhiteSpace(globalVal)) return globalVal;
-        return string.IsNullOrWhiteSpace(cfgName)
-            ? string.Empty
-            : ReadProp(ext.get_CustomPropertyManager(cfgName), propName);
-    }
-
-    private static string ReadProp(CustomPropertyManager? mgr, string propName)
-    {
-        if (mgr == null) return string.Empty;
-        try
-        {
-            mgr.Get5(propName, false, out var valOut, out var resolvedVal, out _);
-            if (!string.IsNullOrWhiteSpace(resolvedVal)) return resolvedVal.Trim();
-            if (!string.IsNullOrWhiteSpace(valOut)) return valOut.Trim();
-        }
-        catch
-        {
-            // Ignore property read errors
-        }
-
-        return string.Empty;
-    }
-
-    private static bool IsChecked(string? raw)
-    {
-        var n = NormalizeText(raw);
-        return n is "1" or "true" or "yes" or "x" or "выбран" or "да" or "х";
-    }
-
-    private static string NormalizeText(string? input)
-    {
-        if (string.IsNullOrWhiteSpace(input)) return string.Empty;
-        var t = input.Trim().Replace('\t', ' ').Replace('\u00A0', ' ').Replace('Ё', 'Е').Replace('ё', 'е');
-        while (t.Contains("  ", StringComparison.Ordinal))
-        {
-            t = t.Replace("  ", " ", StringComparison.Ordinal);
-        }
-
-        return t.ToLowerInvariant();
     }
 }
