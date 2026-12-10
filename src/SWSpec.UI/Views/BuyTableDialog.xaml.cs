@@ -18,6 +18,7 @@ public partial class BuyTableDialog : Window
         if (!string.IsNullOrWhiteSpace(windowTitle))
         {
             Title = windowTitle;
+            TxtHeaderTitle.Text = $"Параметры: {windowTitle}";
         }
 
         TxtProjectName.Text = initial.ProjectName;

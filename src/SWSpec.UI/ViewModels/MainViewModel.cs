@@ -1098,6 +1098,10 @@ public class MainViewModel : ViewModelBase
                 ? await _cadBridge.GenerateProductionTableAsync(dialog.ResultMetadata).ConfigureAwait(true)
                 : await _cadBridge.GenerateBuyTableAsync(dialog.ResultMetadata).ConfigureAwait(true);
         }
+        catch (Exception ex)
+        {
+            res = new CadBuyTableResponse(false, $"Ошибка формирования отчёта: {ex.Message}", string.Empty, 0);
+        }
         finally
         {
             IsBusy = false;
@@ -1127,6 +1131,10 @@ public class MainViewModel : ViewModelBase
         try
         {
             res = await _cadBridge.GenerateRoutingMatrixAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            res = new CadBuyTableResponse(false, $"Ошибка формирования таблицы: {ex.Message}", string.Empty, 0);
         }
         finally
         {

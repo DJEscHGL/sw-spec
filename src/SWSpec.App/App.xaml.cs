@@ -68,6 +68,27 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        DispatcherUnhandledException += (_, args) =>
+        {
+            args.Handled = true;
+            try
+            {
+                ThemedMessageDialog.Show(
+                    $"Произошла непредвиденная ошибка:\n{args.Exception.Message}",
+                    "SW-Specification",
+                    ThemedMessageButtons.Ok,
+                    ThemedMessageKind.Error);
+            }
+            catch
+            {
+                MessageBox.Show(
+                    $"Произошла непредвиденная ошибка:\n{args.Exception.Message}",
+                    "SW-Specification",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        };
+
         if (OperatingSystem.IsWindows())
         {
             try { SetCurrentProcessExplicitAppUserModelID("SWSpec.Application"); } catch { }
