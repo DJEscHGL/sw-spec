@@ -385,13 +385,25 @@ public sealed class SolidWorksDrawingUpdater
                                 lowerStyle,
                                 lowerText);
 
-                            if (!setOk && lowerStyle != (int)swBalloonTextContent_e.swBalloonTextCustom && string.IsNullOrEmpty(lowerText))
+                            if (!setOk || !string.Equals(SafeGetBomBalloonText(note, upper: true), targetPosition, StringComparison.Ordinal))
                             {
                                 setOk = note.SetBomBalloonText(
                                     (int)swBalloonTextContent_e.swBalloonTextCustom,
                                     targetPosition,
                                     (int)swBalloonTextContent_e.swBalloonTextCustom,
                                     string.Empty);
+                            }
+
+                            if (!setOk || !string.Equals(SafeGetBomBalloonText(note, upper: true), targetPosition, StringComparison.Ordinal))
+                            {
+                                try
+                                {
+                                    if (note.SetText(targetPosition))
+                                    {
+                                        setOk = true;
+                                    }
+                                }
+                                catch { }
                             }
 
                             if (setOk)
@@ -600,6 +612,13 @@ public sealed class SolidWorksDrawingUpdater
                     entity.GetComponent() is IComponent2 comp)
                 {
                     return comp;
+                }
+
+                if (entityObj is ISilhouetteEdge silEdge &&
+                    silEdge.GetFace() is IEntity faceEntity &&
+                    faceEntity.GetComponent() is IComponent2 silComp)
+                {
+                    return silComp;
                 }
             }
         }

@@ -234,15 +234,38 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
     {
         return Task.Run(() =>
         {
-            using var connector = new SolidWorksConnector();
-            var writer = new SolidWorksPropertyWriter(connector);
-            var res = writer.ApplyFileNameAsProperties(filePaths);
-            return new CadFileNameAsPropResponse(
-                res.Success,
-                res.ErrorMessage,
-                res.UpdatedFiles,
-                res.SkippedNoUnderscore,
-                res.FailedFiles);
+            try
+            {
+                var pipeRes = _pipeClient.TryApplyFileNameAsProperties(filePaths);
+                if (pipeRes != null)
+                {
+                    return new CadFileNameAsPropResponse(
+                        pipeRes.Success,
+                        pipeRes.ErrorMessage,
+                        pipeRes.UpdatedFiles,
+                        pipeRes.SkippedNoUnderscore,
+                        pipeRes.FailedFiles);
+                }
+
+                using var connector = new SolidWorksConnector();
+                var writer = new SolidWorksPropertyWriter(connector);
+                var res = writer.ApplyFileNameAsProperties(filePaths);
+                return new CadFileNameAsPropResponse(
+                    res.Success,
+                    res.ErrorMessage,
+                    res.UpdatedFiles,
+                    res.SkippedNoUnderscore,
+                    res.FailedFiles);
+            }
+            catch (Exception ex)
+            {
+                return new CadFileNameAsPropResponse(
+                    false,
+                    $"Ошибка записи свойств: {ex.Message}",
+                    Array.Empty<string>(),
+                    Array.Empty<string>(),
+                    Array.Empty<(string, string)>());
+            }
         });
     }
 
@@ -258,9 +281,14 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
         {
             try
             {
-                using var connector = new SolidWorksConnector();
-                var collector = new SolidWorksRoutingMatrixCollector(connector);
-                var collected = collector.CollectFromActiveAssembly();
+                var collected = _pipeClient.TryCollectRoutingMatrix();
+                if (collected == null)
+                {
+                    using var connector = new SolidWorksConnector();
+                    var collector = new SolidWorksRoutingMatrixCollector(connector);
+                    collected = collector.CollectFromActiveAssembly();
+                }
+
                 if (!collected.Success)
                 {
                     return new CadBuyTableResponse(false, collected.ErrorMessage, string.Empty, 0);
@@ -283,15 +311,20 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
         });
     }
 
-    private static Task<CadBuyTableResponse> GenerateExcelReportAsync(BuyTableMetadata metadata, bool productionOnly)
+    private Task<CadBuyTableResponse> GenerateExcelReportAsync(BuyTableMetadata metadata, bool productionOnly)
     {
         return Task.Run(() =>
         {
             try
             {
-                using var connector = new SolidWorksConnector();
-                var collector = new SolidWorksBuyTableCollector(connector);
-                var collected = collector.CollectFromActiveAssembly(productionOnly);
+                var collected = _pipeClient.TryCollectBuyTable(productionOnly);
+                if (collected == null)
+                {
+                    using var connector = new SolidWorksConnector();
+                    var collector = new SolidWorksBuyTableCollector(connector);
+                    collected = collector.CollectFromActiveAssembly(productionOnly);
+                }
+
                 if (!collected.Success)
                 {
                     return new CadBuyTableResponse(false, collected.ErrorMessage, string.Empty, 0);

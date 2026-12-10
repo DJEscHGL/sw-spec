@@ -364,6 +364,15 @@ public sealed class AssemblyMergeService
 
     private static string ResolveComponentName(SwComponentSnapshot comp, bool isToolboxItem)
     {
+        if (isToolboxItem &&
+            !string.IsNullOrWhiteSpace(comp.Configuration) &&
+            !IsDefaultConfigurationName(comp.Configuration) &&
+            ContainsCyrillic(comp.Configuration) &&
+            (!ContainsCyrillic(comp.Name) || comp.FileNameAsProductName && !ContainsCyrillic(comp.FileNameWithoutExt)))
+        {
+            return comp.Configuration.Trim();
+        }
+
         if (comp.FileNameAsProductName && !string.IsNullOrWhiteSpace(comp.FileNameWithoutExt))
         {
             return comp.FileNameWithoutExt.Trim();
@@ -382,6 +391,24 @@ public sealed class AssemblyMergeService
         }
 
         return (comp.FileNameWithoutExt ?? string.Empty).Trim();
+    }
+
+    private static bool ContainsCyrillic(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return false;
+        }
+
+        foreach (var ch in text)
+        {
+            if ((ch >= '\u0410' && ch <= '\u044F') || ch == '\u0401' || ch == '\u0451')
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsDefaultConfigurationName(string configuration)

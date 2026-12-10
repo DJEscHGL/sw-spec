@@ -12,6 +12,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Win32;
 using SWSpec.Core.Enums;
 using SWSpec.Core.Models;
+using SWSpec.Core.Services;
 
 namespace SWSpec.SolidWorks;
 
@@ -730,5 +731,162 @@ public sealed class CadPipeClient
             }
         }
         return list;
+    }
+
+    public FileNameAsPropBatchResult? TryApplyFileNameAsProperties(IReadOnlyList<string> filePaths, int timeoutMs = 60000)
+    {
+        if (filePaths == null || filePaths.Count == 0)
+        {
+            return null;
+        }
+
+        var jsonResp = SendPipeCommand(new { cmd = "APPLY_FILENAME_PROPS", filePaths }, timeoutMs);
+        if (string.IsNullOrWhiteSpace(jsonResp))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(jsonResp);
+            var root = doc.RootElement;
+            var ok = GetBool(root, "Ok");
+            var msg = GetString(root, "Message");
+            var updated = GetStringArray(root, "UpdatedFiles");
+            var skipped = GetStringArray(root, "SkippedNoUnderscore");
+            var failed = new List<(string FilePath, string Error)>();
+
+            if (TryGetPropertyIgnoreCase(root, "FailedFiles", out var failArr) && failArr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in failArr.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object) continue;
+                    failed.Add((GetString(item, "FilePath"), GetString(item, "Error")));
+                }
+            }
+
+            return new FileNameAsPropBatchResult
+            {
+                Success = ok,
+                ErrorMessage = msg,
+                UpdatedFiles = updated,
+                SkippedNoUnderscore = skipped,
+                FailedFiles = failed
+            };
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public BuyTableCollectResult? TryCollectBuyTable(bool productionOnly, int timeoutMs = 45000)
+    {
+        var jsonResp = SendPipeCommand(new { cmd = "COLLECT_BUY_TABLE", productionOnly }, timeoutMs);
+        if (string.IsNullOrWhiteSpace(jsonResp))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(jsonResp);
+            var root = doc.RootElement;
+            var ok = GetBool(root, "Ok");
+            if (!ok)
+            {
+                return new BuyTableCollectResult
+                {
+                    Success = false,
+                    ErrorMessage = GetString(root, "Message")
+                };
+            }
+
+            var items = new List<BuyTableItem>();
+            if (TryGetPropertyIgnoreCase(root, "Items", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in arr.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object) continue;
+                    items.Add(new BuyTableItem(GetString(item, "DisplayName"), GetInt(item, "Quantity", 1)));
+                }
+            }
+
+            return new BuyTableCollectResult
+            {
+                Success = true,
+                AssemblyPath = GetString(root, "AssemblyPath"),
+                AssemblyTitle = GetString(root, "AssemblyTitle"),
+                Items = items
+            };
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public RoutingMatrixCollectResult? TryCollectRoutingMatrix(int timeoutMs = 45000)
+    {
+        var jsonResp = SendPipeCommand(new { cmd = "COLLECT_ROUTING_MATRIX" }, timeoutMs);
+        if (string.IsNullOrWhiteSpace(jsonResp))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(jsonResp);
+            var root = doc.RootElement;
+            var ok = GetBool(root, "Ok");
+            if (!ok)
+            {
+                return new RoutingMatrixCollectResult
+                {
+                    Success = false,
+                    ErrorMessage = GetString(root, "Message")
+                };
+            }
+
+            var rows = new List<RoutingMatrixRow>();
+            if (TryGetPropertyIgnoreCase(root, "Rows", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in arr.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object) continue;
+                    rows.Add(new RoutingMatrixRow
+                    {
+                        Level = GetInt(item, "Level"),
+                        DisplayName = GetString(item, "DisplayName"),
+                        Quantity = GetInt(item, "Quantity", 1),
+                        IsAssembly = GetBool(item, "IsAssembly"),
+                        Material = GetString(item, "Material"),
+                        Cutting = GetBool(item, "Cutting"),
+                        Bending = GetBool(item, "Bending"),
+                        Locksmith = GetBool(item, "Locksmith"),
+                        Turning = GetBool(item, "Turning"),
+                        Milling = GetBool(item, "Milling"),
+                        Welding = GetBool(item, "Welding"),
+                        Print3D = GetBool(item, "Print3D"),
+                        AssemblyOp = GetBool(item, "AssemblyOp"),
+                        Coating = GetBool(item, "Coating"),
+                        CoatingType = GetString(item, "CoatingType"),
+                        Engraving = GetBool(item, "Labeling"),
+                        Note = GetString(item, "Note")
+                    });
+                }
+            }
+
+            return new RoutingMatrixCollectResult
+            {
+                Success = true,
+                AssemblyPath = GetString(root, "AssemblyPath"),
+                Rows = rows
+            };
+        }
+        catch
+        {
+            return null;
+        }
     }
 }

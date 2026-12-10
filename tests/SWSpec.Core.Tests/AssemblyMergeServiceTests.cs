@@ -477,4 +477,50 @@ public sealed class AssemblyMergeServiceTests
             r.Name == "Ручка скоба Essentra (Mesan) 287-200" &&
             r.Quantity == "1");
     }
+
+    [Fact]
+    public void Merge_ToolboxFastenerWithFileNameAsProductNameOrEnglishName_ShouldPreferCyrillicConfiguration()
+    {
+        var snapshot = new SwAssemblySnapshot
+        {
+            FilePath = @"C:\CAD\Assembly\Unit.SLDASM",
+            Components = new List<SwComponentSnapshot>
+            {
+                new SwComponentSnapshot
+                {
+                    FilePath              = @"C:\SolidWorks Data\browser\gost\SC GOST 11738_gost.sldprt",
+                    FileNameWithoutExt    = "SC GOST 11738_gost",
+                    Configuration         = "Винт М6х16 ГОСТ 11738-84",
+                    Name                  = "SC GOST 11738_gost",
+                    SectionRaw            = "Стандартные изделия",
+                    Quantity              = 2,
+                    IsToolbox             = true,
+                    FileNameAsProductName = true
+                },
+                new SwComponentSnapshot
+                {
+                    FilePath              = @"C:\SolidWorks Data\browser\gost\Washer 11371_gost.sldprt",
+                    FileNameWithoutExt    = "Washer 11371_gost",
+                    Configuration         = "Шайба С.6 ГОСТ 11371-78",
+                    Name                  = string.Empty,
+                    SectionRaw            = "Стандартные изделия",
+                    Quantity              = 2,
+                    IsToolbox             = true,
+                    FileNameAsProductName = true
+                }
+            }
+        };
+
+        var svc = new AssemblyMergeService();
+        var (merged, _) = svc.MergeFlatRows(Array.Empty<SpecificationRow>(), new StampData(), snapshot);
+
+        merged.Should().ContainSingle(r =>
+            r.Section == SectionType.StandardProducts &&
+            r.Name == "Винт М6х16 ГОСТ 11738-84" &&
+            r.Quantity == "2");
+        merged.Should().ContainSingle(r =>
+            r.Section == SectionType.StandardProducts &&
+            r.Name == "Шайба С.6 ГОСТ 11371-78" &&
+            r.Quantity == "2");
+    }
 }
