@@ -532,10 +532,10 @@ public static class RoutingMatrixExcelWriter
         }
 
         var maxLines = Math.Max(
-            EstimateWrappedLines(displayName, (int)Math.Max(10, nameWidth * 1.05)),
-            EstimateWrappedLines(row.Material, 22));
-        maxLines = Math.Max(maxLines, EstimateWrappedLines(row.CoatingType, 16));
-        maxLines = Math.Max(maxLines, EstimateWrappedLines(row.Note, 18));
+            EstimateWrappedLines(displayName, (int)Math.Max(10, nameWidth * 1.1)),
+            EstimateWrappedLines(row.Material, 29));
+        maxLines = Math.Max(maxLines, EstimateWrappedLines(row.CoatingType, 26));
+        maxLines = Math.Max(maxLines, EstimateWrappedLines(row.Note, 32));
 
         if (maxLines <= 1) return 15.0;
         return maxLines * (emphasize ? 16.5 : 15.5);
