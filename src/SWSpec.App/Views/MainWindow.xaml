@@ -128,12 +128,14 @@
                             ToolTip="Основная надпись (Штамп)">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
-                                <Rectangle Canvas.Left="3" Canvas.Top="4" Width="18" Height="16" RadiusX="1.8" RadiusY="1.8"
-                                           Fill="#1E293B" Stroke="#60A5FA" StrokeThickness="1.6" />
-                                <Rectangle Canvas.Left="9.5" Canvas.Top="13" Width="11.5" Height="7" RadiusX="1" RadiusY="1"
+                                <Rectangle Canvas.Left="4.5" Canvas.Top="3" Width="15" Height="18.5" RadiusX="1.8" RadiusY="1.8"
+                                           Fill="#1E293B" Stroke="#60A5FA" StrokeThickness="1.5" />
+                                <Path Data="M7,7 H17 M7,10.5 H17"
+                                      Stroke="#64748B" StrokeThickness="1.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                <Rectangle Canvas.Left="8.5" Canvas.Top="14.5" Width="11" Height="7" RadiusX="1.2" RadiusY="1.2"
                                            Fill="#166534" Stroke="#34D399" StrokeThickness="1.3" />
-                                <Path Data="M13.5,13 V20 M9.5,16.5 H21"
-                                      Stroke="#FBBF24" StrokeThickness="1.2" />
+                                <Path Data="M13,15.2 V20.8 M9.2,18 H18.8"
+                                      Stroke="#FBBF24" StrokeThickness="1.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -144,11 +146,20 @@
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding ReadAssemblyCommand}"
                             ToolTip="Прочитать из сборки SolidWorks">
-                        <Image Source="pack://application:,,,/SWSpec.UI;component/Assets/Icons/SolidWorks.png"
-                               Width="24" Height="24"
-                               UseLayoutRounding="True"
-                               SnapsToDevicePixels="True"
-                               RenderOptions.BitmapScalingMode="HighQuality" />
+                        <Viewbox Width="24" Height="24">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="M12,2.5 L20.5,7 L12,11.5 L3.5,7 Z"
+                                      Fill="#EF4444" Stroke="#FCA5A5" StrokeThickness="1.2" StrokeLineJoin="Round" />
+                                <Path Data="M3.5,7 L12,11.5 V21.5 L3.5,17 Z"
+                                      Fill="#B91C1C" Stroke="#FCA5A5" StrokeThickness="1.2" StrokeLineJoin="Round" />
+                                <Path Data="M20.5,7 L12,11.5 V21.5 L20.5,17 Z"
+                                      Fill="#7F1D1D" Stroke="#FCA5A5" StrokeThickness="1.2" StrokeLineJoin="Round" />
+                                <Path Fill="#FFFFFF"
+                                      Data="F1M7.96466398239136,12.0174198150635L8.56481647491455,12.3776569366455 9.04705429077148,12.7641038894653 9.04705429077148,13.7101583480835 8.80971527099609,13.445369720459 8.54516410827637,13.2057361602783 8.27456665039063,13.004035949707 8.01908588409424,12.8498849868774 7.71674251556396,12.7231464385986 7.48696088790894,12.6949157714844 7.34183597564697,12.7621002197266 7.29043769836426,12.923168182373 7.34788274765015,13.157642364502 7.51114845275879,13.4148807525635 7.76814079284668,13.7090511322021 8.10978889465332,14.0495920181274 8.5769100189209,14.538782119751 8.93216419219971,15.0162487030029 9.15892219543457,15.5048322677612 9.2178783416748,15.7602767944336 9.2375316619873,16.0289421081543 9.20313930511475,16.3599796295166 9.09996509552002,16.5937175750732 8.93783283233643,16.7412872314453 8.72657012939453,16.8138236999512 8.47146797180176,16.8160972595215 8.17781639099121,16.7528877258301 7.51719522476196,16.4729824066162 6.83843374252319,16.0505886077881 6.53797960281372,15.8125257492065 6.28060960769653,15.565616607666 6.28060960769653,14.5531177520752 6.55498647689819,14.9003868103027 6.8520393371582,15.2019081115723 7.16194152832031,15.4524841308594 7.47486734390259,15.6469163894653 7.7968635559082,15.7824697494507 8.02664470672607,15.8075361251831 8.16421127319336,15.7347717285156 8.20956230163574,15.576831817627 8.13700008392334,15.3011360168457 7.93896484375,15.0033540725708 7.64115619659424,14.674934387207 7.26927375793457,14.3104858398438 6.82596206665039,13.8299379348755 6.51190233230591,13.3687295913696 6.32482719421387,12.9169616699219 6.26246881484985,12.4647312164307 6.2964825630188,12.1532688140869 6.39852333068848,11.9276313781738 6.55914354324341,11.7804470062256 6.7688946723938,11.7043447494507 7.02172946929932,11.695333480835 7.31160163879395,11.7494239807129 7.96466398239136,12.0174198150635z" />
+                                <Path Fill="#FFFFFF"
+                                      Data="F1M13.1933040618896,13.5985727310181L14.2605781555176,13.0339107513428 14.8713121414185,15.7324686050415 14.9053258895874,15.9407033920288 14.9287576675415,16.2209815979004 14.9468984603882,16.2113838195801 15.0345783233643,15.6334342956543 15.8206720352173,12.2085113525391 16.8667812347412,11.655047416687 17.5772895812988,14.3261299133301 17.6143264770508,14.5121994018555 17.6468276977539,14.7766056060791 17.6589221954346,14.770206451416 17.7224140167236,14.2303657531738 18.3210544586182,10.8856353759766 19.3066959381104,10.3641624450684 18.1608123779297,15.50767993927 17.0784225463867,16.0803394317627 16.3588428497314,13.5501089096069 16.2893047332764,13.077486038208 16.2772102355957,13.0838851928711 16.243953704834,13.3838729858398 16.198600769043,13.6348886489868 15.4608821868896,16.9361305236816 14.33314037323,17.5327854156494 13.1933040618896,13.5985727310181z" />
+                            </Canvas>
+                        </Viewbox>
                     </Button>
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
@@ -208,16 +219,16 @@
                             ToolTip="Сформировать ведомость покупных изделий (Excel)">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
-                                <!-- Подложка Excel-листа -->
-                                <Rectangle Canvas.Left="11" Canvas.Top="2.5" Width="10.5" Height="10.5" RadiusX="2" RadiusY="2"
-                                           Fill="#166534" Stroke="#34D399" StrokeThickness="1.3" />
-                                <Path Data="M13.8,5.3 L18.7,10.2 M18.7,5.3 L13.8,10.2"
-                                      Stroke="#ECFDF5" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                                 <!-- Корзина покупных изделий -->
-                                <Path Data="M2.5,5 H5 L7.2,15.2 H17.2 L19.5,10 H6.2"
+                                <Path Data="M2.0,6.5 H4.4 L6.5,16.5 H15.5 L17.2,11.0 H5.3"
                                       Stroke="#60A5FA" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
-                                <Ellipse Canvas.Left="7.3" Canvas.Top="17.5" Width="3" Height="3" Fill="#FBBF24" />
-                                <Ellipse Canvas.Left="14.7" Canvas.Top="17.5" Width="3" Height="3" Fill="#FBBF24" />
+                                <Ellipse Canvas.Left="6.2" Canvas.Top="18.2" Width="3.2" Height="3.2" Fill="#FBBF24" />
+                                <Ellipse Canvas.Left="13.0" Canvas.Top="18.2" Width="3.2" Height="3.2" Fill="#FBBF24" />
+                                <!-- Бейдж Excel с галочкой -->
+                                <Rectangle Canvas.Left="15.2" Canvas.Top="2.0" Width="6.6" Height="6.6" RadiusX="1.4" RadiusY="1.4"
+                                           Fill="#166534" Stroke="#34D399" StrokeThickness="1.1" />
+                                <Path Data="M16.6,5.4 L17.9,6.8 L20.4,3.8"
+                                      Stroke="#ECFDF5" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -227,16 +238,18 @@
                             ToolTip="Сформировать ведомость заказных изделий (Excel)">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
-                                <!-- Подложка Excel-листа -->
-                                <Rectangle Canvas.Left="11" Canvas.Top="2.5" Width="10.5" Height="10.5" RadiusX="2" RadiusY="2"
-                                           Fill="#166534" Stroke="#34D399" StrokeThickness="1.3" />
-                                <Path Data="M13.8,5.3 L18.7,10.2 M18.7,5.3 L13.8,10.2"
-                                      Stroke="#ECFDF5" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                                 <!-- Шестерёнка / заказная деталь -->
-                                <Path Data="M9.5,8.2 L10.7,8.2 L11.1,9.7 A4.3,4.3 0 0,1 12.4,10.4 L13.8,9.7 L14.6,10.5 L13.9,11.9 A4.3,4.3 0 0,1 14.6,13.2 L16.1,13.6 L16.1,14.8 L14.6,15.2 A4.3,4.3 0 0,1 13.9,16.5 L14.6,17.9 L13.8,18.7 L12.4,18 A4.3,4.3 0 0,1 11.1,18.7 L10.7,20.2 L9.5,20.2 L9.1,18.7 A4.3,4.3 0 0,1 7.8,18 L6.4,18.7 L5.6,17.9 L6.3,16.5 A4.3,4.3 0 0,1 5.6,15.2 L4.1,14.8 L4.1,13.6 L5.6,13.2 A4.3,4.3 0 0,1 6.3,11.9 L5.6,10.5 L6.4,9.7 L7.8,10.4 A4.3,4.3 0 0,1 9.1,9.7 Z"
-                                      Fill="#1E3A5F" Stroke="#F59E0B" StrokeThickness="1.4" StrokeLineJoin="Round" />
-                                <Ellipse Canvas.Left="8.3" Canvas.Top="12.4" Width="3.6" Height="3.6"
+                                <Ellipse Canvas.Left="3.6" Canvas.Top="9.0" Width="11.8" Height="11.8"
+                                         Fill="#1E3A5F" Stroke="#F59E0B" StrokeThickness="1.9" />
+                                <Ellipse Canvas.Left="7.4" Canvas.Top="12.8" Width="4.2" Height="4.2"
                                          Fill="#0F172A" Stroke="#FBBF24" StrokeThickness="1.3" />
+                                <Path Data="M15.3,14.9 H16.8 M13.6,19.0 L14.7,20.1 M9.5,20.7 V22.2 M5.4,19.0 L4.3,20.1 M3.7,14.9 H2.2 M5.4,10.8 L4.3,9.7 M9.5,9.1 V7.6 M13.6,10.8 L14.7,9.7"
+                                      Stroke="#F59E0B" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                <!-- Бейдж Excel с галочкой -->
+                                <Rectangle Canvas.Left="15.2" Canvas.Top="2.0" Width="6.6" Height="6.6" RadiusX="1.4" RadiusY="1.4"
+                                           Fill="#166534" Stroke="#34D399" StrokeThickness="1.1" />
+                                <Path Data="M16.6,5.4 L17.9,6.8 L20.4,3.8"
+                                      Stroke="#ECFDF5" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -247,17 +260,17 @@
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <!-- Таблица маршрутов -->
-                                <Rectangle Canvas.Left="2.5" Canvas.Top="3.5" Width="19" Height="17" RadiusX="2" RadiusY="2"
+                                <Rectangle Canvas.Left="3" Canvas.Top="2.5" Width="18" Height="19" RadiusX="1.8" RadiusY="1.8"
                                            Fill="#1E293B" Stroke="#60A5FA" StrokeThickness="1.4" />
                                 <!-- Зелёная шапка Excel -->
-                                <Rectangle Canvas.Left="2.5" Canvas.Top="3.5" Width="19" Height="4.5" RadiusX="1.5" RadiusY="1.5"
+                                <Rectangle Canvas.Left="3" Canvas.Top="2.5" Width="18" Height="4.7" RadiusX="1.5" RadiusY="1.5"
                                            Fill="#166534" Stroke="#34D399" StrokeThickness="1.2" />
                                 <!-- Сетка строк и столбцов -->
-                                <Path Data="M2.5,12.2 H21.5 M2.5,16.4 H21.5 M8.5,8 V20.5 M15,8 V20.5"
-                                      Stroke="#64748B" StrokeThickness="1.1" />
+                                <Path Data="M3.5,12.0 H20.5 M3.5,16.8 H20.5 M9,7.5 V21.0 M15,7.5 V21.0"
+                                      Stroke="#475569" StrokeThickness="1.0" />
                                 <!-- Отметки операций X -->
-                                <Path Data="M10.4,9.3 L13.1,11.2 M13.1,9.3 L10.4,11.2 M16.9,13.4 L19.6,15.3 M19.6,13.4 L16.9,15.3 M10.4,17.5 L13.1,19.4 M13.1,17.5 L10.4,19.4"
-                                      Stroke="#FBBF24" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                <Path Data="M10.8,8.6 L13.2,10.6 M13.2,8.6 L10.8,10.6 M16.8,13.4 L19.2,15.4 M19.2,13.4 L16.8,15.4 M10.8,18.2 L13.2,20.2 M13.2,18.2 L10.8,20.2"
+                                      Stroke="#FBBF24" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                             </Canvas>
                         </Viewbox>
                     </Button>
