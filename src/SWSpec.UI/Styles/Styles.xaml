@@ -432,8 +432,8 @@
         </Setter>
     </Style>
 
-    <!-- Themed ComboBoxItem Style (Unified Modern CAD Dropdown) -->
-    <Style x:Key="Style.ThemedComboBoxItem" TargetType="ComboBoxItem">
+    <!-- Global Theme-Adaptive ComboBoxItem Style -->
+    <Style TargetType="ComboBoxItem">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Combo.Foreground}" />
         <Setter Property="Padding" Value="10,6" />
@@ -448,6 +448,7 @@
                             Background="{TemplateBinding Background}"
                             Padding="{TemplateBinding Padding}"
                             CornerRadius="5"
+                            UseLayoutRounding="True"
                             SnapsToDevicePixels="True">
                         <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
                     </Border>
@@ -465,8 +466,10 @@
         </Setter>
     </Style>
 
-    <!-- Themed ComboBox Style (Dark/Light Unified CAD Popup & Stroked Chevron) -->
-    <Style x:Key="Style.ThemedComboBox" TargetType="ComboBox">
+    <Style x:Key="Style.ThemedComboBoxItem" TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}" />
+
+    <!-- Global Theme-Adaptive ComboBox Style (Unified Modern CAD Dropdown) -->
+    <Style TargetType="ComboBox">
         <Setter Property="Background" Value="{DynamicResource Brush.Combo.Background}" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Combo.Foreground}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Surface.Border}" />
@@ -475,11 +478,10 @@
         <Setter Property="Padding" Value="8,4" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-        <Setter Property="ItemContainerStyle" Value="{StaticResource Style.ThemedComboBoxItem}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ComboBox">
-                    <Grid>
+                    <Grid UseLayoutRounding="True" SnapsToDevicePixels="True">
                         <ToggleButton x:Name="ToggleButton"
                                       Focusable="False"
                                       Cursor="Hand"
@@ -491,24 +493,26 @@
                                             Background="{DynamicResource Brush.Combo.Background}"
                                             BorderBrush="{DynamicResource Brush.Surface.Border}"
                                             BorderThickness="1"
-                                            CornerRadius="6">
+                                            CornerRadius="6"
+                                            UseLayoutRounding="True"
+                                            SnapsToDevicePixels="True">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
                                                 <ColumnDefinition Width="26" />
                                             </Grid.ColumnDefinitions>
-                                            <Viewbox Grid.Column="1" Width="12" Height="12" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                                <Canvas Width="24" Height="24">
-                                                    <Path x:Name="Arrow"
-                                                          Data="M 6,9 L 12,15 L 18,9"
-                                                          Stroke="{DynamicResource Brush.Text.Secondary}"
-                                                          StrokeThickness="2"
-                                                          StrokeStartLineCap="Round"
-                                                          StrokeEndLineCap="Round"
-                                                          StrokeLineJoin="Round"
-                                                          Fill="Transparent" />
-                                                </Canvas>
-                                            </Viewbox>
+                                            <Canvas Grid.Column="1" Width="12" Height="12"
+                                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                    UseLayoutRounding="True" SnapsToDevicePixels="True">
+                                                <Path x:Name="Arrow"
+                                                      Data="M2.5,4.2 L6,7.8 L9.5,4.2"
+                                                      Stroke="{DynamicResource Brush.Text.Secondary}"
+                                                      StrokeThickness="1.6"
+                                                      StrokeStartLineCap="Round"
+                                                      StrokeEndLineCap="Round"
+                                                      StrokeLineJoin="Round"
+                                                      Fill="Transparent" />
+                                            </Canvas>
                                         </Grid>
                                     </Border>
                                     <ControlTemplate.Triggers>
@@ -536,23 +540,26 @@
 
                         <Popup x:Name="Popup"
                                Placement="Bottom"
-                               HorizontalOffset="-8"
-                               VerticalOffset="-4"
+                               HorizontalOffset="-10"
+                               VerticalOffset="-6"
                                IsOpen="{TemplateBinding IsDropDownOpen}"
                                AllowsTransparency="True"
                                Focusable="False"
                                PopupAnimation="Fade">
                             <Grid x:Name="DropDown"
                                   SnapsToDevicePixels="True"
-                                  MinWidth="{TemplateBinding ActualWidth}"
+                                  UseLayoutRounding="True"
                                   MaxHeight="{TemplateBinding MaxDropDownHeight}"
-                                  Margin="8,8,8,10">
+                                  Margin="10,10,10,14">
                                 <Border x:Name="DropDownBorder"
+                                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
                                         Background="{DynamicResource Brush.Combo.PopupBackground}"
                                         BorderBrush="{DynamicResource Brush.Surface.Border}"
                                         BorderThickness="1"
                                         CornerRadius="8"
-                                        Padding="4">
+                                        Padding="4"
+                                        UseLayoutRounding="True"
+                                        SnapsToDevicePixels="True">
                                     <Border.Effect>
                                         <DropShadowEffect BlurRadius="14" ShadowDepth="4" Opacity="0.34" Color="#000000" />
                                     </Border.Effect>
@@ -567,6 +574,8 @@
             </Setter.Value>
         </Setter>
     </Style>
+
+    <Style x:Key="Style.ThemedComboBox" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}" />
 
     <!-- Implicit Themed ContextMenu Style (Dark & Light Unified CAD Dropdown Menu) -->
     <Style TargetType="ContextMenu">
@@ -928,32 +937,33 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="CheckBox">
-                    <StackPanel Orientation="Horizontal" Background="Transparent">
-                        <Border x:Name="checkBoxBorder"
-                                Width="16" Height="16"
-                                CornerRadius="4"
-                                Background="{DynamicResource Brush.Combo.Background}"
-                                BorderBrush="{DynamicResource Brush.Surface.Border}"
-                                BorderThickness="1"
-                                Margin="0,0,8,0"
-                                VerticalAlignment="Center"
-                                SnapsToDevicePixels="True">
-                            <Path x:Name="checkMark"
-                                  Data="M3.5,8.5 L6.5,11.5 L12.5,4.5"
-                                  Stroke="{DynamicResource Brush.Accent.Foreground}"
-                                  StrokeThickness="2"
-                                  StrokeStartLineCap="Round"
-                                  StrokeEndLineCap="Round"
-                                  StrokeLineJoin="Round"
-                                  Visibility="Collapsed" />
-                        </Border>
+                    <StackPanel Orientation="Horizontal" Background="Transparent" UseLayoutRounding="True" SnapsToDevicePixels="True">
+                        <Grid Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center">
+                            <Border x:Name="checkBoxBorder"
+                                    CornerRadius="4"
+                                    Background="{DynamicResource Brush.Combo.Background}"
+                                    BorderBrush="{DynamicResource Brush.Surface.Border}"
+                                    BorderThickness="1"
+                                    UseLayoutRounding="True"
+                                    SnapsToDevicePixels="True" />
+                            <Canvas Width="16" Height="16" IsHitTestVisible="False" UseLayoutRounding="True" SnapsToDevicePixels="True">
+                                <Path x:Name="checkMark"
+                                      Data="M4,8.2 L6.8,11 L12,5.2"
+                                      Stroke="{DynamicResource Brush.Accent.Foreground}"
+                                      StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      Visibility="Collapsed" />
+                            </Canvas>
+                        </Grid>
                         <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                           RecognizesAccessKey="True" />
                     </StackPanel>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="checkBoxBorder" Property="Background" Value="{DynamicResource Brush.Accent}" />
-                            <Setter TargetName="checkBoxBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                            <Setter TargetName="checkBoxBorder" Property="BorderThickness" Value="0" />
                             <Setter TargetName="checkMark" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">

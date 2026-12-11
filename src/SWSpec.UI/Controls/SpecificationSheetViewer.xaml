@@ -119,13 +119,13 @@
                     </Button>
 
                     <Button Style="{StaticResource Style.ToolbarButton}"
-                            Command="{Binding FitToWidthCommand}"
+                            Click="OnFitToWidthClick"
                             ToolTip="По ширине окна">
                         <TextBlock Text="По ширине" FontSize="12" VerticalAlignment="Center" />
                     </Button>
 
                     <Button Style="{StaticResource Style.ToolbarButton}"
-                            Command="{Binding FitToPageCommand}"
+                            Click="OnFitToPageClick"
                             ToolTip="Страница целиком">
                         <TextBlock Text="Вписать" FontSize="12" VerticalAlignment="Center" />
                     </Button>
@@ -142,10 +142,10 @@
                       PreviewMouseWheel="OnSheetPreviewMouseWheel"
                       Padding="24">
             <Grid HorizontalAlignment="Center" VerticalAlignment="Center" UseLayoutRounding="True">
-                <!-- Sibling shadow border behind PaperSheet so VectorSheetCanvas is NEVER rasterized through a shader -->
-                <Border Width="{Binding ActualWidth, ElementName=PaperSheet}"
-                        Height="{Binding ActualHeight, ElementName=PaperSheet}"
-                        Background="#FFFFFF"
+                <!-- Sibling shadow border behind PaperSheet (auto-stretches to Grid/PaperSheet without circular ActualWidth latch) -->
+                <Border Background="#FFFFFF"
+                        HorizontalAlignment="Stretch"
+                        VerticalAlignment="Stretch"
                         IsHitTestVisible="False">
                     <Border.Effect>
                         <DropShadowEffect BlurRadius="14" ShadowDepth="4" Opacity="0.32" Color="#000000" />
