@@ -769,21 +769,68 @@ namespace SWSpec.Installer
             RegisterUninstall(targetDir);
             RegisterFileAssociation(targetDir);
 
-            // Cleanup legacy prototype and redundant scripts
+            // Cleanup obsolete files and redundant scripts from previous versions
+            CleanupObsoleteFiles(targetDir);
+        }
+
+        private static void CleanupObsoleteFiles(string targetDir)
+        {
             string[] legacyFiles = new string[]
             {
+                @"tools\export_pdf.py",
+                @"templates\formats\a4_format.json",
+                @"templates\fonts\GOST-TypeA.ttf",
+                "install_addin.reg", "uninstall_addin.reg",
+                "unregister_addin.bat", "unregister_addin.ps1", "unregister_addin.reg",
                 "run_preview.bat", "run_preview.ps1",
                 "open_logs.bat", "open_logs.ps1",
                 "register_addin.bat", "register_addin.ps1",
-                "install_addin.reg", "uninstall_addin.reg",
                 "SWSpec.bat", "SWSpec.App.ps1", "SWSpec.AddIn.comhost.dll"
             };
+
             foreach (string lf in legacyFiles)
             {
                 try
                 {
                     string full = Path.Combine(targetDir, lf);
-                    if (File.Exists(full)) File.Delete(full);
+                    if (File.Exists(full))
+                    {
+                        FileAttributes attrs = File.GetAttributes(full);
+                        if ((attrs & FileAttributes.ReadOnly) != 0)
+                        {
+                            File.SetAttributes(full, attrs & ~FileAttributes.ReadOnly);
+                        }
+                        File.Delete(full);
+                    }
+                }
+                catch { }
+            }
+
+            string[] stalePatterns = new string[] { "*.pdb", "*.old" };
+            foreach (string pattern in stalePatterns)
+            {
+                try
+                {
+                    foreach (string stale in Directory.GetFiles(targetDir, pattern))
+                    {
+                        try { File.Delete(stale); } catch { }
+                    }
+                }
+                catch { }
+            }
+
+            string[] legacyDirs = new string[] { @"tools", @"templates\formats", @"templates\fonts" };
+            foreach (string ld in legacyDirs)
+            {
+                try
+                {
+                    string fullDir = Path.Combine(targetDir, ld);
+                    if (Directory.Exists(fullDir) &&
+                        Directory.GetFiles(fullDir).Length == 0 &&
+                        Directory.GetDirectories(fullDir).Length == 0)
+                    {
+                        Directory.Delete(fullDir, false);
+                    }
                 }
                 catch { }
             }

@@ -100,8 +100,14 @@ if ($SkipInstaller) {
     if ($LASTEXITCODE -ne 0) { throw "Ошибка публикации SWSpec.Updater." }
 
     Get-ChildItem -Path $stageDir -Filter "*.pdb" -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    $stageFontsDir = Join-Path $stageDir "Fonts"
+    New-Item -ItemType Directory -Path $stageFontsDir -Force | Out-Null
+    Copy-Item -Path (Join-Path $repoRoot "src\SWSpec.UI\Fonts\GOST-TypeA.ttf") -Destination (Join-Path $stageFontsDir "GOST-TypeA.ttf") -Force
     Copy-Item -Path (Join-Path $repoRoot "config") -Destination (Join-Path $stageDir "config") -Recurse -Force
-    Copy-Item -Path (Join-Path $repoRoot "templates") -Destination (Join-Path $stageDir "templates") -Recurse -Force
+    $stageTemplatesDir = Join-Path $stageDir "templates"
+    Copy-Item -Path (Join-Path $repoRoot "templates") -Destination $stageTemplatesDir -Recurse -Force
+    $dupTemplatesFonts = Join-Path $stageTemplatesDir "fonts"
+    if (Test-Path $dupTemplatesFonts) { Remove-Item -Path $dupTemplatesFonts -Recurse -Force }
     $userSettingsPath = Join-Path $stageDir "config\user_settings.json"
     if (Test-Path $userSettingsPath) { Remove-Item $userSettingsPath -Force -ErrorAction SilentlyContinue }
     $profilesPath = Join-Path $stageDir "config\profiles"

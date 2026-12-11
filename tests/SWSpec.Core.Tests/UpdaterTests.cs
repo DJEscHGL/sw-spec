@@ -312,6 +312,87 @@ public sealed class UpdaterTests : IDisposable
         running.Should().NotContain(p => p.Id == Environment.ProcessId);
     }
 
+    [Fact]
+    public async Task UpdateInstaller_InstallAsync_ShouldRemoveObsoleteLegacyFiles_WhilePreservingUserProfilesAndThemes()
+    {
+        var targetDir = CreateTempDirectory();
+        var packageDir = CreateTempDirectory();
+        var zipPath = Path.Combine(packageDir, "update.zip");
+
+        // Создаём устаревшие файлы и каталоги, оставшиеся от старых версий
+        Directory.CreateDirectory(Path.Combine(targetDir, "tools"));
+        File.WriteAllText(Path.Combine(targetDir, "tools", "export_pdf.py"), "# legacy python pdf");
+
+        Directory.CreateDirectory(Path.Combine(targetDir, "templates", "formats"));
+        File.WriteAllText(Path.Combine(targetDir, "templates", "formats", "a4_format.json"), "{}");
+
+        Directory.CreateDirectory(Path.Combine(targetDir, "templates", "fonts"));
+        File.WriteAllText(Path.Combine(targetDir, "templates", "fonts", "GOST-TypeA.ttf"), "DUP_FONT");
+
+        Directory.CreateDirectory(Path.Combine(targetDir, "templates", "tables"));
+        var blankDimsPath = Path.Combine(targetDir, "templates", "tables", "blank_dimensions.json");
+        File.WriteAllText(blankDimsPath, "{\"version\":1}");
+
+        File.WriteAllText(Path.Combine(targetDir, "install_addin.reg"), "REG");
+        File.WriteAllText(Path.Combine(targetDir, "uninstall_addin.reg"), "REG");
+        File.WriteAllText(Path.Combine(targetDir, "unregister_addin.ps1"), "# legacy");
+        File.WriteAllText(Path.Combine(targetDir, "SWSpec.AddIn.comhost.dll"), "OLD_HOST");
+        File.WriteAllText(Path.Combine(targetDir, "SWSpec.pdb"), "OLD_PDB");
+        File.WriteAllText(Path.Combine(targetDir, "SWSpec.Updater.dll.old"), "OLD_UPDATER");
+
+        // Защищаемые пользовательские настройки, профили и темы
+        Directory.CreateDirectory(Path.Combine(targetDir, "config", "profiles"));
+        Directory.CreateDirectory(Path.Combine(targetDir, "config", "themes"));
+        var customProfile = Path.Combine(targetDir, "config", "profiles", "custom_user.json");
+        var customTheme = Path.Combine(targetDir, "config", "themes", "my_theme.json");
+        var userSettings = Path.Combine(targetDir, "config", "user_settings.json");
+        File.WriteAllText(customProfile, "{\"org\":\"Custom\"}");
+        File.WriteAllText(customTheme, "{\"name\":\"MyTheme\"}");
+        File.WriteAllText(userSettings, "{\"theme\":\"MyTheme\"}");
+
+        using (var zipStream = new FileStream(zipPath, FileMode.Create))
+        using (var archive = new ZipArchive(zipStream, ZipArchiveMode.Create))
+        {
+            var entry = archive.CreateEntry("SWSpec.dll");
+            using var w = new StreamWriter(entry.Open());
+            w.Write("NEW_BINARY");
+        }
+
+        var installer = new UpdateInstaller();
+        var options = new CommandLineOptions
+        {
+            TargetDirectory = targetDir,
+            PackagePath = zipPath,
+            CurrentVersion = "2.1.0",
+            NewVersion = "2.2.0",
+            AutoRestart = false,
+            Silent = true,
+            SkipProcessWait = true
+        };
+
+        var result = await installer.InstallAsync(options);
+
+        result.Success.Should().BeTrue();
+        File.Exists(Path.Combine(targetDir, "tools", "export_pdf.py")).Should().BeFalse();
+        Directory.Exists(Path.Combine(targetDir, "tools")).Should().BeFalse();
+        File.Exists(Path.Combine(targetDir, "templates", "formats", "a4_format.json")).Should().BeFalse();
+        Directory.Exists(Path.Combine(targetDir, "templates", "formats")).Should().BeFalse();
+        File.Exists(Path.Combine(targetDir, "templates", "fonts", "GOST-TypeA.ttf")).Should().BeFalse();
+        Directory.Exists(Path.Combine(targetDir, "templates", "fonts")).Should().BeFalse();
+        File.Exists(Path.Combine(targetDir, "install_addin.reg")).Should().BeFalse();
+        File.Exists(Path.Combine(targetDir, "uninstall_addin.reg")).Should().BeFalse();
+        File.Exists(Path.Combine(targetDir, "unregister_addin.ps1")).Should().BeFalse();
+        File.Exists(Path.Combine(targetDir, "SWSpec.AddIn.comhost.dll")).Should().BeFalse();
+        File.Exists(Path.Combine(targetDir, "SWSpec.pdb")).Should().BeFalse();
+        File.Exists(Path.Combine(targetDir, "SWSpec.Updater.dll.old")).Should().BeFalse();
+
+        // Актуальные шаблоны и пользовательские файлы должны остаться нетронутыми
+        File.Exists(blankDimsPath).Should().BeTrue();
+        File.ReadAllText(customProfile).Should().Be("{\"org\":\"Custom\"}");
+        File.ReadAllText(customTheme).Should().Be("{\"name\":\"MyTheme\"}");
+        File.ReadAllText(userSettings).Should().Be("{\"theme\":\"MyTheme\"}");
+    }
+
     #endregion
 
     #region 3. Native Installer & White-Label Safety Tests

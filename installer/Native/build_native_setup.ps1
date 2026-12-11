@@ -149,21 +149,8 @@ $cscArgs = @(
 if ($LASTEXITCODE -ne 0) { throw "Compilation of SWSpec.AddIn.dll failed!" }
 Copy-Item -Path $addinOut -Destination (Join-Path $scriptDir "SWSpec.AddIn.dll") -Force
 
-# 5. Generate Registry Scripts
-Write-Host "Generating Add-In registry scripts..." -ForegroundColor Yellow
-$regProc = Start-Process -FilePath $launcherOut -ArgumentList "--generate-reg" -Wait -PassThru -NoNewWindow
-if ($regProc.ExitCode -ne 0) { throw "Failed to generate registry scripts (exit code $($regProc.ExitCode))" }
-
-# 6. Populate Payload
+# 5. Populate Payload
 Write-Host "Populating installation payload..." -ForegroundColor Yellow
-
-# Emergency Add-In removal scripts (copy only when present outside repo)
-foreach ($unregName in @("unregister_addin.bat", "unregister_addin.ps1", "unregister_addin.reg")) {
-    $unregSrc = Join-Path $rootDir $unregName
-    if (Test-Path $unregSrc) {
-        Copy-Item -Path $unregSrc -Destination (Join-Path $stageDir $unregName) -Force
-    }
-}
 
 # Icon and Fonts
 Copy-Item -Path $icoPath -Destination (Join-Path $stageDir "SWSpec.ico") -Force
@@ -175,16 +162,18 @@ Copy-Item -Path $fontPath -Destination (Join-Path $stageFonts "GOST-TypeA.ttf") 
 $stageConfig = Join-Path $stageDir "config"
 Copy-Item -Path (Join-Path $repoDir "config") -Destination $stageConfig -Recurse -Force
 
-# Templates
+# Templates (exclude duplicate font copy because Fonts\GOST-TypeA.ttf is already shipped at root)
 $stageTemplates = Join-Path $stageDir "templates"
 Copy-Item -Path (Join-Path $repoDir "templates") -Destination $stageTemplates -Recurse -Force
+$stageDupFonts = Join-Path $stageTemplates "fonts"
+if (Test-Path $stageDupFonts) { Remove-Item -Path $stageDupFonts -Recurse -Force }
 
 # Documentation & License
 Copy-Item -Path (Join-Path $repoDir "CHANGELOG.md") -Destination (Join-Path $stageDir "CHANGELOG.md") -Force
 Copy-Item -Path (Join-Path $repoDir "README.md") -Destination (Join-Path $stageDir "README.md") -Force
 Copy-Item -Path (Join-Path $repoDir "LICENSE") -Destination (Join-Path $stageDir "LICENSE") -Force
 
-# 7. Compress Payload into payload.zip (and optional SWSpec_Update.zip)
+# 6. Compress Payload into payload.zip (and optional SWSpec_Update.zip)
 Write-Host "Compressing payload to archive..." -ForegroundColor Yellow
 [System.Reflection.Assembly]::LoadWithPartialName("System.IO.Compression.FileSystem") | Out-Null
 [System.IO.Compression.ZipFile]::CreateFromDirectory($stageDir, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
@@ -212,7 +201,7 @@ if ($CreateUpdateZip) {
     Write-Host "Update package created: $updateZip ($updateSizeMb MB)" -ForegroundColor Green
 }
 
-# 8. Compile SWSpec_Setup.exe (Single-file self-extracting GUI installer)
+# 7. Compile SWSpec_Setup.exe (Single-file self-extracting GUI installer)
 Write-Host "Compiling SWSpec_Setup.exe (v$Version)..." -ForegroundColor Yellow
 $setupCs = Join-Path $scriptDir "SWSpecSetup.cs"
 $versionInfoCs = Join-Path ([System.IO.Path]::GetTempPath()) "SWSpecSetupVersion_$([Guid]::NewGuid().ToString('N').Substring(0,8)).g.cs"
@@ -254,7 +243,7 @@ finally {
 $exeSizeKb = [math]::Round((Get-Item $outExe).Length / 1KB, 1)
 Write-Host "Installer executable created successfully: $outExe ($exeSizeKb KB)" -ForegroundColor Green
 
-# 9. Copy to workspace root when parent directory differs from repo root
+# 8. Copy to workspace root when parent directory differs from repo root
 if ($rootDir -and (Test-Path $rootDir) -and ($rootDir -ne $distDir)) {
     Copy-Item -Path $outExe -Destination $rootExe -Force -ErrorAction SilentlyContinue
     if (Test-Path $rootExe) {
@@ -262,11 +251,11 @@ if ($rootDir -and (Test-Path $rootDir) -and ($rootDir -ne $distDir)) {
     }
 }
 
-# 10. Clean up staging directory and intermediate zip
+# 9. Clean up staging directory and intermediate zip
 Remove-Item -Path $stageDir -Recurse -Force
 Remove-Item -Path $zipPath -Force
 
-# 11. Self-Test / Verification
+# 10. Self-Test / Verification
 if (-not $SkipTest) {
     Write-Host "Running automated silent test installation..." -ForegroundColor Yellow
     $testDir = Join-Path ([System.IO.Path]::GetTempPath()) "SWSpec_TestInstall_$([Guid]::NewGuid().ToString('N').Substring(0,8))"

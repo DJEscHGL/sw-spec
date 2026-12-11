@@ -92,6 +92,36 @@ public sealed record UpdateResult
 /// </summary>
 public sealed class UpdateInstaller
 {
+    /// <summary>Устаревшие относительные пути файлов прошлых версий, подлежащие удалению при обновлении.</summary>
+    private static readonly string[] ObsoleteRelativeFiles =
+    {
+        @"tools\export_pdf.py",
+        @"templates\formats\a4_format.json",
+        @"templates\fonts\GOST-TypeA.ttf",
+        "install_addin.reg",
+        "uninstall_addin.reg",
+        "unregister_addin.bat",
+        "unregister_addin.ps1",
+        "unregister_addin.reg",
+        "run_preview.bat",
+        "run_preview.ps1",
+        "open_logs.bat",
+        "open_logs.ps1",
+        "register_addin.bat",
+        "register_addin.ps1",
+        "SWSpec.bat",
+        "SWSpec.App.ps1",
+        "SWSpec.AddIn.comhost.dll"
+    };
+
+    /// <summary>Каталоги прежних версий, удаляемые если они опустели после очистки устаревших файлов.</summary>
+    private static readonly string[] ObsoleteRelativeDirectories =
+    {
+        @"tools",
+        @"templates\formats",
+        @"templates\fonts"
+    };
+
     /// <summary>Список имен COM-бинарных файлов, требующих перерегистрации надстройки при изменении.</summary>
     private static readonly HashSet<string> ComBinaryNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -317,7 +347,8 @@ public sealed class UpdateInstaller
             }
         }
 
-        // 5. Очистка временного бэкапа и старых папок _backup_* из каталога программы
+        // 5. Очистка устаревших файлов прошлых версий, временного бэкапа и папок _backup_*
+        CleanupObsoleteFiles(targetDir);
         CleanupBackups(targetDir, backupDir);
         UpdateUninstallRegistryMetadata(targetDir, options.NewVersion);
 
@@ -349,6 +380,76 @@ public sealed class UpdateInstaller
             skippedWhiteLabelCount,
             registeredOk,
             restarted);
+    }
+
+    /// <summary>
+    /// Удаляет устаревшие файлы и опустевшие подкаталоги предыдущих версий из каталога установки,
+    /// не затрагивая пользовательские профили, темы и настройки White-Label.
+    /// </summary>
+    public static int CleanupObsoleteFiles(string targetDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(targetDirectory) || !Directory.Exists(targetDirectory))
+        {
+            return 0;
+        }
+
+        int removedCount = 0;
+
+        foreach (var relPath in ObsoleteRelativeFiles)
+        {
+            var fullPath = Path.Combine(targetDirectory, relPath);
+            if (!File.Exists(fullPath))
+            {
+                continue;
+            }
+
+            try
+            {
+                var attrs = File.GetAttributes(fullPath);
+                if (attrs.HasFlag(FileAttributes.ReadOnly))
+                {
+                    File.SetAttributes(fullPath, attrs & ~FileAttributes.ReadOnly);
+                }
+                File.Delete(fullPath);
+                removedCount++;
+            }
+            catch
+            {
+                // Не прерываем обновление, если устаревший файл временно заблокирован ОС.
+            }
+        }
+
+        foreach (var pattern in new[] { "*.pdb", "*.old" })
+        {
+            try
+            {
+                foreach (var staleFile in Directory.EnumerateFiles(targetDirectory, pattern, SearchOption.TopDirectoryOnly))
+                {
+                    try
+                    {
+                        File.Delete(staleFile);
+                        removedCount++;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+
+        foreach (var relDir in ObsoleteRelativeDirectories)
+        {
+            var fullDir = Path.Combine(targetDirectory, relDir);
+            try
+            {
+                if (Directory.Exists(fullDir) && !Directory.EnumerateFileSystemEntries(fullDir).Any())
+                {
+                    Directory.Delete(fullDir, recursive: false);
+                }
+            }
+            catch { }
+        }
+
+        return removedCount;
     }
 
     private static void CleanupBackups(string targetDir, string tempBackupDir)
