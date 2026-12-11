@@ -14,8 +14,8 @@
 
     <!-- White-Label & Assembly Metadata -->
     <Product>SW-Specification</Product>
-    <Company>Open Source Community</Company>
-    <Authors>SW-Specification Contributors</Authors>
+    <Company>DJEsc</Company>
+    <Authors>DJEsc</Authors>
     <Description>Современный инструмент создания и управления спецификациями для SolidWorks 2020-2026+</Description>
     <Copyright>Copyright © 2026</Copyright>
     <RepositoryUrl>https://github.com/DJEscHGL/sw-spec.git</RepositoryUrl>

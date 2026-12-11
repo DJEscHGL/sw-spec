@@ -319,6 +319,7 @@ public sealed class UpdateInstaller
 
         // 5. Очистка временного бэкапа и старых папок _backup_* из каталога программы
         CleanupBackups(targetDir, backupDir);
+        UpdateUninstallRegistryMetadata(targetDir, options.NewVersion);
 
         // 6. Автоматический перезапуск приложения при наличии флага --auto-restart
         bool restarted = false;
@@ -369,6 +370,40 @@ public sealed class UpdateInstaller
                 {
                     try { Directory.Delete(legacyDir, recursive: true); } catch { }
                 }
+            }
+        }
+        catch { }
+    }
+
+    private static void UpdateUninstallRegistryMetadata(string targetDir, string? newVersion)
+    {
+        try
+        {
+            using var baseKey = Microsoft.Win32.RegistryKey.OpenBaseKey(
+                Microsoft.Win32.RegistryHive.CurrentUser,
+                Microsoft.Win32.RegistryView.Registry64);
+            using var key = baseKey.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\SWSpec", writable: true);
+            if (key == null)
+            {
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(newVersion))
+            {
+                key.SetValue("DisplayVersion", newVersion.Trim().TrimStart('v', 'V'), Microsoft.Win32.RegistryValueKind.String);
+            }
+
+            key.SetValue("Publisher", "DJEsc", Microsoft.Win32.RegistryValueKind.String);
+
+            var ico = Path.Combine(targetDir, "SWSpec.ico");
+            var exe = Path.Combine(targetDir, "SWSpec.exe");
+            if (File.Exists(ico))
+            {
+                key.SetValue("DisplayIcon", ico, Microsoft.Win32.RegistryValueKind.String);
+            }
+            else if (File.Exists(exe))
+            {
+                key.SetValue("DisplayIcon", exe, Microsoft.Win32.RegistryValueKind.String);
             }
         }
         catch { }

@@ -1118,9 +1118,11 @@ namespace SWSpec.Installer
                     {
                         key.SetValue("DisplayName", AppTitle, RegistryValueKind.String);
                         key.SetValue("DisplayVersion", AppVersion, RegistryValueKind.String);
+                        key.SetValue("Publisher", "DJEsc", RegistryValueKind.String);
                         key.SetValue("InstallLocation", targetDir, RegistryValueKind.String);
                         key.SetValue("UninstallString", "\"" + unExe + "\"", RegistryValueKind.String);
-                        if (File.Exists(ico)) key.SetValue("DisplayIcon", ico, RegistryValueKind.String);
+                        string exe = Path.Combine(targetDir, "SWSpec.exe");
+                        key.SetValue("DisplayIcon", File.Exists(ico) ? ico : exe, RegistryValueKind.String);
                         key.SetValue("NoModify", 1, RegistryValueKind.DWord);
                         key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
                     }
