@@ -99,7 +99,7 @@ public sealed class PositionNumberingService
 
         foreach (var row in section.Rows)
         {
-            if (row.Kind != RowKind.Component)
+            if (row.Kind != RowKind.Component || !row.Section.UsesPositionNumbers() || IsAssemblyDrawingRow(row))
             {
                 if (row.Kind != RowKind.Reserve)
                 {
@@ -185,6 +185,14 @@ public sealed class PositionNumberingService
         }
 
         return nextPos;
+    }
+
+    private static bool IsAssemblyDrawingRow(SpecificationRow row)
+    {
+        var name = (row.Name ?? string.Empty).Trim();
+        var desig = (row.Designation ?? string.Empty).Trim();
+        return string.Equals(name, "Сборочный чертеж", StringComparison.OrdinalIgnoreCase) &&
+               (desig.EndsWith("СБ", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(row.Quantity));
     }
 
     /// <summary>

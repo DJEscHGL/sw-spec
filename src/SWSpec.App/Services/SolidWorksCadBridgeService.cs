@@ -136,58 +136,18 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
         string outputPdfPath,
         string languageCode)
     {
-        var exportScript = ResolveExportPdfScriptPath();
-        if (string.IsNullOrWhiteSpace(exportScript) || !File.Exists(exportScript))
-        {
-            return (false, "Не найден скрипт генерации PDF (tools/export_pdf.py).");
-        }
-
-        var tempDir = Path.Combine(Path.GetTempPath(), "swspec_preview_render");
-        Directory.CreateDirectory(tempDir);
-        var liveJson = Path.Combine(tempDir, "export_live.json");
-        var tmpPdf = Path.Combine(tempDir, "export_out.pdf");
-        try { if (File.Exists(tmpPdf)) File.Delete(tmpPdf); } catch { }
-
         try
         {
-            _serializer.SaveToFile(document, liveJson, createBackup: false);
-
-            var pyExe = FindPythonExecutable();
-            var lang = string.IsNullOrWhiteSpace(languageCode) ? "ru-RU" : languageCode;
-            var psi = new ProcessStartInfo
-            {
-                FileName = pyExe,
-                Arguments = $"\"{exportScript}\" --out \"{tmpPdf}\" --lang {lang} --data \"{liveJson}\"",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardError = true,
-                RedirectStandardOutput = true
-            };
-
-            using var proc = Process.Start(psi);
-            if (proc == null)
-            {
-                return (false, "Не удалось запустить процесс Python для экспорта PDF.");
-            }
-
-            var stderr = proc.StandardError.ReadToEnd();
-            proc.WaitForExit(30000);
-
-            if (!File.Exists(tmpPdf))
-            {
-                return (false, string.IsNullOrWhiteSpace(stderr) ? "Генерация PDF не создала выходной файл." : stderr.Trim());
-            }
-
-            File.Copy(tmpPdf, outputPdfPath, overwrite: true);
+            NativePdfExporter.Export(document, outputPdfPath);
             return (true, null);
         }
         catch (IOException ex)
         {
-            return (false, $"Не удалось перезаписать файл PDF (возможно, он открыт в другой программе): {ex.Message}");
+            return (false, $"Не удалось записать файл PDF (возможно, он открыт в другой программе): {ex.Message}");
         }
         catch (Exception ex)
         {
-            return (false, ex.Message);
+            return (false, $"Ошибка экспорта PDF: {ex.Message}");
         }
     }
 

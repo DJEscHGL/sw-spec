@@ -118,4 +118,49 @@ public sealed class PositionNumberingServiceTests
         row2.PositionNumber.Should().Be(3);      // Пропустила занятую замком позицию 2
         lockedAt2.PositionNumber.Should().Be(2); // Осталась на 2
     }
+
+    [Fact]
+    public void NumberSection_ShouldNeverNumberAssemblyDrawingRowEvenIfMisplaced()
+    {
+        var section = new SpecificationSection(SectionType.Parts);
+        var drawingRow = SpecificationRow.CreateComponent(
+            SectionType.Parts,
+            format: "А3",
+            designation: "233.02.08.100СБ",
+            name: "Сборочный чертеж",
+            quantity: "");
+        var partRow = SpecificationRow.CreateComponent(SectionType.Parts, name: "Втулка", quantity: "2");
+
+        section.Rows.AddRange(new[] { drawingRow, partRow });
+
+        var next = _numbering.NumberSection(section, startPosition: 1);
+
+        drawingRow.PositionNumber.Should().BeNull();
+        drawingRow.Position.Should().BeEmpty();
+        partRow.PositionNumber.Should().Be(1);
+        next.Should().Be(2);
+    }
+
+    [Fact]
+    public void PdfImageDocumentWriter_ShouldCreateValidPdf14File()
+    {
+        var tmpPdf = Path.Combine(Path.GetTempPath(), $"swspec_pdf_test_{Guid.NewGuid():N}.pdf");
+        try
+        {
+            var fakeJpeg = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0xFF, 0xD9 };
+            PdfImageDocumentWriter.WriteA4JpegPages(tmpPdf, new[] { (fakeJpeg, 2480, 3508) });
+
+            File.Exists(tmpPdf).Should().BeTrue();
+            var content = System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(tmpPdf));
+            content.Should().StartWith("%PDF-1.4");
+            content.Should().Contain("/Type /Page");
+            content.Should().Contain("/MediaBox [0 0 595.22 842]");
+            content.Should().Contain("/Count 1");
+            content.TrimEnd().Should().EndWith("%%EOF");
+        }
+        finally
+        {
+            if (File.Exists(tmpPdf)) File.Delete(tmpPdf);
+        }
+    }
 }
