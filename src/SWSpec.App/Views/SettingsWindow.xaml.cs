@@ -90,15 +90,16 @@ public partial class SettingsWindow : Window
         var ver = OwnerViewModel?.CurrentAppVersion ?? MainViewModel.GetCurrentAppVersion();
 
         Title = loc.GetString("Settings.Title", "Настройки");
+        TxtSettingsHeader.Text = Title;
         TxtAppearanceSection.Text = loc.GetString("Settings.AppearanceSection", "Оформление");
-        TxtThemeLabel.Text = loc.GetString("Settings.ThemeLabel", "Цветовая тема:");
+        TxtThemeLabel.Text = loc.GetString("Settings.ThemeLabel", "Цветовая тема интерфейса и пользовательские палитры");
         BtnOpenThemesFolder.Content = loc.GetString("Settings.ThemesFolder", "Папка тем");
-        TxtLanguageLabel.Text = loc.GetString("Settings.LanguageLabel", "Язык интерфейса:");
+        TxtLanguageLabel.Text = loc.GetString("Settings.LanguageLabel", "Язык интерфейса");
         RadioLangRu.Content = loc.GetString("Settings.LangRu", "Русский");
         RadioLangEn.Content = loc.GetString("Settings.LangEn", "English");
-        TxtUpdatesSection.Text = loc.GetString("Settings.UpdatesSection", "Обновления");
+        TxtUpdatesSection.Text = loc.GetString("Settings.UpdatesSection", "Автоматическая проверка обновлений");
         TxtCurrentVersion.Text = string.Format(loc.GetString("Settings.CurrentVersionFmt", "Текущая версия: v{0}"), ver);
-        ChkAutoUpdates.Content = loc.GetString("Settings.AutoCheckUpdates", "Проверять обновления при запуске");
+        TxtAutoUpdatesLabel.Text = loc.GetString("Settings.AutoCheckUpdates", "Проверять обновления при запуске программы");
         TxtCheckUpdates.Text = loc.GetString("Settings.CheckNow", "Проверить обновления");
         BtnInstallUpdate.Content = loc.GetString("Settings.InstallUpdate", "Установить");
         BtnClose.Content = loc.GetString("Settings.Close", "Закрыть");

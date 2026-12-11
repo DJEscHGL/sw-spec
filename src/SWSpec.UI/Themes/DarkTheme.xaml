@@ -55,9 +55,38 @@
   <SolidColorBrush x:Key="Brush.WinUI.ControlStrokeBottom" Color="#3A000000" />
   <SolidColorBrush x:Key="Brush.WinUI.SubtleFillHover" Color="#14FFFFFF" />
   <SolidColorBrush x:Key="Brush.WinUI.SubtleFillPressed" Color="#0CFFFFFF" />
+  <SolidColorBrush x:Key="Brush.WinUI.ComboItemHover" Color="#323846" />
   <SolidColorBrush x:Key="Brush.WinUI.TextBoxBottomBorder" Color="#50FFFFFF" />
-  <SolidColorBrush x:Key="Brush.WinUI.SuccessSubtle" Color="#2422C55E" />
-  <SolidColorBrush x:Key="Brush.WinUI.DangerSubtle" Color="#24EF4444" />
+  <SolidColorBrush x:Key="Brush.WinUI.SuccessSubtle" Color="#2822C55E" />
+  <SolidColorBrush x:Key="Brush.WinUI.DangerSubtle" Color="#28EF4444" />
+
+  <!-- Adaptive Semantic Icon Palette (Dark) -->
+  <SolidColorBrush x:Key="Brush.Icon.PrimaryStroke" Color="#CBD5E1" />
+  <SolidColorBrush x:Key="Brush.Icon.GridStroke" Color="#64748B" />
+  <SolidColorBrush x:Key="Brush.Icon.SurfaceFill" Color="#1E293B" />
+  <SolidColorBrush x:Key="Brush.Icon.Accent" Color="#60A5FA" />
+  <SolidColorBrush x:Key="Brush.Icon.AccentFill" Color="#1E3A5F" />
+  <SolidColorBrush x:Key="Brush.Icon.Success" Color="#22C55E" />
+  <SolidColorBrush x:Key="Brush.Icon.SuccessSolid" Color="#16A34A" />
+  <SolidColorBrush x:Key="Brush.Icon.SuccessFill" Color="#14532D" />
+  <SolidColorBrush x:Key="Brush.Icon.Warning" Color="#FBBF24" />
+  <SolidColorBrush x:Key="Brush.Icon.WarningFill" Color="#78350F" />
+  <SolidColorBrush x:Key="Brush.Icon.Danger" Color="#F87171" />
+  <SolidColorBrush x:Key="Brush.Icon.DangerFill" Color="#450A0A" />
+  <SolidColorBrush x:Key="Brush.Icon.Orange" Color="#FB923C" />
+  <SolidColorBrush x:Key="Brush.Icon.OrangeFill" Color="#7C2D12" />
+  <SolidColorBrush x:Key="Brush.Icon.MetalLight" Color="#E2E8F0" />
+  <SolidColorBrush x:Key="Brush.Icon.MetalMid" Color="#94A3B8" />
+  <SolidColorBrush x:Key="Brush.Icon.MetalDark" Color="#334155" />
+  <SolidColorBrush x:Key="Brush.Icon.CubeTop" Color="#FBBF24" />
+  <SolidColorBrush x:Key="Brush.Icon.CubeLeft" Color="#D97706" />
+  <SolidColorBrush x:Key="Brush.Icon.CubeRight" Color="#92400E" />
+  <SolidColorBrush x:Key="Brush.Icon.CubeEdge" Color="#FDE68A" />
+  <SolidColorBrush x:Key="Brush.Icon.SwTop" Color="#EF4444" />
+  <SolidColorBrush x:Key="Brush.Icon.SwLeft" Color="#B91C1C" />
+  <SolidColorBrush x:Key="Brush.Icon.SwRight" Color="#7F1D1D" />
+  <SolidColorBrush x:Key="Brush.Icon.SwEdge" Color="#FCA5A5" />
+  <SolidColorBrush x:Key="Brush.Icon.OnColor" Color="#FFFFFF" />
 
   <!-- Sheet Vector Preview 1:1 Palette -->
   <SolidColorBrush x:Key="Brush.Sheet.Background" Color="#121212" />

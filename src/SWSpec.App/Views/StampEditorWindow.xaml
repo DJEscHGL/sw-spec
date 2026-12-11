@@ -67,7 +67,7 @@
                     <Button Grid.Column="1"
                             Content="Применить"
                             Command="{Binding ApplyProfileCommand}"
-                            Style="{StaticResource Style.ToolbarButton}"
+                            Style="{StaticResource Style.SecondaryButton}"
                             Padding="12,5"
                             Margin="0,0,12,0" />
                     <TextBox Grid.Column="2"
@@ -78,7 +78,7 @@
                     <Button Grid.Column="3"
                             Content="Сохранить профиль"
                             Command="{Binding SaveAsProfileCommand}"
-                            Style="{StaticResource Style.ToolbarButton}"
+                            Style="{StaticResource Style.SecondaryButton}"
                             Padding="10,5" />
                 </Grid>
                 <TextBlock Text="{Binding StatusMessage}"
@@ -209,12 +209,12 @@
             <Button DockPanel.Dock="Left"
                     Content="Очистить фамилии"
                     Command="{Binding ClearPersonalFieldsCommand}"
-                    Style="{StaticResource Style.ToolbarButton}"
+                    Style="{StaticResource Style.SecondaryButton}"
                     Padding="12,6" />
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                 <Button Content="Отмена"
                         IsCancel="True"
-                        Style="{StaticResource Style.ToolbarButton}"
+                        Style="{StaticResource Style.SecondaryButton}"
                         Padding="16,6"
                         Margin="0,0,8,0" />
                 <Button Content="Применить"

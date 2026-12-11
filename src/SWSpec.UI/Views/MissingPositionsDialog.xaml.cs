@@ -42,7 +42,6 @@ public partial class MissingPositionsDialog : Window
         int unchanged,
         bool showOverExternal)
     {
-        var isDark = ThemeManager.Instance.CurrentTheme != AppTheme.Light;
         var loc = LocalizationManager.Instance;
         var isRu = !string.Equals(loc.CurrentLanguage, "en-US", StringComparison.OrdinalIgnoreCase);
 
@@ -63,9 +62,8 @@ public partial class MissingPositionsDialog : Window
             }
         }
 
-        var bc = new BrushConverter();
-        IconBadge.Background = (Brush)bc.ConvertFromString(isDark ? "#3B2F13" : "#FEF3C7")!;
-        IconGlyph.Stroke = (Brush)bc.ConvertFromString(isDark ? "#FBBF24" : "#D97706")!;
+        IconBadge.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "Brush.Icon.WarningFill");
+        IconGlyph.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Brush.Icon.Warning");
 
         var drawingLeaf = string.IsNullOrWhiteSpace(drawingPath) ? "drawing.slddrw" : Path.GetFileName(drawingPath);
         Title = loc.GetString("Dialogs.MissingPosTitle", isRu ? "Непроставленные позиции на чертеже" : "Unplaced Drawing Positions");

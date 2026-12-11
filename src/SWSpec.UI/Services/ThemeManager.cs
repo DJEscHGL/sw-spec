@@ -312,13 +312,13 @@ public sealed class ThemeManager
             SetIfMissing("Brush.Text.Muted", textMuted);
             SetIfMissing("Brush.Accent.Hover", Blend(accent, isDark ? Colors.White : Colors.Black, 0.16));
             SetIfMissing("Brush.Accent.Foreground", autoAccentFg);
-            SetIfMissing("Brush.Toolbar.Background", surfaceBg);
+            SetIfMissing("Brush.Toolbar.Background", isDark ? surfaceBg : Blend(windowBg, Colors.White, 0.45));
             SetIfMissing("Brush.Button.Hover", Blend(surfaceBg, isDark ? Colors.White : Colors.Black, isDark ? 0.08 : 0.06));
             SetIfMissing("Brush.Tab.ActiveBackground", surfaceBg);
             SetIfMissing("Brush.Tab.ActiveForeground", textPrimary);
-            SetIfMissing("Brush.Tab.InactiveBackground", windowBg);
+            SetIfMissing("Brush.Tab.InactiveBackground", isDark ? windowBg : Blend(windowBg, border, 0.35));
             SetIfMissing("Brush.Tab.InactiveForeground", textSecondary);
-            SetIfMissing("Brush.Combo.Background", isDark ? Blend(surfaceBg, Colors.White, 0.05) : Blend(surfaceBg, Colors.White, 0.7));
+            SetIfMissing("Brush.Combo.Background", isDark ? Blend(surfaceBg, Colors.White, 0.05) : surfaceBg);
             SetIfMissing("Brush.Combo.Foreground", textPrimary);
             SetIfMissing("Brush.Combo.PopupBackground", surfaceBg);
             SetIfMissing("Brush.Table.Background", surfaceBg);
@@ -333,7 +333,7 @@ public sealed class ThemeManager
             SetIfMissing("Brush.Table.SectionRowForeground", isDark ? Blend(accent, Colors.White, 0.40) : Blend(accent, Colors.Black, 0.25));
             SetIfMissing("Brush.Table.RowNumBackground", Blend(surfaceBg, windowBg, 0.35));
             SetIfMissing("Brush.Table.RowNumForeground", textSecondary);
-            SetIfMissing("Brush.StatusBar.Background", isDark ? Blend(windowBg, Colors.Black, 0.18) : Blend(surfaceBg, border, 0.35));
+            SetIfMissing("Brush.StatusBar.Background", isDark ? Blend(windowBg, Colors.Black, 0.18) : Blend(windowBg, border, 0.25));
             SetIfMissing("Brush.StatusBar.Foreground", textPrimary);
             SetIfMissing("Brush.Danger", danger);
             SetIfMissing("Brush.Sheet.Background", isDark ? Blend(windowBg, Colors.Black, 0.32) : Color.FromRgb(0x9E, 0x9E, 0x9E));
@@ -341,6 +341,8 @@ public sealed class ThemeManager
 
         // Производные WinUI 3 Fluent 2 токены (работают для абсолютно любой темы, включая кастомные)
         Color comboBg = GetColor("Brush.Combo.Background", surfaceBg);
+        Color popupBg = GetColor("Brush.Combo.PopupBackground", surfaceBg);
+        Color toolbarBg = GetColor("Brush.Toolbar.Background", surfaceBg);
         Color btnHover = GetColor("Brush.Button.Hover", Blend(comboBg, isDark ? Colors.White : Colors.Black, 0.08));
 
         SetIfMissing("Brush.WinUI.CardBackground", surfaceBg);
@@ -349,13 +351,60 @@ public sealed class ThemeManager
         SetIfMissing("Brush.WinUI.ControlFill", comboBg);
         SetIfMissing("Brush.WinUI.ControlFillHover", btnHover);
         SetIfMissing("Brush.WinUI.ControlFillPressed", Blend(comboBg, windowBg, 0.45));
-        SetIfMissing("Brush.WinUI.ControlStroke", isDark ? Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x18, 0x00, 0x00, 0x00));
-        SetIfMissing("Brush.WinUI.ControlStrokeBottom", isDark ? Color.FromArgb(0x45, 0x00, 0x00, 0x00) : Color.FromArgb(0x32, 0x00, 0x00, 0x00));
+        SetIfMissing("Brush.WinUI.ControlStroke", isDark ? Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x20, 0x00, 0x00, 0x00));
+        SetIfMissing("Brush.WinUI.ControlStrokeBottom", isDark ? Color.FromArgb(0x45, 0x00, 0x00, 0x00) : Color.FromArgb(0x1A, 0x00, 0x00, 0x00));
         SetIfMissing("Brush.WinUI.SubtleFillHover", isDark ? Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x0E, 0x00, 0x00, 0x00));
         SetIfMissing("Brush.WinUI.SubtleFillPressed", isDark ? Color.FromArgb(0x0E, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x18, 0x00, 0x00, 0x00));
+        SetIfMissing("Brush.WinUI.ComboItemHover", Blend(popupBg, isDark ? Colors.White : Colors.Black, isDark ? 0.08 : 0.06));
         SetIfMissing("Brush.WinUI.TextBoxBottomBorder", Blend(border, textSecondary, 0.35));
-        SetIfMissing("Brush.WinUI.SuccessSubtle", Color.FromArgb(isDark ? (byte)0x26 : (byte)0x22, success.R, success.G, success.B));
-        SetIfMissing("Brush.WinUI.DangerSubtle", Color.FromArgb(isDark ? (byte)0x26 : (byte)0x22, danger.R, danger.G, danger.B));
+        SetIfMissing("Brush.WinUI.SuccessSubtle", Color.FromArgb(isDark ? (byte)0x28 : (byte)0x24, success.R, success.G, success.B));
+        SetIfMissing("Brush.WinUI.DangerSubtle", Color.FromArgb(isDark ? (byte)0x28 : (byte)0x24, danger.R, danger.G, danger.B));
+
+        // Адаптивная семантическая палитра иконок (все иконки автоматически подстраиваются под тему)
+        Color iconAccent = EnsureStrokeContrast(accent, toolbarBg, isDark);
+        Color iconSuccess = EnsureStrokeContrast(success, toolbarBg, isDark);
+        Color iconDanger = EnsureStrokeContrast(danger, toolbarBg, isDark);
+        Color iconWarning = isDark ? Color.FromRgb(0xFB, 0xBF, 0x24) : Color.FromRgb(0xD9, 0x77, 0x06);
+        Color iconOrange = isDark ? Color.FromRgb(0xFB, 0x92, 0x3C) : Color.FromRgb(0xEA, 0x58, 0x0C);
+
+        SetIfMissing("Brush.Icon.PrimaryStroke", Blend(textPrimary, surfaceBg, isDark ? 0.14 : 0.12));
+        SetIfMissing("Brush.Icon.GridStroke", Blend(textMuted, surfaceBg, 0.08));
+        SetIfMissing("Brush.Icon.SurfaceFill", Blend(surfaceBg, textPrimary, isDark ? 0.08 : 0.05));
+        SetIfMissing("Brush.Icon.Accent", iconAccent);
+        SetIfMissing("Brush.Icon.AccentFill", Blend(surfaceBg, iconAccent, isDark ? 0.24 : 0.18));
+        SetIfMissing("Brush.Icon.Success", iconSuccess);
+        SetIfMissing("Brush.Icon.SuccessSolid", Color.FromRgb(0x16, 0xA3, 0x4A));
+        SetIfMissing("Brush.Icon.SuccessFill", Blend(surfaceBg, iconSuccess, isDark ? 0.22 : 0.16));
+        SetIfMissing("Brush.Icon.Warning", iconWarning);
+        SetIfMissing("Brush.Icon.WarningFill", Blend(surfaceBg, Color.FromRgb(0xF5, 0x9E, 0x0B), isDark ? 0.24 : 0.18));
+        SetIfMissing("Brush.Icon.Danger", iconDanger);
+        SetIfMissing("Brush.Icon.DangerFill", Blend(surfaceBg, iconDanger, isDark ? 0.22 : 0.16));
+        SetIfMissing("Brush.Icon.Orange", iconOrange);
+        SetIfMissing("Brush.Icon.OrangeFill", Blend(surfaceBg, iconOrange, isDark ? 0.22 : 0.18));
+        SetIfMissing("Brush.Icon.MetalLight", isDark ? Color.FromRgb(0xE2, 0xE8, 0xF0) : Color.FromRgb(0x94, 0xA3, 0xB8));
+        SetIfMissing("Brush.Icon.MetalMid", isDark ? Color.FromRgb(0x94, 0xA3, 0xB8) : Color.FromRgb(0xCB, 0xD5, 0xE1));
+        SetIfMissing("Brush.Icon.MetalDark", isDark ? Color.FromRgb(0x33, 0x41, 0x55) : Color.FromRgb(0x47, 0x55, 0x69));
+        SetIfMissing("Brush.Icon.CubeTop", Color.FromRgb(0xFB, 0xBF, 0x24));
+        SetIfMissing("Brush.Icon.CubeLeft", Color.FromRgb(0xD9, 0x77, 0x06));
+        SetIfMissing("Brush.Icon.CubeRight", isDark ? Color.FromRgb(0x92, 0x40, 0x0E) : Color.FromRgb(0xB4, 0x53, 0x09));
+        SetIfMissing("Brush.Icon.CubeEdge", isDark ? Color.FromRgb(0xFD, 0xE6, 0x8A) : Color.FromRgb(0x78, 0x35, 0x0F));
+        SetIfMissing("Brush.Icon.SwTop", Color.FromRgb(0xEF, 0x44, 0x44));
+        SetIfMissing("Brush.Icon.SwLeft", isDark ? Color.FromRgb(0xB9, 0x1C, 0x1C) : Color.FromRgb(0xDC, 0x26, 0x26));
+        SetIfMissing("Brush.Icon.SwRight", isDark ? Color.FromRgb(0x7F, 0x1D, 0x1D) : Color.FromRgb(0x99, 0x1B, 0x1B));
+        SetIfMissing("Brush.Icon.SwEdge", isDark ? Color.FromRgb(0xFC, 0xA5, 0xA5) : Color.FromRgb(0x7F, 0x1D, 0x1D));
+        SetIfMissing("Brush.Icon.OnColor", Colors.White);
+    }
+
+    private static Color EnsureStrokeContrast(Color stroke, Color bg, bool isDark)
+    {
+        double lumStroke = (0.2126 * stroke.R + 0.7152 * stroke.G + 0.0722 * stroke.B) / 255.0;
+        double lumBg = (0.2126 * bg.R + 0.7152 * bg.G + 0.0722 * bg.B) / 255.0;
+        double ratio = (Math.Max(lumStroke, lumBg) + 0.05) / (Math.Min(lumStroke, lumBg) + 0.05);
+        if (ratio >= 2.8)
+        {
+            return stroke;
+        }
+        return isDark ? Blend(stroke, Colors.White, 0.32) : Blend(stroke, Colors.Black, 0.28);
     }
 
     private static Color Blend(Color a, Color b, double ratio)

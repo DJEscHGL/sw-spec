@@ -56,7 +56,6 @@ public partial class ThemedMessageDialog : Window
         ThemedMessageKind kind,
         bool showOverExternal)
     {
-        var isDark = ThemeManager.Instance.CurrentTheme != AppTheme.Light;
         var loc = LocalizationManager.Instance;
         var isRu = !string.Equals(loc.CurrentLanguage, "en-US", StringComparison.OrdinalIgnoreCase);
 
@@ -85,36 +84,35 @@ public partial class ThemedMessageDialog : Window
         TxtDialogTitle.Text = Title;
         TxtDialogMessage.Text = message ?? string.Empty;
 
-        string badgeBg;
-        string iconFg;
+        string badgeKey;
+        string iconKey;
         string iconPath;
         switch (kind)
         {
             case ThemedMessageKind.Question:
-                badgeBg = isDark ? "#1E3A5F" : "#DBEAFE";
-                iconFg = isDark ? "#60A5FA" : "#2563EB";
+                badgeKey = "Brush.Icon.AccentFill";
+                iconKey = "Brush.Icon.Accent";
                 iconPath = "M12,2 A10,10 0 1,1 11.99,2 Z M9.5,9.2 A2.6,2.6 0 0,1 14.4,10.2 C14.4,12 12,12.2 12,14 M12,17 H12.01";
                 break;
             case ThemedMessageKind.Warning:
-                badgeBg = isDark ? "#3B2F13" : "#FEF3C7";
-                iconFg = isDark ? "#FBBF24" : "#D97706";
+                badgeKey = "Brush.Icon.WarningFill";
+                iconKey = "Brush.Icon.Warning";
                 iconPath = "M12,3 L21.5,19.5 H2.5 Z M12,9.5 V13.5 M12,16.5 H12.01";
                 break;
             case ThemedMessageKind.Error:
-                badgeBg = isDark ? "#3F1D24" : "#FEE2E2";
-                iconFg = isDark ? "#F87171" : "#DC2626";
+                badgeKey = "Brush.Icon.DangerFill";
+                iconKey = "Brush.Icon.Danger";
                 iconPath = "M12,2 A10,10 0 1,1 11.99,2 Z M9,9 L15,15 M15,9 L9,15";
                 break;
             default:
-                badgeBg = isDark ? "#1E3A5F" : "#DBEAFE";
-                iconFg = isDark ? "#60A5FA" : "#2563EB";
+                badgeKey = "Brush.Icon.AccentFill";
+                iconKey = "Brush.Icon.Accent";
                 iconPath = "M12,2 A10,10 0 1,1 11.99,2 Z M12,11 V16 M12,8 H12.01";
                 break;
         }
 
-        var bc = new BrushConverter();
-        IconBadge.Background = (Brush)bc.ConvertFromString(badgeBg)!;
-        IconGlyph.Stroke = (Brush)bc.ConvertFromString(iconFg)!;
+        IconBadge.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, badgeKey);
+        IconGlyph.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, iconKey);
         IconGlyph.Data = Geometry.Parse(iconPath);
 
         var strOk = loc.GetString("Dialogs.OkBtn", "OK");

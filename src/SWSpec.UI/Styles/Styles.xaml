@@ -66,17 +66,17 @@
     <Geometry x:Key="Icon.NumberedList">M7 13H21V11H7V13M7 19H21V17H7V19M7 7H21V5H7V7M3 8V5H2V4H4V8H3M2 17V16H3V15H2V14H4.5V17H2M4.5 10.5V10.8L3.2 12.3H4.5V13H2V12.2L3.3 10.7H2V10H4.5V10.5Z</Geometry>
     <Geometry x:Key="Icon.DocumentTree">M22 11V3H14V6H10V3H2V11H6V13H2V21H10V18H14V21H22V13H18V11H22M4 5H8V9H4V5M4 15H8V19H4V15M16 5H20V9H16V5M16 15H20V19H16V15M12 8H14V11H12V8M10 12H14V13H10V12M12 14H14V16H12V14Z</Geometry>
 
-    <!-- Unified CAD/Fluent Section Tree Icons (20x20 1:1 pixel-aligned Canvas) -->
+    <!-- Adaptive CAD/Fluent Section Tree Icons (20x20 1:1 pixel-aligned Canvas) -->
     <!-- 1. Документация -->
     <DataTemplate x:Key="TreeIcon.Documentation">
         <Viewbox Width="20" Height="20" Stretch="Uniform">
             <Canvas Width="20" Height="20" UseLayoutRounding="True" SnapsToDevicePixels="True">
                 <Rectangle Canvas.Left="4" Canvas.Top="2" Width="12" Height="16" RadiusX="1.2" RadiusY="1.2"
-                           Fill="#1E3A5F" Stroke="#60A5FA" StrokeThickness="1.3" />
+                           Fill="{DynamicResource Brush.Icon.AccentFill}" Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.3" />
                 <Path Data="M6.5,6 H13.5 M6.5,9 H11.5"
-                      Stroke="#94A3B8" StrokeThickness="1.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                      Stroke="{DynamicResource Brush.Icon.PrimaryStroke}" StrokeThickness="1.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                 <Rectangle Canvas.Left="9" Canvas.Top="13" Width="7" Height="5"
-                           Fill="#FBBF24" />
+                           Fill="{DynamicResource Brush.Icon.Warning}" />
             </Canvas>
         </Viewbox>
     </DataTemplate>
@@ -85,11 +85,11 @@
     <DataTemplate x:Key="TreeIcon.Complexes">
         <Viewbox Width="20" Height="20" Stretch="Uniform">
             <Canvas Width="20" Height="20" UseLayoutRounding="True" SnapsToDevicePixels="True">
-                <Path Stroke="#60A5FA" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                <Path Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                       Data="M10,5 L5,14 M10,5 L15,14 M5,14 H15" />
-                <Ellipse Canvas.Left="7" Canvas.Top="2" Width="6" Height="6" Fill="#1E3A5F" Stroke="#60A5FA" StrokeThickness="1.4" />
-                <Ellipse Canvas.Left="2" Canvas.Top="11" Width="6" Height="6" Fill="#166534" Stroke="#34D399" StrokeThickness="1.4" />
-                <Ellipse Canvas.Left="12" Canvas.Top="11" Width="6" Height="6" Fill="#78350F" Stroke="#FBBF24" StrokeThickness="1.4" />
+                <Ellipse Canvas.Left="7" Canvas.Top="2" Width="6" Height="6" Fill="{DynamicResource Brush.Icon.AccentFill}" Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.4" />
+                <Ellipse Canvas.Left="2" Canvas.Top="11" Width="6" Height="6" Fill="{DynamicResource Brush.Icon.SuccessFill}" Stroke="{DynamicResource Brush.Icon.Success}" StrokeThickness="1.4" />
+                <Ellipse Canvas.Left="12" Canvas.Top="11" Width="6" Height="6" Fill="{DynamicResource Brush.Icon.WarningFill}" Stroke="{DynamicResource Brush.Icon.Warning}" StrokeThickness="1.4" />
             </Canvas>
         </Viewbox>
     </DataTemplate>
@@ -99,9 +99,9 @@
         <Viewbox Width="20" Height="20" Stretch="Uniform">
             <Canvas Width="20" Height="20" UseLayoutRounding="True" SnapsToDevicePixels="True">
                 <Rectangle Canvas.Left="3" Canvas.Top="8" Width="10" Height="9" RadiusX="1" RadiusY="1"
-                           Fill="#78350F" Stroke="#FBBF24" StrokeThickness="1.4" />
+                           Fill="{DynamicResource Brush.Icon.WarningFill}" Stroke="{DynamicResource Brush.Icon.Warning}" StrokeThickness="1.4" />
                 <Rectangle Canvas.Left="8" Canvas.Top="3" Width="9" Height="9" RadiusX="1" RadiusY="1"
-                           Fill="#1E3A5F" Stroke="#60A5FA" StrokeThickness="1.4" />
+                           Fill="{DynamicResource Brush.Icon.AccentFill}" Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.4" />
             </Canvas>
         </Viewbox>
     </DataTemplate>
@@ -110,11 +110,11 @@
     <DataTemplate x:Key="TreeIcon.Parts">
         <Viewbox Width="20" Height="20" Stretch="Uniform">
             <Canvas Width="20" Height="20" UseLayoutRounding="True" SnapsToDevicePixels="True">
-                <Path Fill="#FBBF24" Stroke="#FDE68A" StrokeThickness="1.1" StrokeLineJoin="Round"
+                <Path Fill="{DynamicResource Brush.Icon.CubeTop}" Stroke="{DynamicResource Brush.Icon.CubeEdge}" StrokeThickness="1.1" StrokeLineJoin="Round"
                       Data="M10,3 L17,6.5 L10,10 L3,6.5 Z" />
-                <Path Fill="#D97706" Stroke="#FDE68A" StrokeThickness="1.1" StrokeLineJoin="Round"
+                <Path Fill="{DynamicResource Brush.Icon.CubeLeft}" Stroke="{DynamicResource Brush.Icon.CubeEdge}" StrokeThickness="1.1" StrokeLineJoin="Round"
                       Data="M3,6.5 L10,10 V17 L3,13.5 Z" />
-                <Path Fill="#92400E" Stroke="#FDE68A" StrokeThickness="1.1" StrokeLineJoin="Round"
+                <Path Fill="{DynamicResource Brush.Icon.CubeRight}" Stroke="{DynamicResource Brush.Icon.CubeEdge}" StrokeThickness="1.1" StrokeLineJoin="Round"
                       Data="M17,6.5 L10,10 V17 L17,13.5 Z" />
             </Canvas>
         </Viewbox>
@@ -125,16 +125,16 @@
         <Viewbox Width="20" Height="20" Stretch="Uniform">
             <Canvas Width="20" Height="20" UseLayoutRounding="True" SnapsToDevicePixels="True">
                 <Rectangle Canvas.Left="4" Canvas.Top="3" Width="12" Height="4" RadiusX="0.8" RadiusY="0.8"
-                           Fill="#64748B" />
+                           Fill="{DynamicResource Brush.Icon.MetalMid}" />
                 <Rectangle Canvas.Left="7" Canvas.Top="3" Width="6" Height="4"
-                           Fill="#94A3B8" />
-                <Path Stroke="#E2E8F0" StrokeThickness="1.0"
+                           Fill="{DynamicResource Brush.Icon.MetalLight}" />
+                <Path Stroke="{DynamicResource Brush.Icon.PrimaryStroke}" StrokeThickness="1.0"
                       Data="M7,3.3 V6.7 M13,3.3 V6.7" />
                 <Rectangle Canvas.Left="4" Canvas.Top="3" Width="12" Height="4" RadiusX="0.8" RadiusY="0.8"
-                           Stroke="#E2E8F0" StrokeThickness="1.2" />
-                <Path Fill="#334155" Stroke="#CBD5E1" StrokeThickness="1.2" StrokeLineJoin="Round"
+                           Stroke="{DynamicResource Brush.Icon.PrimaryStroke}" StrokeThickness="1.2" />
+                <Path Fill="{DynamicResource Brush.Icon.MetalDark}" Stroke="{DynamicResource Brush.Icon.PrimaryStroke}" StrokeThickness="1.2" StrokeLineJoin="Round"
                       Data="M7,7 H13 V16 L11.5,18 H8.5 L7,16 Z" />
-                <Path Stroke="#60A5FA" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                <Path Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                       Data="M7.5,10 H12.5 M7.5,12.5 H12.5 M7.5,15 H12.5" />
             </Canvas>
         </Viewbox>
@@ -144,12 +144,12 @@
     <DataTemplate x:Key="TreeIcon.OtherProducts">
         <Viewbox Width="20" Height="20" Stretch="Uniform">
             <Canvas Width="20" Height="20" UseLayoutRounding="True" SnapsToDevicePixels="True">
-                <Path Stroke="#CBD5E1" StrokeThickness="1.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                <Path Stroke="{DynamicResource Brush.Icon.PrimaryStroke}" StrokeThickness="1.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                       Data="M7,2.5 V5 M10,2.5 V5 M13,2.5 V5 M7,15 V17.5 M10,15 V17.5 M13,15 V17.5 M2.5,7 H5 M2.5,10 H5 M2.5,13 H5 M15,7 H17.5 M15,10 H17.5 M15,13 H17.5" />
                 <Rectangle Canvas.Left="5" Canvas.Top="5" Width="10" Height="10" RadiusX="1.2" RadiusY="1.2"
-                           Fill="#166534" Stroke="#34D399" StrokeThickness="1.3" />
+                           Fill="{DynamicResource Brush.Icon.SuccessFill}" Stroke="{DynamicResource Brush.Icon.Success}" StrokeThickness="1.3" />
                 <Rectangle Canvas.Left="8" Canvas.Top="8" Width="4" Height="4" RadiusX="0.6" RadiusY="0.6"
-                           Fill="#60A5FA" />
+                           Fill="{DynamicResource Brush.Icon.Accent}" />
             </Canvas>
         </Viewbox>
     </DataTemplate>
@@ -159,11 +159,11 @@
         <Viewbox Width="20" Height="20" Stretch="Uniform">
             <Canvas Width="20" Height="20" UseLayoutRounding="True" SnapsToDevicePixels="True">
                 <Rectangle Canvas.Left="3" Canvas.Top="2" Width="14" Height="4" RadiusX="0.8" RadiusY="0.8"
-                           Fill="#7C2D12" Stroke="#FB923C" StrokeThickness="1.2" />
+                           Fill="{DynamicResource Brush.Icon.OrangeFill}" Stroke="{DynamicResource Brush.Icon.Orange}" StrokeThickness="1.2" />
                 <Rectangle Canvas.Left="3" Canvas.Top="8" Width="14" Height="4" RadiusX="0.8" RadiusY="0.8"
-                           Fill="#7C2D12" Stroke="#FB923C" StrokeThickness="1.2" />
+                           Fill="{DynamicResource Brush.Icon.OrangeFill}" Stroke="{DynamicResource Brush.Icon.Orange}" StrokeThickness="1.2" />
                 <Rectangle Canvas.Left="3" Canvas.Top="14" Width="14" Height="4" RadiusX="0.8" RadiusY="0.8"
-                           Fill="#7C2D12" Stroke="#FB923C" StrokeThickness="1.2" />
+                           Fill="{DynamicResource Brush.Icon.OrangeFill}" Stroke="{DynamicResource Brush.Icon.Orange}" StrokeThickness="1.2" />
             </Canvas>
         </Viewbox>
     </DataTemplate>
@@ -173,11 +173,11 @@
         <Viewbox Width="20" Height="20" Stretch="Uniform">
             <Canvas Width="20" Height="20" UseLayoutRounding="True" SnapsToDevicePixels="True">
                 <Rectangle Canvas.Left="3" Canvas.Top="4" Width="14" Height="12" RadiusX="1.2" RadiusY="1.2"
-                           Fill="#1E3A5F" Stroke="#60A5FA" StrokeThickness="1.3" />
-                <Path Stroke="#60A5FA" StrokeThickness="1.1"
+                           Fill="{DynamicResource Brush.Icon.AccentFill}" Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.3" />
+                <Path Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.1"
                       Data="M3.5,8 H16.5" />
                 <Rectangle Canvas.Left="8" Canvas.Top="6.5" Width="4" Height="3" RadiusX="0.6" RadiusY="0.6"
-                           Fill="#34D399" />
+                           Fill="{DynamicResource Brush.Icon.Success}" />
             </Canvas>
         </Viewbox>
     </DataTemplate>
@@ -186,21 +186,30 @@
     <DataTemplate x:Key="TreeIcon.Unclassified">
         <Viewbox Width="14" Height="14" Stretch="Uniform">
             <Canvas Width="24" Height="24">
-                <Path Fill="#EF4444" Stroke="#B91C1C" StrokeThickness="1.2" StrokeLineJoin="Round"
+                <Path Fill="{DynamicResource Brush.Icon.Danger}" Stroke="{DynamicResource Brush.Icon.DangerFill}" StrokeThickness="1.2" StrokeLineJoin="Round"
                       Data="M12,2 L22,20 H2 Z" />
-                <Path Stroke="#FFFFFF" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                <Path Stroke="{DynamicResource Brush.Icon.OnColor}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                       Data="M12,9 V14 M12,17.2 V17.4" />
             </Canvas>
         </Viewbox>
     </DataTemplate>
 
-    <!-- WinUI 3 / Fluent 2 Card & Typography Foundations -->
+    <!-- WinUI 3 / Fluent 2 Card & SettingsCard Foundations -->
     <Style x:Key="Style.WinUI.Card" TargetType="Border">
         <Setter Property="Background" Value="{DynamicResource Brush.WinUI.CardBackground}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.WinUI.CardBorder}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="CornerRadius" Value="8" />
         <Setter Property="Padding" Value="16,14" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <Style x:Key="Style.WinUI.SettingsCard" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource Brush.WinUI.CardBackground}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.WinUI.CardBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="6" />
+        <Setter Property="Padding" Value="16,12" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
     </Style>
 
@@ -508,7 +517,7 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsHighlighted" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.WinUI.SubtleFillHover}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.WinUI.ComboItemHover}" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Table.RowSelected}" />
@@ -524,13 +533,14 @@
 
     <Style x:Key="Style.ThemedComboBoxItem" TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}" />
 
-    <!-- Global WinUI 3 ComboBox Style (Elevation Stroke & Flush Popup) -->
+    <!-- Global WinUI 3 ComboBox Style (Elevation Stroke & Crisp Unblurred Flush Popup) -->
     <Style TargetType="ComboBox">
         <Setter Property="Background" Value="{DynamicResource Brush.WinUI.ControlFill}" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Combo.Foreground}" />
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.WinUI.CardBorder}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Height" Value="32" />
+        <Setter Property="MaxDropDownHeight" Value="320" />
         <Setter Property="Padding" Value="8,4" />
         <Setter Property="FontSize" Value="12.5" />
         <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI Variable, Segoe UI" />
@@ -603,8 +613,8 @@
 
                         <Popup x:Name="Popup"
                                Placement="Bottom"
-                               HorizontalOffset="-10"
-                               VerticalOffset="-6"
+                               HorizontalOffset="-16"
+                               VerticalOffset="-8"
                                IsOpen="{TemplateBinding IsDropDownOpen}"
                                AllowsTransparency="True"
                                Focusable="False"
@@ -613,7 +623,15 @@
                                   SnapsToDevicePixels="True"
                                   UseLayoutRounding="True"
                                   MaxHeight="{TemplateBinding MaxDropDownHeight}"
-                                  Margin="10,10,10,14">
+                                  Margin="16,12,16,20">
+                                <!-- Separate sibling shadow layer so items/text inside DropDownBorder are NEVER blurred or offset -->
+                                <Border Background="{DynamicResource Brush.Combo.PopupBackground}"
+                                        CornerRadius="8"
+                                        IsHitTestVisible="False">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="14" ShadowDepth="4" Opacity="0.34" Color="#000000" />
+                                    </Border.Effect>
+                                </Border>
                                 <Border x:Name="DropDownBorder"
                                         MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
                                         Background="{DynamicResource Brush.Combo.PopupBackground}"
@@ -623,10 +641,10 @@
                                         Padding="4"
                                         UseLayoutRounding="True"
                                         SnapsToDevicePixels="True">
-                                    <Border.Effect>
-                                        <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.34" Color="#000000" />
-                                    </Border.Effect>
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto" SnapsToDevicePixels="True">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                                  Focusable="False"
+                                                  FocusVisualStyle="{x:Null}"
+                                                  SnapsToDevicePixels="True">
                                         <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
                                     </ScrollViewer>
                                 </Border>
@@ -640,30 +658,35 @@
 
     <Style x:Key="Style.ThemedComboBox" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}" />
 
-    <!-- Implicit Themed ContextMenu Style (Dark & Light Unified CAD Dropdown Menu) -->
+    <!-- Implicit WinUI 3 ContextMenu Style (Dark & Light Crisp Unblurred Menu) -->
     <Style TargetType="ContextMenu">
         <Setter Property="Background" Value="{DynamicResource Brush.Combo.PopupBackground}" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Surface.Border}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.WinUI.CardBorder}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="HasDropShadow" Value="False" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">
-                    <Border Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="8"
-                            Padding="4"
-                            Margin="8,8,10,10"
-                            MinWidth="185"
-                            SnapsToDevicePixels="True">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="14" ShadowDepth="4" Opacity="0.36" Color="#000000" />
-                        </Border.Effect>
-                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
-                    </Border>
+                    <Grid Margin="14,12,16,18" SnapsToDevicePixels="True">
+                        <Border Background="{TemplateBinding Background}"
+                                CornerRadius="8"
+                                IsHitTestVisible="False">
+                            <Border.Effect>
+                                <DropShadowEffect BlurRadius="14" ShadowDepth="4" Opacity="0.34" Color="#000000" />
+                            </Border.Effect>
+                        </Border>
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8"
+                                Padding="4"
+                                MinWidth="185"
+                                SnapsToDevicePixels="True">
+                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+                        </Border>
+                    </Grid>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -719,25 +742,30 @@
 
                         <Popup x:Name="PART_Popup"
                                Placement="Right"
-                               HorizontalOffset="-2"
-                               VerticalOffset="-12"
+                               HorizontalOffset="-6"
+                               VerticalOffset="-14"
                                IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}"
                                AllowsTransparency="True"
                                Focusable="False"
                                PopupAnimation="Fade">
-                            <Border Background="{DynamicResource Brush.Combo.PopupBackground}"
-                                    BorderBrush="{DynamicResource Brush.Surface.Border}"
-                                    BorderThickness="1"
-                                    CornerRadius="8"
-                                    Padding="4"
-                                    Margin="8,8,10,10"
-                                    MinWidth="175"
-                                    SnapsToDevicePixels="True">
-                                <Border.Effect>
-                                    <DropShadowEffect BlurRadius="14" ShadowDepth="4" Opacity="0.36" Color="#000000" />
-                                </Border.Effect>
-                                <ItemsPresenter x:Name="ItemsPresenter" KeyboardNavigation.DirectionalNavigation="Cycle" />
-                            </Border>
+                            <Grid Margin="14,12,16,18" SnapsToDevicePixels="True">
+                                <Border Background="{DynamicResource Brush.Combo.PopupBackground}"
+                                        CornerRadius="8"
+                                        IsHitTestVisible="False">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="14" ShadowDepth="4" Opacity="0.34" Color="#000000" />
+                                    </Border.Effect>
+                                </Border>
+                                <Border Background="{DynamicResource Brush.Combo.PopupBackground}"
+                                        BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="4"
+                                        MinWidth="175"
+                                        SnapsToDevicePixels="True">
+                                    <ItemsPresenter x:Name="ItemsPresenter" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                                </Border>
+                            </Grid>
                         </Popup>
                     </Grid>
                     <ControlTemplate.Triggers>
@@ -745,7 +773,7 @@
                             <Setter TargetName="SubmenuArrow" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsHighlighted" Value="True">
-                            <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource Brush.Button.Hover}" />
+                            <Setter TargetName="ItemBorder" Property="Background" Value="{DynamicResource Brush.WinUI.ComboItemHover}" />
                             <Setter TargetName="SubmenuChevron" Property="Stroke" Value="{DynamicResource Brush.Text.Primary}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
@@ -1090,7 +1118,7 @@
         </Setter>
     </Style>
 
-    <!-- WinUI 3 ToggleSwitch Style (CheckBox-backed for zero-friction binding) -->
+    <!-- WinUI 3 ToggleSwitch Style (Exact Windows 11 Pill + State Text, CheckBox-backed) -->
     <Style x:Key="Style.WinUI.ToggleSwitch" TargetType="CheckBox">
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
         <Setter Property="Background" Value="Transparent" />
@@ -1103,27 +1131,35 @@
             <Setter.Value>
                 <ControlTemplate TargetType="CheckBox">
                     <StackPanel Orientation="Horizontal" Background="Transparent" UseLayoutRounding="True" SnapsToDevicePixels="True">
+                        <TextBlock x:Name="StateText"
+                                   Text="Выкл."
+                                   Foreground="{DynamicResource Brush.Text.Secondary}"
+                                   FontSize="12.5"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,10,0" />
                         <Border x:Name="SwitchTrack"
                                 Width="40" Height="20"
                                 CornerRadius="10"
-                                Background="{DynamicResource Brush.WinUI.ControlFill}"
-                                BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
-                                BorderThickness="1"
-                                Margin="0,0,10,0"
+                                Background="Transparent"
+                                BorderBrush="{DynamicResource Brush.Text.Secondary}"
+                                BorderThickness="1.2"
                                 VerticalAlignment="Center"
                                 SnapsToDevicePixels="True">
                             <Canvas Width="38" Height="18">
                                 <Ellipse x:Name="SwitchThumb"
-                                         Canvas.Left="3" Canvas.Top="3"
+                                         Canvas.Left="3" Canvas.Top="2.8"
                                          Width="12" Height="12"
                                          Fill="{DynamicResource Brush.Text.Secondary}" />
                             </Canvas>
                         </Border>
-                        <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                        <ContentPresenter Margin="8,0,0,0"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                           RecognizesAccessKey="True" />
                     </StackPanel>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="StateText" Property="Text" Value="Вкл." />
+                            <Setter TargetName="StateText" Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
                             <Setter TargetName="SwitchTrack" Property="Background" Value="{DynamicResource Brush.Accent}" />
                             <Setter TargetName="SwitchTrack" Property="BorderThickness" Value="0" />
                             <Setter TargetName="SwitchThumb" Property="Canvas.Left" Value="24" />
@@ -1245,7 +1281,60 @@
         </Setter>
     </Style>
 
-    <!-- Modern Theme-Adaptive ScrollBar Style (applies globally to all ScrollViewers, DataGrids, FlowDocumentScrollViewers) -->
+    <!-- Modern Theme-Adaptive ScrollViewer & ScrollBar Style (eliminates white classic corner box) -->
+    <Style TargetType="ScrollViewer">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ScrollViewer">
+                    <Grid x:Name="Grid" Background="{TemplateBinding Background}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <ScrollContentPresenter x:Name="PART_ScrollContentPresenter"
+                                                Grid.Row="0"
+                                                Grid.Column="0"
+                                                Margin="{TemplateBinding Padding}"
+                                                Content="{TemplateBinding Content}"
+                                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                CanContentScroll="{TemplateBinding CanContentScroll}"
+                                                CanHorizontallyScroll="False"
+                                                CanVerticallyScroll="False" />
+
+                        <ScrollBar x:Name="PART_VerticalScrollBar"
+                                   Grid.Row="0"
+                                   Grid.Column="1"
+                                   AutomationProperties.AutomationId="VerticalScrollBar"
+                                   Cursor="Arrow"
+                                   Maximum="{TemplateBinding ScrollableHeight}"
+                                   Minimum="0"
+                                   Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                   ViewportSize="{TemplateBinding ViewportHeight}"
+                                   Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}" />
+
+                        <ScrollBar x:Name="PART_HorizontalScrollBar"
+                                   Grid.Row="1"
+                                   Grid.Column="0"
+                                   Orientation="Horizontal"
+                                   AutomationProperties.AutomationId="HorizontalScrollBar"
+                                   Cursor="Arrow"
+                                   Maximum="{TemplateBinding ScrollableWidth}"
+                                   Minimum="0"
+                                   Value="{Binding HorizontalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                   ViewportSize="{TemplateBinding ViewportWidth}"
+                                   Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="Style.ScrollBarPageButton" TargetType="RepeatButton">
         <Setter Property="OverridesDefaultStyle" Value="True" />
         <Setter Property="IsTabStop" Value="False" />

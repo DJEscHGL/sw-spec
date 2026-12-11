@@ -72,11 +72,11 @@
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M6,3 H14.5 L19,7.5 V20 A1.5,1.5 0 0,1 17.5,21.5 H6 A1.5,1.5 0 0,1 4.5,20 V4.5 A1.5,1.5 0 0,1 6,3 Z"
-                                      Fill="#1E3A5F" Stroke="#60A5FA" StrokeThickness="1.6" StrokeLineJoin="Round" />
+                                      Fill="{DynamicResource Brush.Icon.AccentFill}" Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.6" StrokeLineJoin="Round" />
                                 <Path Data="M14.5,3 V7.5 H19"
-                                      Stroke="#60A5FA" StrokeThickness="1.5" StrokeLineJoin="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.5" StrokeLineJoin="Round" />
                                 <Path Data="M12,11.5 V17.5 M9,14.5 H15"
-                                      Stroke="#34D399" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.Success}" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -87,9 +87,9 @@
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M3,6.5 A1.5,1.5 0 0,1 4.5,5 H9.5 L11.5,7.5 H19.5 A1.5,1.5 0 0,1 21,9 V18.5 A1.5,1.5 0 0,1 19.5,20 H4.5 A1.5,1.5 0 0,1 3,18.5 Z"
-                                      Fill="#451A03" Stroke="#FBBF24" StrokeThickness="1.6" StrokeLineJoin="Round" />
+                                      Fill="{DynamicResource Brush.Icon.WarningFill}" Stroke="{DynamicResource Brush.Icon.Warning}" StrokeThickness="1.6" StrokeLineJoin="Round" />
                                 <Path Data="M3,10.5 H21"
-                                      Stroke="#F59E0B" StrokeThickness="1.4" />
+                                      Stroke="{DynamicResource Brush.Icon.Warning}" StrokeThickness="1.4" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -100,11 +100,11 @@
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M4.5,3.5 H16.5 L20.5,7.5 V19.5 A1.5,1.5 0 0,1 19,21 H4.5 A1.5,1.5 0 0,1 3,19.5 V5 A1.5,1.5 0 0,1 4.5,3.5 Z"
-                                      Fill="#1E3A5F" Stroke="#60A5FA" StrokeThickness="1.6" StrokeLineJoin="Round" />
+                                      Fill="{DynamicResource Brush.Icon.AccentFill}" Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.6" StrokeLineJoin="Round" />
                                 <Rectangle Canvas.Left="7" Canvas.Top="4" Width="8" Height="5" RadiusX="0.8" RadiusY="0.8"
-                                           Fill="#E2E8F0" />
+                                           Fill="{DynamicResource Brush.Icon.MetalLight}" />
                                 <Rectangle Canvas.Left="6.5" Canvas.Top="13" Width="11" Height="7" RadiusX="1" RadiusY="1"
-                                           Fill="#0F172A" Stroke="#34D399" StrokeThickness="1.3" />
+                                           Fill="{DynamicResource Brush.Icon.SurfaceFill}" Stroke="{DynamicResource Brush.Icon.Success}" StrokeThickness="1.3" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -115,11 +115,11 @@
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M6,3 H14.5 L19,7.5 V20 A1.5,1.5 0 0,1 17.5,21.5 H6 A1.5,1.5 0 0,1 4.5,20 V4.5 A1.5,1.5 0 0,1 6,3 Z"
-                                      Fill="#3B1219" Stroke="#F87171" StrokeThickness="1.6" StrokeLineJoin="Round" />
+                                      Fill="{DynamicResource Brush.Icon.DangerFill}" Stroke="{DynamicResource Brush.Icon.Danger}" StrokeThickness="1.6" StrokeLineJoin="Round" />
                                 <Path Data="M14.5,3 V7.5 H19"
-                                      Stroke="#F87171" StrokeThickness="1.5" StrokeLineJoin="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.Danger}" StrokeThickness="1.5" StrokeLineJoin="Round" />
                                 <Path Data="M12,10.5 V17.5 M9,14.5 L12,17.5 L15,14.5"
-                                      Stroke="#FCA5A5" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.Danger}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -130,18 +130,18 @@
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                 <Rectangle Canvas.Left="4" Canvas.Top="3" Width="16" Height="18" RadiusX="1.5" RadiusY="1.5"
-                                           Fill="#1E293B" Stroke="#60A5FA" StrokeThickness="1.5" />
+                                           Fill="{DynamicResource Brush.Icon.SurfaceFill}" Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.5" />
                                 <Path Data="M7,7 H17 M7,10.5 H17"
-                                      Stroke="#64748B" StrokeThickness="1.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.GridStroke}" StrokeThickness="1.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                                 <Rectangle Canvas.Left="9" Canvas.Top="14" Width="11" Height="7" RadiusX="1" RadiusY="1"
-                                           Fill="#166534" Stroke="#34D399" StrokeThickness="1.3" />
+                                           Fill="{DynamicResource Brush.Icon.SuccessFill}" Stroke="{DynamicResource Brush.Icon.Success}" StrokeThickness="1.3" />
                                 <Path Data="M13.5,14.8 V20.2 M9.8,17.5 H19.2"
-                                      Stroke="#FBBF24" StrokeThickness="1.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.Warning}" StrokeThickness="1.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                             </Canvas>
                         </Viewbox>
                     </Button>
 
-                    <Rectangle Width="1" Height="20" Fill="{DynamicResource Brush.Surface.Border}" Margin="7,0" />
+                    <Rectangle Width="1" Height="20" Fill="{DynamicResource Brush.WinUI.CardBorder}" Margin="7,0" />
 
                     <!-- SolidWorks: Чтение сборки, оформление и обновление выносок -->
                     <Button Style="{StaticResource Style.IconToolbarButton}"
@@ -150,14 +150,14 @@
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M12,2.5 L20.5,7 L12,11.5 L3.5,7 Z"
-                                      Fill="#EF4444" Stroke="#FCA5A5" StrokeThickness="1.2" StrokeLineJoin="Round" />
+                                      Fill="{DynamicResource Brush.Icon.SwTop}" Stroke="{DynamicResource Brush.Icon.SwEdge}" StrokeThickness="1.2" StrokeLineJoin="Round" />
                                 <Path Data="M3.5,7 L12,11.5 V21.5 L3.5,17 Z"
-                                      Fill="#B91C1C" Stroke="#FCA5A5" StrokeThickness="1.2" StrokeLineJoin="Round" />
+                                      Fill="{DynamicResource Brush.Icon.SwLeft}" Stroke="{DynamicResource Brush.Icon.SwEdge}" StrokeThickness="1.2" StrokeLineJoin="Round" />
                                 <Path Data="M20.5,7 L12,11.5 V21.5 L20.5,17 Z"
-                                      Fill="#7F1D1D" Stroke="#FCA5A5" StrokeThickness="1.2" StrokeLineJoin="Round" />
-                                <Path Fill="#FFFFFF"
+                                      Fill="{DynamicResource Brush.Icon.SwRight}" Stroke="{DynamicResource Brush.Icon.SwEdge}" StrokeThickness="1.2" StrokeLineJoin="Round" />
+                                <Path Fill="{DynamicResource Brush.Icon.OnColor}"
                                       Data="F1M7.96466398239136,12.0174198150635L8.56481647491455,12.3776569366455 9.04705429077148,12.7641038894653 9.04705429077148,13.7101583480835 8.80971527099609,13.445369720459 8.54516410827637,13.2057361602783 8.27456665039063,13.004035949707 8.01908588409424,12.8498849868774 7.71674251556396,12.7231464385986 7.48696088790894,12.6949157714844 7.34183597564697,12.7621002197266 7.29043769836426,12.923168182373 7.34788274765015,13.157642364502 7.51114845275879,13.4148807525635 7.76814079284668,13.7090511322021 8.10978889465332,14.0495920181274 8.5769100189209,14.538782119751 8.93216419219971,15.0162487030029 9.15892219543457,15.5048322677612 9.2178783416748,15.7602767944336 9.2375316619873,16.0289421081543 9.20313930511475,16.3599796295166 9.09996509552002,16.5937175750732 8.93783283233643,16.7412872314453 8.72657012939453,16.8138236999512 8.47146797180176,16.8160972595215 8.17781639099121,16.7528877258301 7.51719522476196,16.4729824066162 6.83843374252319,16.0505886077881 6.53797960281372,15.8125257492065 6.28060960769653,15.565616607666 6.28060960769653,14.5531177520752 6.55498647689819,14.9003868103027 6.8520393371582,15.2019081115723 7.16194152832031,15.4524841308594 7.47486734390259,15.6469163894653 7.7968635559082,15.7824697494507 8.02664470672607,15.8075361251831 8.16421127319336,15.7347717285156 8.20956230163574,15.576831817627 8.13700008392334,15.3011360168457 7.93896484375,15.0033540725708 7.64115619659424,14.674934387207 7.26927375793457,14.3104858398438 6.82596206665039,13.8299379348755 6.51190233230591,13.3687295913696 6.32482719421387,12.9169616699219 6.26246881484985,12.4647312164307 6.2964825630188,12.1532688140869 6.39852333068848,11.9276313781738 6.55914354324341,11.7804470062256 6.7688946723938,11.7043447494507 7.02172946929932,11.695333480835 7.31160163879395,11.7494239807129 7.96466398239136,12.0174198150635z" />
-                                <Path Fill="#FFFFFF"
+                                <Path Fill="{DynamicResource Brush.Icon.OnColor}"
                                       Data="F1M13.1933040618896,13.5985727310181L14.2605781555176,13.0339107513428 14.8713121414185,15.7324686050415 14.9053258895874,15.9407033920288 14.9287576675415,16.2209815979004 14.9468984603882,16.2113838195801 15.0345783233643,15.6334342956543 15.8206720352173,12.2085113525391 16.8667812347412,11.655047416687 17.5772895812988,14.3261299133301 17.6143264770508,14.5121994018555 17.6468276977539,14.7766056060791 17.6589221954346,14.770206451416 17.7224140167236,14.2303657531738 18.3210544586182,10.8856353759766 19.3066959381104,10.3641624450684 18.1608123779297,15.50767993927 17.0784225463867,16.0803394317627 16.3588428497314,13.5501089096069 16.2893047332764,13.077486038208 16.2772102355957,13.0838851928711 16.243953704834,13.3838729858398 16.198600769043,13.6348886489868 15.4608821868896,16.9361305236816 14.33314037323,17.5327854156494 13.1933040618896,13.5985727310181z" />
                             </Canvas>
                         </Viewbox>
@@ -169,11 +169,11 @@
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M4,7 H12 M4,12 H10 M4,17 H8"
-                                      Stroke="#60A5FA" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="2.0" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                                 <Path Data="M17.5,4.5 L18.8,8 L22,9.3 L18.8,10.6 L17.5,14 L16.2,10.6 L13,9.3 L16.2,8 Z"
-                                      Fill="#FBBF24" Stroke="#F59E0B" StrokeThickness="1.0" StrokeLineJoin="Round" />
+                                      Fill="{DynamicResource Brush.Icon.Warning}" Stroke="{DynamicResource Brush.Icon.Orange}" StrokeThickness="0.9" StrokeLineJoin="Round" />
                                 <Path Data="M14,14.5 L14.8,16.5 L16.8,17.3 L14.8,18.1 L14,20.1 L13.2,18.1 L11.2,17.3 L13.2,16.5 Z"
-                                      Fill="#34D399" />
+                                      Fill="{DynamicResource Brush.Icon.Success}" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -184,11 +184,11 @@
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M20,11 A8,8 0 0,0 6.2,6.2 M4,4 V8.5 H8.5"
-                                      Stroke="#60A5FA" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                                 <Path Data="M4,13 A8,8 0 0,0 17.8,17.8 M20,20 V15.5 H15.5"
-                                      Stroke="#34D399" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.Success}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                                 <Ellipse Canvas.Left="9.2" Canvas.Top="9.2" Width="5.6" Height="5.6"
-                                         Fill="#1E3A5F" Stroke="#FBBF24" StrokeThickness="1.5" />
+                                         Fill="{DynamicResource Brush.Icon.SurfaceFill}" Stroke="{DynamicResource Brush.Icon.Warning}" StrokeThickness="1.5" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -200,17 +200,17 @@
                             <Canvas Width="24" Height="24">
                                 <!-- Документ / карточка детали -->
                                 <Path Data="M5,3 H15 L19,7 V20 A1.5,1.5 0 0,1 17.5,21.5 H5 A1.5,1.5 0 0,1 3.5,20 V4.5 A1.5,1.5 0 0,1 5,3 Z"
-                                      Fill="#1E3A5F" Stroke="#60A5FA" StrokeThickness="1.5" StrokeLineJoin="Round" />
+                                      Fill="{DynamicResource Brush.Icon.SurfaceFill}" Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.5" StrokeLineJoin="Round" />
                                 <Path Data="M15,3 V7 H19"
-                                      Stroke="#60A5FA" StrokeThickness="1.5" StrokeLineJoin="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.5" StrokeLineJoin="Round" />
                                 <!-- Строка имени файла (обозначение_наименование) сверху -->
-                                <Rectangle Canvas.Left="6" Canvas.Top="9" Width="10" Height="2.6" RadiusX="0.8" RadiusY="0.8" Fill="#FBBF24" />
+                                <Rectangle Canvas.Left="6" Canvas.Top="9" Width="10" Height="2.6" RadiusX="0.8" RadiusY="0.8" Fill="{DynamicResource Brush.Icon.Warning}" />
                                 <!-- Стрелка переноса в поля свойств -->
                                 <Path Data="M11,13 V17 M8.8,15.2 L11,17.5 L13.2,15.2"
-                                      Stroke="#34D399" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.Success}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                                 <!-- Нижние строки свойств -->
                                 <Path Data="M6.5,19 H15.5"
-                                      Stroke="#E2E8F0" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.PrimaryStroke}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -222,14 +222,14 @@
                             <Canvas Width="24" Height="24" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                 <!-- Корзина покупных изделий -->
                                 <Path Data="M2,6.5 H4.5 L6.5,16.5 H15.5 L17.5,11 H5.5"
-                                      Stroke="#60A5FA" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
-                                <Ellipse Canvas.Left="6" Canvas.Top="18" Width="3" Height="3" Fill="#FBBF24" />
-                                <Ellipse Canvas.Left="13" Canvas.Top="18" Width="3" Height="3" Fill="#FBBF24" />
+                                      Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                <Ellipse Canvas.Left="6" Canvas.Top="18" Width="3" Height="3" Fill="{DynamicResource Brush.Icon.Warning}" />
+                                <Ellipse Canvas.Left="13" Canvas.Top="18" Width="3" Height="3" Fill="{DynamicResource Brush.Icon.Warning}" />
                                 <!-- Бейдж Excel с галочкой -->
                                 <Rectangle Canvas.Left="15" Canvas.Top="2" Width="7" Height="7" RadiusX="1.4" RadiusY="1.4"
-                                           Fill="#166534" Stroke="#34D399" StrokeThickness="1.1" />
+                                           Fill="{DynamicResource Brush.Icon.SuccessSolid}" Stroke="{DynamicResource Brush.Icon.Success}" StrokeThickness="1.1" />
                                 <Path Data="M16.5,5.5 L18,7 L20.5,4"
-                                      Stroke="#ECFDF5" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.OnColor}" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -241,16 +241,16 @@
                             <Canvas Width="24" Height="24" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                 <!-- Шестерёнка / заказная деталь -->
                                 <Ellipse Canvas.Left="4" Canvas.Top="9" Width="12" Height="12"
-                                         Fill="#1E3A5F" Stroke="#F59E0B" StrokeThickness="1.8" />
+                                         Fill="{DynamicResource Brush.Icon.WarningFill}" Stroke="{DynamicResource Brush.Icon.Warning}" StrokeThickness="1.8" />
                                 <Ellipse Canvas.Left="8" Canvas.Top="13" Width="4" Height="4"
-                                         Fill="#0F172A" Stroke="#FBBF24" StrokeThickness="1.3" />
+                                         Fill="{DynamicResource Brush.Icon.SurfaceFill}" Stroke="{DynamicResource Brush.Icon.Warning}" StrokeThickness="1.3" />
                                 <Path Data="M16,15 H17.5 M14.2,19.2 L15.3,20.3 M10,21 V22.5 M5.8,19.2 L4.7,20.3 M4,15 H2.5 M5.8,10.8 L4.7,9.7 M10,9 V7.5 M14.2,10.8 L15.3,9.7"
-                                      Stroke="#F59E0B" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.Warning}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                                 <!-- Бейдж Excel с галочкой -->
                                 <Rectangle Canvas.Left="15" Canvas.Top="2" Width="7" Height="7" RadiusX="1.4" RadiusY="1.4"
-                                           Fill="#166534" Stroke="#34D399" StrokeThickness="1.1" />
+                                           Fill="{DynamicResource Brush.Icon.SuccessSolid}" Stroke="{DynamicResource Brush.Icon.Success}" StrokeThickness="1.1" />
                                 <Path Data="M16.5,5.5 L18,7 L20.5,4"
-                                      Stroke="#ECFDF5" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.OnColor}" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -262,32 +262,32 @@
                             <Canvas Width="24" Height="24" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                 <!-- Таблица маршрутов -->
                                 <Rectangle Canvas.Left="3" Canvas.Top="2" Width="18" Height="20" RadiusX="1.6" RadiusY="1.6"
-                                           Fill="#1E293B" Stroke="#60A5FA" StrokeThickness="1.4" />
+                                           Fill="{DynamicResource Brush.Icon.SurfaceFill}" Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.4" />
                                 <!-- Зелёная шапка Excel -->
                                 <Rectangle Canvas.Left="3" Canvas.Top="2" Width="18" Height="5" RadiusX="1.4" RadiusY="1.4"
-                                           Fill="#166534" Stroke="#34D399" StrokeThickness="1.2" />
+                                           Fill="{DynamicResource Brush.Icon.SuccessFill}" Stroke="{DynamicResource Brush.Icon.Success}" StrokeThickness="1.2" />
                                 <!-- Сетка строк и столбцов -->
                                 <Path Data="M3.5,12 H20.5 M3.5,17 H20.5 M9,7.5 V21.5 M15,7.5 V21.5"
-                                      Stroke="#475569" StrokeThickness="1.0" />
+                                      Stroke="{DynamicResource Brush.Icon.GridStroke}" StrokeThickness="1.0" />
                                 <!-- Отметки операций X -->
                                 <Path Data="M10.8,8.5 L13.2,10.7 M13.2,8.5 L10.8,10.7 M16.8,13.4 L19.2,15.6 M19.2,13.4 L16.8,15.6 M10.8,18.4 L13.2,20.6 M13.2,18.4 L10.8,20.6"
-                                      Stroke="#FBBF24" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.Warning}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                             </Canvas>
                         </Viewbox>
                     </Button>
 
-                    <Rectangle Width="1" Height="20" Fill="{DynamicResource Brush.Surface.Border}" Margin="7,0" />
+                    <Rectangle Width="1" Height="20" Fill="{DynamicResource Brush.WinUI.CardBorder}" Margin="7,0" />
 
-                    <!-- Единая строка редактирования таблицы (Семантика: зелёный = Добавить, красный = Удалить) -->
+                    <!-- Единая строка редактирования таблицы -->
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding TableEditor.InsertRowCommand}"
                             ToolTip="Добавить строку">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Ellipse Canvas.Left="3" Canvas.Top="3" Width="18" Height="18"
-                                         Fill="#14532D" Stroke="#34D399" StrokeThickness="1.5" />
+                                         Fill="{DynamicResource Brush.Icon.SuccessSolid}" Stroke="{DynamicResource Brush.Icon.Success}" StrokeThickness="1.4" />
                                 <Path Data="M12,7.5 V16.5 M7.5,12 H16.5"
-                                      Stroke="#ECFDF5" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.OnColor}" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -298,9 +298,9 @@
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M6.5,6.5 L7.5,20 A1.2,1.2 0 0,0 8.7,21 H15.3 A1.2,1.2 0 0,0 16.5,20 L17.5,6.5 Z"
-                                      Fill="#450A0A" Stroke="#F87171" StrokeThickness="1.6" StrokeLineJoin="Round" />
+                                      Fill="{DynamicResource Brush.Icon.DangerFill}" Stroke="{DynamicResource Brush.Icon.Danger}" StrokeThickness="1.6" StrokeLineJoin="Round" />
                                 <Path Data="M4,6.5 H20 M9,6.5 V4.5 A1,1 0 0,1 10,3.5 H14 A1,1 0 0,1 15,4.5 V6.5 M10,10.5 V17 M14,10.5 V17"
-                                      Stroke="#FCA5A5" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                      Stroke="{DynamicResource Brush.Icon.Danger}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -312,7 +312,7 @@
                             <Canvas Width="24" Height="24">
                                 <Path Data="{StaticResource Icon.Toolbar.MoveUp}"
                                       Style="{StaticResource Style.ToolbarIconPath}"
-                                      Stroke="#60A5FA" StrokeThickness="2.2" />
+                                      Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="2.2" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -324,12 +324,12 @@
                             <Canvas Width="24" Height="24">
                                 <Path Data="{StaticResource Icon.Toolbar.MoveDown}"
                                       Style="{StaticResource Style.ToolbarIconPath}"
-                                      Stroke="#60A5FA" StrokeThickness="2.2" />
+                                      Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="2.2" />
                             </Canvas>
                         </Viewbox>
                     </Button>
 
-                    <Rectangle Width="1" Height="20" Fill="{DynamicResource Brush.Surface.Border}" Margin="7,0" />
+                    <Rectangle Width="1" Height="20" Fill="{DynamicResource Brush.WinUI.CardBorder}" Margin="7,0" />
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding TableEditor.UndoCommand}"
@@ -338,7 +338,7 @@
                             <Canvas Width="24" Height="24">
                                 <Path Data="{StaticResource Icon.Toolbar.Undo}"
                                       Style="{StaticResource Style.ToolbarIconPath}"
-                                      Stroke="#FBBF24" StrokeThickness="2.0" />
+                                      Stroke="{DynamicResource Brush.Icon.Warning}" StrokeThickness="2.0" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -350,7 +350,7 @@
                             <Canvas Width="24" Height="24">
                                 <Path Data="{StaticResource Icon.Toolbar.Redo}"
                                       Style="{StaticResource Style.ToolbarIconPath}"
-                                      Stroke="#60A5FA" StrokeThickness="2.0" />
+                                      Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="2.0" />
                             </Canvas>
                         </Viewbox>
                     </Button>
@@ -364,7 +364,7 @@
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="{StaticResource Icon.Toolbar.Settings}"
-                                      Fill="#1E3A5F" Stroke="#60A5FA" StrokeThickness="1.7" StrokeLineJoin="Round" />
+                                      Fill="{DynamicResource Brush.Icon.AccentFill}" Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.7" StrokeLineJoin="Round" />
                             </Canvas>
                         </Viewbox>
                     </Button>
