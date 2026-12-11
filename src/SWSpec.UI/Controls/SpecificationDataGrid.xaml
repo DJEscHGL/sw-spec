@@ -80,7 +80,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Locked 1:1 Fixed-Width Specification DataGrid (Width=820 = 26 Lock + 36 RowNum + 739 GOST + 19 Scroll) -->
+        <!-- Locked 1:1 Fixed-Width Specification DataGrid (Width=850 = 26 Lock + 36 RowNum + 769 GOST + 19 Scroll) -->
         <Grid Grid.Row="0" Background="{DynamicResource Brush.Window.Background}">
             <DataGrid x:Name="SpecGrid"
                       ItemsSource="{Binding Rows}"
@@ -90,7 +90,7 @@
                       BeginningEdit="OnSpecGridBeginningEdit"
                       Style="{StaticResource Style.SpecificationDataGrid}"
                       HorizontalAlignment="Left"
-                      Width="820"
+                      Width="850"
                       ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                       CanUserResizeColumns="False"
                       CanUserReorderColumns="False"
@@ -307,10 +307,10 @@
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
 
-                    <!-- Графа 5: Наименование (Width=236) -->
+                    <!-- Графа 5: Наименование (Width=266) -->
                     <DataGridTextColumn Header="Наименование"
                                         Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
-                                        Width="236">
+                                        Width="266">
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
                                 <Setter Property="VerticalAlignment" Value="Center" />
