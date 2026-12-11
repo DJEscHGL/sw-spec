@@ -127,14 +127,14 @@
                             Command="{Binding EditStampCommand}"
                             ToolTip="Основная надпись (Штамп)">
                         <Viewbox Width="24" Height="24">
-                            <Canvas Width="24" Height="24">
-                                <Rectangle Canvas.Left="4.5" Canvas.Top="3" Width="15" Height="18.5" RadiusX="1.8" RadiusY="1.8"
+                            <Canvas Width="24" Height="24" UseLayoutRounding="True" SnapsToDevicePixels="True">
+                                <Rectangle Canvas.Left="4" Canvas.Top="3" Width="16" Height="18" RadiusX="1.5" RadiusY="1.5"
                                            Fill="#1E293B" Stroke="#60A5FA" StrokeThickness="1.5" />
                                 <Path Data="M7,7 H17 M7,10.5 H17"
                                       Stroke="#64748B" StrokeThickness="1.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                                <Rectangle Canvas.Left="8.5" Canvas.Top="14.5" Width="11" Height="7" RadiusX="1.2" RadiusY="1.2"
+                                <Rectangle Canvas.Left="9" Canvas.Top="14" Width="11" Height="7" RadiusX="1" RadiusY="1"
                                            Fill="#166534" Stroke="#34D399" StrokeThickness="1.3" />
-                                <Path Data="M13,15.2 V20.8 M9.2,18 H18.8"
+                                <Path Data="M13.5,14.8 V20.2 M9.8,17.5 H19.2"
                                       Stroke="#FBBF24" StrokeThickness="1.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                             </Canvas>
                         </Viewbox>
@@ -218,16 +218,16 @@
                             Command="{Binding GenerateBuyTableCommand}"
                             ToolTip="Сформировать ведомость покупных изделий (Excel)">
                         <Viewbox Width="24" Height="24">
-                            <Canvas Width="24" Height="24">
+                            <Canvas Width="24" Height="24" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                 <!-- Корзина покупных изделий -->
-                                <Path Data="M2.0,6.5 H4.4 L6.5,16.5 H15.5 L17.2,11.0 H5.3"
+                                <Path Data="M2,6.5 H4.5 L6.5,16.5 H15.5 L17.5,11 H5.5"
                                       Stroke="#60A5FA" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
-                                <Ellipse Canvas.Left="6.2" Canvas.Top="18.2" Width="3.2" Height="3.2" Fill="#FBBF24" />
-                                <Ellipse Canvas.Left="13.0" Canvas.Top="18.2" Width="3.2" Height="3.2" Fill="#FBBF24" />
+                                <Ellipse Canvas.Left="6" Canvas.Top="18" Width="3" Height="3" Fill="#FBBF24" />
+                                <Ellipse Canvas.Left="13" Canvas.Top="18" Width="3" Height="3" Fill="#FBBF24" />
                                 <!-- Бейдж Excel с галочкой -->
-                                <Rectangle Canvas.Left="15.2" Canvas.Top="2.0" Width="6.6" Height="6.6" RadiusX="1.4" RadiusY="1.4"
+                                <Rectangle Canvas.Left="15" Canvas.Top="2" Width="7" Height="7" RadiusX="1.4" RadiusY="1.4"
                                            Fill="#166534" Stroke="#34D399" StrokeThickness="1.1" />
-                                <Path Data="M16.6,5.4 L17.9,6.8 L20.4,3.8"
+                                <Path Data="M16.5,5.5 L18,7 L20.5,4"
                                       Stroke="#ECFDF5" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                             </Canvas>
                         </Viewbox>
@@ -237,18 +237,18 @@
                             Command="{Binding GenerateProductionTableCommand}"
                             ToolTip="Сформировать ведомость заказных изделий (Excel)">
                         <Viewbox Width="24" Height="24">
-                            <Canvas Width="24" Height="24">
+                            <Canvas Width="24" Height="24" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                 <!-- Шестерёнка / заказная деталь -->
-                                <Ellipse Canvas.Left="3.6" Canvas.Top="9.0" Width="11.8" Height="11.8"
-                                         Fill="#1E3A5F" Stroke="#F59E0B" StrokeThickness="1.9" />
-                                <Ellipse Canvas.Left="7.4" Canvas.Top="12.8" Width="4.2" Height="4.2"
+                                <Ellipse Canvas.Left="4" Canvas.Top="9" Width="12" Height="12"
+                                         Fill="#1E3A5F" Stroke="#F59E0B" StrokeThickness="1.8" />
+                                <Ellipse Canvas.Left="8" Canvas.Top="13" Width="4" Height="4"
                                          Fill="#0F172A" Stroke="#FBBF24" StrokeThickness="1.3" />
-                                <Path Data="M15.3,14.9 H16.8 M13.6,19.0 L14.7,20.1 M9.5,20.7 V22.2 M5.4,19.0 L4.3,20.1 M3.7,14.9 H2.2 M5.4,10.8 L4.3,9.7 M9.5,9.1 V7.6 M13.6,10.8 L14.7,9.7"
+                                <Path Data="M16,15 H17.5 M14.2,19.2 L15.3,20.3 M10,21 V22.5 M5.8,19.2 L4.7,20.3 M4,15 H2.5 M5.8,10.8 L4.7,9.7 M10,9 V7.5 M14.2,10.8 L15.3,9.7"
                                       Stroke="#F59E0B" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                                 <!-- Бейдж Excel с галочкой -->
-                                <Rectangle Canvas.Left="15.2" Canvas.Top="2.0" Width="6.6" Height="6.6" RadiusX="1.4" RadiusY="1.4"
+                                <Rectangle Canvas.Left="15" Canvas.Top="2" Width="7" Height="7" RadiusX="1.4" RadiusY="1.4"
                                            Fill="#166534" Stroke="#34D399" StrokeThickness="1.1" />
-                                <Path Data="M16.6,5.4 L17.9,6.8 L20.4,3.8"
+                                <Path Data="M16.5,5.5 L18,7 L20.5,4"
                                       Stroke="#ECFDF5" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                             </Canvas>
                         </Viewbox>
@@ -258,18 +258,18 @@
                             Command="{Binding GenerateRoutingMatrixCommand}"
                             ToolTip="Сформировать производственную таблицу (Excel)">
                         <Viewbox Width="24" Height="24">
-                            <Canvas Width="24" Height="24">
+                            <Canvas Width="24" Height="24" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                 <!-- Таблица маршрутов -->
-                                <Rectangle Canvas.Left="3" Canvas.Top="2.5" Width="18" Height="19" RadiusX="1.8" RadiusY="1.8"
+                                <Rectangle Canvas.Left="3" Canvas.Top="2" Width="18" Height="20" RadiusX="1.6" RadiusY="1.6"
                                            Fill="#1E293B" Stroke="#60A5FA" StrokeThickness="1.4" />
                                 <!-- Зелёная шапка Excel -->
-                                <Rectangle Canvas.Left="3" Canvas.Top="2.5" Width="18" Height="4.7" RadiusX="1.5" RadiusY="1.5"
+                                <Rectangle Canvas.Left="3" Canvas.Top="2" Width="18" Height="5" RadiusX="1.4" RadiusY="1.4"
                                            Fill="#166534" Stroke="#34D399" StrokeThickness="1.2" />
                                 <!-- Сетка строк и столбцов -->
-                                <Path Data="M3.5,12.0 H20.5 M3.5,16.8 H20.5 M9,7.5 V21.0 M15,7.5 V21.0"
+                                <Path Data="M3.5,12 H20.5 M3.5,17 H20.5 M9,7.5 V21.5 M15,7.5 V21.5"
                                       Stroke="#475569" StrokeThickness="1.0" />
                                 <!-- Отметки операций X -->
-                                <Path Data="M10.8,8.6 L13.2,10.6 M13.2,8.6 L10.8,10.6 M16.8,13.4 L19.2,15.4 M19.2,13.4 L16.8,15.4 M10.8,18.2 L13.2,20.2 M13.2,18.2 L10.8,20.2"
+                                <Path Data="M10.8,8.5 L13.2,10.7 M13.2,8.5 L10.8,10.7 M16.8,13.4 L19.2,15.6 M19.2,13.4 L16.8,15.6 M10.8,18.4 L13.2,20.6 M13.2,18.4 L10.8,20.6"
                                       Stroke="#FBBF24" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                             </Canvas>
                         </Viewbox>
