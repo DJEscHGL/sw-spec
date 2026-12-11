@@ -342,21 +342,8 @@
                     </Button>
                 </StackPanel>
 
-                <!-- Right Group: Help / Updates + Settings -->
+                <!-- Right Group: Settings -->
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                    <Button Style="{StaticResource Style.IconToolbarButton}"
-                            Command="{Binding CheckUpdatesCommand}"
-                            ToolTip="Справка: Проверить обновления..."
-                            Margin="0,0,4,0">
-                        <Viewbox Width="24" Height="24">
-                            <Canvas Width="24" Height="24">
-                                <Ellipse Canvas.Left="3" Canvas.Top="3" Width="18" Height="18"
-                                         Fill="#166534" Stroke="#34D399" StrokeThickness="1.5" />
-                                <Path Data="M7.8,12.2 L10.7,15.1 L16.4,9.2"
-                                      Stroke="#ECFDF5" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
-                            </Canvas>
-                        </Viewbox>
-                    </Button>
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Click="OnOpenSettingsClick"
                             ToolTip="Настройки">
