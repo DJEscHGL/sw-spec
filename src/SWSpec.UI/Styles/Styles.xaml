@@ -430,7 +430,7 @@
     <Style x:Key="Style.ModernTabItem" TargetType="TabItem">
         <Setter Property="Background" Value="{DynamicResource Brush.Surface.Background}" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Tab.InactiveForeground}" />
-        <Setter Property="BorderThickness" Value="1,1,1,2" />
+        <Setter Property="BorderThickness" Value="1,1,1,0" />
         <Setter Property="BorderBrush" Value="{DynamicResource Brush.Surface.Border}" />
         <Setter Property="Padding" Value="16,9" />
         <Setter Property="Cursor" Value="Hand" />
@@ -444,12 +444,21 @@
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
                             CornerRadius="6,6,0,0"
-                            Padding="{TemplateBinding Padding}"
-                            Margin="0,0,4,0">
-                        <ContentPresenter x:Name="ContentSite"
-                                          ContentSource="Header"
-                                          HorizontalAlignment="Center"
-                                          VerticalAlignment="Center" />
+                            Margin="0,0,6,0"
+                            SnapsToDevicePixels="True">
+                        <Grid>
+                            <ContentPresenter x:Name="ContentSite"
+                                              ContentSource="Header"
+                                              Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                            <Border x:Name="activeBar"
+                                    Height="3"
+                                    VerticalAlignment="Bottom"
+                                    Background="Transparent"
+                                    CornerRadius="2,2,0,0"
+                                    SnapsToDevicePixels="True" />
+                        </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
@@ -458,7 +467,8 @@
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="tabBorder" Property="Background" Value="{DynamicResource Brush.Tab.ActiveBackground}" />
-                            <Setter TargetName="tabBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                            <Setter TargetName="tabBorder" Property="BorderBrush" Value="{DynamicResource Brush.Surface.Border}" />
+                            <Setter TargetName="activeBar" Property="Background" Value="{DynamicResource Brush.Accent}" />
                             <Setter Property="Foreground" Value="{DynamicResource Brush.Tab.ActiveForeground}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
