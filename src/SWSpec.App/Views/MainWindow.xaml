@@ -14,6 +14,7 @@
         WindowStartupLocation="CenterScreen"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
+        FontFamily="Segoe UI Variable Text, Segoe UI Variable, Segoe UI"
         Background="{DynamicResource Brush.Window.Background}"
         Foreground="{DynamicResource Brush.Text.Primary}">
 
@@ -55,12 +56,12 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 1. Top Icon-Only Command Toolbar (Unified 34x34 buttons, 18x18 stroked 24x24 CAD icons) -->
+        <!-- 1. Top WinUI 3 CommandBar Toolbar -->
         <Border Grid.Row="0"
                 Background="{DynamicResource Brush.Toolbar.Background}"
-                BorderBrush="{DynamicResource Brush.Surface.Border}"
+                BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
                 BorderThickness="0,0,0,1"
-                Padding="8,5">
+                Padding="10,6">
             <DockPanel LastChildFill="False">
                 <!-- Left Group: File Operations | CAD Bridge | Unified Editing | Undo/Redo -->
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
@@ -371,18 +372,13 @@
             </DockPanel>
         </Border>
 
-        <!-- 2. Update Notification Banner Bar (Pill/Card, collapsible) -->
+        <!-- 2. Update Notification InfoBar (WinUI 3 Pill Banner) -->
         <Border Grid.Row="1"
                 Visibility="{Binding IsUpdateBannerVisible, Converter={StaticResource BoolToVis}}"
-                Background="{DynamicResource Brush.Surface.Background}"
-                BorderBrush="{DynamicResource Brush.Surface.Border}"
-                BorderThickness="0,0,0,1"
-                Padding="16,6">
-            <Border Background="{DynamicResource Brush.Combo.Background}"
+                Padding="10,8,10,0">
+            <Border Style="{StaticResource Style.WinUI.Card}"
                     BorderBrush="{DynamicResource Brush.Accent}"
-                    BorderThickness="1"
-                    CornerRadius="6"
-                    Padding="12,6">
+                    Padding="12,8">
                 <DockPanel LastChildFill="True">
                     <!-- Right Actions: Install Button + Dismiss Button -->
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
@@ -416,75 +412,74 @@
             </Border>
         </Border>
 
-        <!-- 3. Central Work Area: Sidebar + Work Tabs with GridSplitter -->
-        <Grid Grid.Row="2">
+        <!-- 3. Central WinUI 3 Work Area: Layered Sidebar Cards + TabView Card -->
+        <Grid Grid.Row="2" Margin="10,8">
             <Grid.ColumnDefinitions>
-                <!-- Left Sidebar: Document Structure Tree -->
-                <ColumnDefinition Width="260" MinWidth="210" MaxWidth="420" />
-                <!-- Splitter -->
-                <ColumnDefinition Width="4" />
+                <!-- Left Sidebar: Layered Cards -->
+                <ColumnDefinition Width="268" MinWidth="220" MaxWidth="420" />
+                <!-- Clean Gutter Splitter -->
+                <ColumnDefinition Width="8" />
                 <!-- Main Central Tab Workspace -->
                 <ColumnDefinition Width="*" MinWidth="500" />
             </Grid.ColumnDefinitions>
 
-            <!-- Left Sidebar -->
-            <Border Grid.Column="0"
-                    Background="{DynamicResource Brush.Surface.Background}"
-                    BorderBrush="{DynamicResource Brush.Surface.Border}"
-                    BorderThickness="0,0,1,0">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <!-- Configuration Selector Header -->
-                        <RowDefinition Height="Auto" />
-                        <!-- Sections Tree -->
-                        <RowDefinition Height="*" />
-                        <!-- Document Summary Card -->
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
+            <!-- Left Sidebar (3 WinUI 3 Cards) -->
+            <Grid Grid.Column="0">
+                <Grid.RowDefinitions>
+                    <!-- Configuration Selector Card -->
+                    <RowDefinition Height="Auto" />
+                    <!-- Sections Tree Card -->
+                    <RowDefinition Height="*" />
+                    <!-- Document Summary Card -->
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-                    <!-- Configuration Selector -->
-                    <Border Grid.Row="0"
-                            Background="{DynamicResource Brush.Surface.Background}"
-                            BorderBrush="{DynamicResource Brush.Surface.Border}"
-                            BorderThickness="0,0,0,1"
-                            Padding="12,10">
-                        <StackPanel>
-                            <TextBlock Text="ИСПОЛНЕНИЕ / КОНФИГУРАЦИЯ"
-                                       FontSize="10"
-                                       FontWeight="Bold"
-                                       Foreground="{DynamicResource Brush.Text.Muted}"
-                                       Margin="0,0,0,6" />
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <ComboBox Grid.Column="0"
-                                          ItemsSource="{Binding DocumentTree.Configurations}"
-                                          SelectedItem="{Binding DocumentTree.SelectedConfiguration, Mode=TwoWay}"
-                                          Style="{StaticResource Style.ThemedComboBox}" />
-                                <Button Grid.Column="1"
-                                        Command="{Binding SelectConfigurationsCommand}"
-                                        Style="{StaticResource Style.IconToolbarButton}"
-                                        Width="26" Height="26"
-                                        Margin="6,0,0,0"
-                                        ToolTip="Выбрать конфигурации (исполнения)...">
-                                    <Viewbox Width="14" Height="14">
-                                        <Canvas Width="24" Height="24">
-                                            <Path Style="{StaticResource Style.ToolbarIconPath}"
-                                                  Data="M3,5 H21 M3,12 H21 M3,19 H21 M7,5 L7,5.01 M7,12 L7,12.01 M7,19 L7,19.01" />
-                                        </Canvas>
-                                    </Viewbox>
-                                </Button>
-                            </Grid>
-                        </StackPanel>
-                    </Border>
+                <!-- Card 1: Configuration Selector -->
+                <Border Grid.Row="0"
+                        Style="{StaticResource Style.WinUI.Card}"
+                        Padding="12,10"
+                        Margin="0,0,0,8">
+                    <StackPanel>
+                        <TextBlock Text="ИСПОЛНЕНИЕ / КОНФИГУРАЦИЯ"
+                                   FontSize="10"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource Brush.Text.Muted}"
+                                   Margin="0,0,0,6" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ComboBox Grid.Column="0"
+                                      ItemsSource="{Binding DocumentTree.Configurations}"
+                                      SelectedItem="{Binding DocumentTree.SelectedConfiguration, Mode=TwoWay}"
+                                      Style="{StaticResource Style.ThemedComboBox}" />
+                            <Button Grid.Column="1"
+                                    Command="{Binding SelectConfigurationsCommand}"
+                                    Style="{StaticResource Style.IconToolbarButton}"
+                                    Width="30" Height="32"
+                                    Margin="6,0,0,0"
+                                    ToolTip="Выбрать конфигурации (исполнения)...">
+                                <Viewbox Width="14" Height="14">
+                                    <Canvas Width="24" Height="24">
+                                        <Path Style="{StaticResource Style.ToolbarIconPath}"
+                                              Data="M3,5 H21 M3,12 H21 M3,19 H21 M7,5 L7,5.01 M7,12 L7,12.01 M7,19 L7,19.01" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Button>
+                        </Grid>
+                    </StackPanel>
+                </Border>
 
-                    <!-- Sections Hierarchy Tree -->
-                    <DockPanel Grid.Row="1">
+                <!-- Card 2: Sections Hierarchy Tree -->
+                <Border Grid.Row="1"
+                        Style="{StaticResource Style.WinUI.Card}"
+                        Padding="0"
+                        Margin="0,0,0,8">
+                    <DockPanel>
                         <Border DockPanel.Dock="Top"
-                                Padding="12,8,12,6"
-                                BorderBrush="{DynamicResource Brush.Surface.Border}"
+                                Padding="12,9,12,8"
+                                BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
                                 BorderThickness="0,0,0,1">
                             <DockPanel LastChildFill="True">
                                 <TextBlock Text="РАЗДЕЛЫ СПЕЦИФИКАЦИИ"
@@ -646,60 +641,59 @@
                             </TreeView.ItemTemplate>
                         </TreeView>
                     </DockPanel>
+                </Border>
 
-                    <!-- Document Summary Card at Bottom of Sidebar (Click to Edit Stamp) -->
-                    <Border Grid.Row="2"
-                            Background="{DynamicResource Brush.Window.Background}"
-                            BorderBrush="{DynamicResource Brush.Surface.Border}"
-                            BorderThickness="0,1,0,0"
-                            Padding="12,10"
-                            Cursor="Hand"
-                            ToolTip="Нажмите для редактирования основной надписи (штампа)"
-                            MouseLeftButtonUp="OnDocumentCardClick">
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,4">
-                                <TextBlock DockPanel.Dock="Right"
-                                           Text="Штамп ✎"
-                                           FontSize="10.5"
-                                           Foreground="{DynamicResource Brush.Accent}" />
-                                <TextBlock Text="ДОКУМЕНТ"
-                                           FontSize="10"
-                                           FontWeight="Bold"
-                                           Foreground="{DynamicResource Brush.Text.Muted}" />
-                            </DockPanel>
-                            <TextBlock FontWeight="Bold" FontSize="13">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Text" Value="{Binding SheetPreview.DocumentDesignation}" />
-                                        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding SheetPreview.DocumentDesignation}" Value="">
-                                                <Setter Property="Text" Value="Новый документ" />
-                                                <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <TextBlock Text="{Binding SheetPreview.DocumentName}"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource Brush.Text.Secondary}"
-                                       TextWrapping="Wrap"
-                                       Margin="0,2,0,6" />
-                            <TextBlock Text="{Binding SheetPreview.Organization}"
+                <!-- Card 3: Document Summary Card at Bottom of Sidebar (Click to Edit Stamp) -->
+                <Border Grid.Row="2"
+                        Style="{StaticResource Style.WinUI.Card}"
+                        Padding="12,10"
+                        Cursor="Hand"
+                        ToolTip="Нажмите для редактирования основной надписи (штампа)"
+                        MouseLeftButtonUp="OnDocumentCardClick">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,4">
+                            <TextBlock DockPanel.Dock="Right"
+                                       Text="Штамп ✎"
                                        FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Brush.Accent}" />
+                            <TextBlock Text="ДОКУМЕНТ"
+                                       FontSize="10"
+                                       FontWeight="Bold"
                                        Foreground="{DynamicResource Brush.Text.Muted}" />
-                        </StackPanel>
-                    </Border>
-                </Grid>
-            </Border>
+                        </DockPanel>
+                        <TextBlock FontWeight="Bold" FontSize="13.5">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Text" Value="{Binding SheetPreview.DocumentDesignation}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SheetPreview.DocumentDesignation}" Value="">
+                                            <Setter Property="Text" Value="Новый документ" />
+                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <TextBlock Text="{Binding SheetPreview.DocumentName}"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource Brush.Text.Secondary}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,2,0,6" />
+                        <TextBlock Text="{Binding SheetPreview.Organization}"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource Brush.Text.Muted}" />
+                    </StackPanel>
+                </Border>
+            </Grid>
 
-            <!-- Column Splitter -->
+            <!-- Clean Column Splitter Gutter -->
             <GridSplitter Grid.Column="1"
-                          Width="4"
+                          Width="8"
                           HorizontalAlignment="Stretch"
                           VerticalAlignment="Stretch"
-                          Background="{DynamicResource Brush.Surface.Border}"
+                          Background="Transparent"
                           Cursor="SizeWE" />
 
             <!-- Central Work Area (Tabs: 1. Table Editor; 2. 1:1 Vector Sheet Preview) -->
@@ -833,29 +827,42 @@
 
                     <Rectangle Width="1" Height="14" Fill="{DynamicResource Brush.StatusBar.Foreground}" Opacity="0.25" Margin="0,0,12,0" />
 
-                    <!-- Dual Non-Clickable Status Indicators: SolidWorks + Add-In -->
-                    <Ellipse Width="8" Height="8"
-                             Fill="{Binding IsSolidWorksConnected, Converter={StaticResource BoolToStatusBrush}}"
-                             Margin="0,0,6,0"
-                             VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding SolidWorksStatusText}"
-                               Foreground="{DynamicResource Brush.StatusBar.Foreground}"
-                               FontSize="11"
-                               VerticalAlignment="Center" />
-                    <TextBlock Text=" • "
-                               Foreground="{DynamicResource Brush.StatusBar.Foreground}"
-                               Opacity="0.5"
-                               FontSize="11"
-                               Margin="4,0"
-                               VerticalAlignment="Center" />
-                    <Ellipse Width="8" Height="8"
-                             Fill="{Binding IsAddInActive, Converter={StaticResource BoolToStatusBrush}}"
-                             Margin="0,0,6,0"
-                             VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding AddInStatusText}"
-                               Foreground="{DynamicResource Brush.StatusBar.Foreground}"
-                               FontSize="11"
-                               VerticalAlignment="Center" />
+                    <!-- Dual Non-Clickable WinUI 3 Status Pills: SolidWorks + Add-In -->
+                    <Border CornerRadius="10"
+                            Background="{DynamicResource Brush.WinUI.ControlFill}"
+                            BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
+                            BorderThickness="1"
+                            Padding="8,2"
+                            Margin="0,0,6,0"
+                            VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="7" Height="7"
+                                     Fill="{Binding IsSolidWorksConnected, Converter={StaticResource BoolToStatusBrush}}"
+                                     Margin="0,0,6,0"
+                                     VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding SolidWorksStatusText}"
+                                       Foreground="{DynamicResource Brush.StatusBar.Foreground}"
+                                       FontSize="11"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <Border CornerRadius="10"
+                            Background="{DynamicResource Brush.WinUI.ControlFill}"
+                            BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
+                            BorderThickness="1"
+                            Padding="8,2"
+                            VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="7" Height="7"
+                                     Fill="{Binding IsAddInActive, Converter={StaticResource BoolToStatusBrush}}"
+                                     Margin="0,0,6,0"
+                                     VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding AddInStatusText}"
+                                       Foreground="{DynamicResource Brush.StatusBar.Foreground}"
+                                       FontSize="11"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </Grid>
         </Border>

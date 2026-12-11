@@ -44,6 +44,21 @@
   <SolidColorBrush x:Key="Brush.StatusBar.Foreground" Color="#E2E8F0" />
   <SolidColorBrush x:Key="Brush.Danger" Color="#EF4444" />
 
+  <!-- WinUI 3 / Fluent 2 Semantic Elevation & Surface Tokens -->
+  <SolidColorBrush x:Key="Brush.WinUI.CardBackground" Color="#21242B" />
+  <SolidColorBrush x:Key="Brush.WinUI.CardBorder" Color="#323642" />
+  <SolidColorBrush x:Key="Brush.WinUI.CardHighlight" Color="#18FFFFFF" />
+  <SolidColorBrush x:Key="Brush.WinUI.ControlFill" Color="#2A2E39" />
+  <SolidColorBrush x:Key="Brush.WinUI.ControlFillHover" Color="#323846" />
+  <SolidColorBrush x:Key="Brush.WinUI.ControlFillPressed" Color="#22252E" />
+  <SolidColorBrush x:Key="Brush.WinUI.ControlStroke" Color="#20FFFFFF" />
+  <SolidColorBrush x:Key="Brush.WinUI.ControlStrokeBottom" Color="#3A000000" />
+  <SolidColorBrush x:Key="Brush.WinUI.SubtleFillHover" Color="#14FFFFFF" />
+  <SolidColorBrush x:Key="Brush.WinUI.SubtleFillPressed" Color="#0CFFFFFF" />
+  <SolidColorBrush x:Key="Brush.WinUI.TextBoxBottomBorder" Color="#50FFFFFF" />
+  <SolidColorBrush x:Key="Brush.WinUI.SuccessSubtle" Color="#2422C55E" />
+  <SolidColorBrush x:Key="Brush.WinUI.DangerSubtle" Color="#24EF4444" />
+
   <!-- Sheet Vector Preview 1:1 Palette -->
   <SolidColorBrush x:Key="Brush.Sheet.Background" Color="#121212" />
   <SolidColorBrush x:Key="Brush.Sheet.Paper" Color="#FFFFFF" />

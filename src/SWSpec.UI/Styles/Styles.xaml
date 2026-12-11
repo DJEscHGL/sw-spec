@@ -194,17 +194,29 @@
         </Viewbox>
     </DataTemplate>
 
-    <!-- Toolbar Button Style (Text/Standard) -->
+    <!-- WinUI 3 / Fluent 2 Card & Typography Foundations -->
+    <Style x:Key="Style.WinUI.Card" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource Brush.WinUI.CardBackground}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.WinUI.CardBorder}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Padding" Value="16,14" />
+        <Setter Property="SnapsToDevicePixels" Value="True" />
+    </Style>
+
+    <!-- WinUI 3 CommandBar Text Button Style -->
     <Style x:Key="Style.ToolbarButton" TargetType="Button">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="BorderBrush" Value="Transparent" />
-        <Setter Property="Padding" Value="8,5" />
+        <Setter Property="Padding" Value="10,5" />
+        <Setter Property="MinHeight" Value="30" />
         <Setter Property="Margin" Value="2,0" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FontSize" Value="12" />
-        <Setter Property="FontFamily" Value="Segoe UI" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI Variable, Segoe UI" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -212,17 +224,18 @@
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="5"
-                            Padding="{TemplateBinding Padding}">
+                            CornerRadius="6"
+                            Padding="{TemplateBinding Padding}"
+                            SnapsToDevicePixels="True">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="{DynamicResource Brush.Button.Hover}" />
-                            <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource Brush.Surface.Border}" />
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource Brush.WinUI.SubtleFillHover}" />
+                            <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource Brush.WinUI.ControlStroke}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="{DynamicResource Brush.Table.RowSelected}" />
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource Brush.WinUI.SubtleFillPressed}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.4" />
@@ -233,7 +246,7 @@
         </Setter>
     </Style>
 
-    <!-- Icon-Only Toolbar Button Style (Uniform 38x36, CornerRadius=6, Padding=0) -->
+    <!-- WinUI 3 CommandBar Icon-Only Button Style (38x36, Subtle Hover Pill) -->
     <Style x:Key="Style.IconToolbarButton" TargetType="Button">
         <Setter Property="Width" Value="38" />
         <Setter Property="Height" Value="36" />
@@ -261,11 +274,12 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="{DynamicResource Brush.Button.Hover}" />
-                            <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource Brush.Surface.Border}" />
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource Brush.WinUI.SubtleFillHover}" />
+                            <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource Brush.WinUI.CardBorder}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="{DynamicResource Brush.Table.RowSelected}" />
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource Brush.WinUI.ControlFillPressed}" />
+                            <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource Brush.WinUI.CardBorder}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.38" />
@@ -276,16 +290,19 @@
         </Setter>
     </Style>
 
-    <!-- Accent Button Style -->
+    <!-- WinUI 3 Primary Accent Button Style -->
     <Style x:Key="Style.AccentButton" TargetType="Button">
         <Setter Property="Background" Value="{DynamicResource Brush.Accent}" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Accent.Foreground}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
-        <Setter Property="Padding" Value="12,6" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.WinUI.ControlStroke}" />
+        <Setter Property="Padding" Value="14,6" />
+        <Setter Property="MinHeight" Value="32" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FontWeight" Value="SemiBold" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI Variable, Segoe UI" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -293,17 +310,24 @@
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="5"
-                            Padding="{TemplateBinding Padding}">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            CornerRadius="6"
+                            SnapsToDevicePixels="True">
+                        <Border BorderBrush="{DynamicResource Brush.WinUI.ControlStrokeBottom}"
+                                BorderThickness="0,0,0,1"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="border" Property="Background" Value="{DynamicResource Brush.Accent.Hover}" />
-                            <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource Brush.Accent.Hover}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="border" Property="Opacity" Value="0.85" />
+                            <Setter TargetName="border" Property="Opacity" Value="0.86" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -311,16 +335,19 @@
         </Setter>
     </Style>
 
-    <!-- Secondary Outlined Button Style (for Dialogs) -->
+    <!-- WinUI 3 Standard / Secondary Tactile Button Style -->
     <Style x:Key="Style.SecondaryButton" TargetType="Button">
-        <Setter Property="Background" Value="{DynamicResource Brush.Combo.Background}" />
+        <Setter Property="Background" Value="{DynamicResource Brush.WinUI.ControlFill}" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Surface.Border}" />
-        <Setter Property="Padding" Value="12,6" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.WinUI.CardBorder}" />
+        <Setter Property="Padding" Value="14,6" />
+        <Setter Property="MinHeight" Value="32" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FontWeight" Value="Medium" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI Variable, Segoe UI" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -328,16 +355,27 @@
                             Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="5"
-                            Padding="{TemplateBinding Padding}">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            CornerRadius="6"
+                            SnapsToDevicePixels="True">
+                        <Border x:Name="elevationLip"
+                                BorderBrush="{DynamicResource Brush.WinUI.ControlStrokeBottom}"
+                                BorderThickness="0,0,0,1"
+                                CornerRadius="5"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="{DynamicResource Brush.Button.Hover}" />
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource Brush.WinUI.ControlFillHover}" />
+                            <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="{DynamicResource Brush.Table.RowSelected}" />
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource Brush.WinUI.ControlFillPressed}" />
+                            <Setter TargetName="elevationLip" Property="BorderThickness" Value="0" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -345,9 +383,9 @@
         </Setter>
     </Style>
 
-    <!-- Modern TabControl Style -->
+    <!-- WinUI 3 TabView-Inspired TabControl Style -->
     <Style x:Key="Style.ModernTabControl" TargetType="TabControl">
-        <Setter Property="Background" Value="{DynamicResource Brush.Window.Background}" />
+        <Setter Property="Background" Value="{DynamicResource Brush.WinUI.CardBackground}" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="Template">
@@ -359,18 +397,21 @@
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <Border Grid.Row="0"
-                                Background="{DynamicResource Brush.Tab.InactiveBackground}"
-                                BorderBrush="{DynamicResource Brush.Surface.Border}"
-                                BorderThickness="0,0,0,1"
-                                Padding="6,4,6,0">
+                                Background="Transparent"
+                                Padding="4,4,4,0">
                             <TabPanel x:Name="HeaderPanel"
                                       IsItemsHost="True"
                                       Panel.ZIndex="1"
                                       Background="Transparent" />
                         </Border>
                         <Border Grid.Row="1"
-                                Background="{DynamicResource Brush.Window.Background}"
-                                BorderThickness="0">
+                                Background="{DynamicResource Brush.WinUI.CardBackground}"
+                                BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="1"
+                                ClipToBounds="True"
+                                SnapsToDevicePixels="True">
                             <ContentPresenter x:Name="PART_SelectedContentHost"
                                               ContentSource="SelectedContent"
                                               Margin="{TemplateBinding Padding}" />
@@ -381,16 +422,17 @@
         </Setter>
     </Style>
 
-    <!-- Modern TabItem Style (100% readable in Dark & Light themes) -->
+    <!-- WinUI 3 TabView TabItem Style (Rounded Top Pill + Bottom Accent Capsule) -->
     <Style x:Key="Style.ModernTabItem" TargetType="TabItem">
-        <Setter Property="Background" Value="{DynamicResource Brush.Surface.Background}" />
+        <Setter Property="Background" Value="{DynamicResource Brush.Tab.InactiveBackground}" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Tab.InactiveForeground}" />
         <Setter Property="BorderThickness" Value="1,1,1,0" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Surface.Border}" />
-        <Setter Property="Padding" Value="16,9" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Padding" Value="16,8" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontSize" Value="12.5" />
         <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI Variable, Segoe UI" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TabItem">
@@ -399,7 +441,7 @@
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
                             CornerRadius="6,6,0,0"
-                            Margin="0,0,6,0"
+                            Margin="0,0,4,0"
                             SnapsToDevicePixels="True">
                         <Grid>
                             <ContentPresenter x:Name="ContentSite"
@@ -409,6 +451,7 @@
                                               VerticalAlignment="Center" />
                             <Border x:Name="activeBar"
                                     Height="3"
+                                    Margin="10,0,10,0"
                                     VerticalAlignment="Bottom"
                                     Background="Transparent"
                                     CornerRadius="2,2,0,0"
@@ -417,12 +460,12 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="tabBorder" Property="Background" Value="{DynamicResource Brush.Button.Hover}" />
+                            <Setter TargetName="tabBorder" Property="Background" Value="{DynamicResource Brush.WinUI.SubtleFillHover}" />
                             <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="tabBorder" Property="Background" Value="{DynamicResource Brush.Tab.ActiveBackground}" />
-                            <Setter TargetName="tabBorder" Property="BorderBrush" Value="{DynamicResource Brush.Surface.Border}" />
+                            <Setter TargetName="tabBorder" Property="Background" Value="{DynamicResource Brush.WinUI.CardBackground}" />
+                            <Setter TargetName="tabBorder" Property="BorderBrush" Value="{DynamicResource Brush.WinUI.CardBorder}" />
                             <Setter TargetName="activeBar" Property="Background" Value="{DynamicResource Brush.Accent}" />
                             <Setter Property="Foreground" Value="{DynamicResource Brush.Tab.ActiveForeground}" />
                         </Trigger>
@@ -432,13 +475,13 @@
         </Setter>
     </Style>
 
-    <!-- Global Theme-Adaptive ComboBoxItem Style -->
+    <!-- Global WinUI 3 ComboBoxItem Style (Left Vertical Accent Pill) -->
     <Style TargetType="ComboBoxItem">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Combo.Foreground}" />
-        <Setter Property="Padding" Value="10,6" />
+        <Setter Property="Padding" Value="8,6" />
         <Setter Property="Margin" Value="0,1" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="12.5" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
@@ -446,19 +489,32 @@
                 <ControlTemplate TargetType="ComboBoxItem">
                     <Border x:Name="Bd"
                             Background="{TemplateBinding Background}"
-                            Padding="{TemplateBinding Padding}"
                             CornerRadius="5"
+                            Margin="0,1"
                             UseLayoutRounding="True"
                             SnapsToDevicePixels="True">
-                        <ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center" />
+                        <Grid>
+                            <Border x:Name="SelectPill"
+                                    Width="3"
+                                    Height="14"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Margin="2,0,0,0"
+                                    CornerRadius="1.5"
+                                    Background="{DynamicResource Brush.Accent}"
+                                    Visibility="Collapsed" />
+                            <ContentPresenter Margin="11,6,10,6" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                        </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsHighlighted" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Button.Hover}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.WinUI.SubtleFillHover}" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Table.RowSelected}" />
+                            <Setter TargetName="SelectPill" Property="Visibility" Value="Visible" />
                             <Setter Property="Foreground" Value="{DynamicResource Brush.Table.RowSelectedForeground}" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -468,15 +524,16 @@
 
     <Style x:Key="Style.ThemedComboBoxItem" TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}" />
 
-    <!-- Global Theme-Adaptive ComboBox Style (Unified Modern CAD Dropdown) -->
+    <!-- Global WinUI 3 ComboBox Style (Elevation Stroke & Flush Popup) -->
     <Style TargetType="ComboBox">
-        <Setter Property="Background" Value="{DynamicResource Brush.Combo.Background}" />
+        <Setter Property="Background" Value="{DynamicResource Brush.WinUI.ControlFill}" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Combo.Foreground}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Surface.Border}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.WinUI.CardBorder}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Height" Value="32" />
         <Setter Property="Padding" Value="8,4" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI Variable, Segoe UI" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
@@ -490,37 +547,43 @@
                             <ToggleButton.Template>
                                 <ControlTemplate TargetType="ToggleButton">
                                     <Border x:Name="Border"
-                                            Background="{DynamicResource Brush.Combo.Background}"
-                                            BorderBrush="{DynamicResource Brush.Surface.Border}"
+                                            Background="{DynamicResource Brush.WinUI.ControlFill}"
+                                            BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
                                             BorderThickness="1"
                                             CornerRadius="6"
                                             UseLayoutRounding="True"
                                             SnapsToDevicePixels="True">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="26" />
-                                            </Grid.ColumnDefinitions>
-                                            <Canvas Grid.Column="1" Width="12" Height="12"
-                                                    HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                    UseLayoutRounding="True" SnapsToDevicePixels="True">
-                                                <Path x:Name="Arrow"
-                                                      Data="M2.5,4.2 L6,7.8 L9.5,4.2"
-                                                      Stroke="{DynamicResource Brush.Text.Secondary}"
-                                                      StrokeThickness="1.6"
-                                                      StrokeStartLineCap="Round"
-                                                      StrokeEndLineCap="Round"
-                                                      StrokeLineJoin="Round"
-                                                      Fill="Transparent" />
-                                            </Canvas>
-                                        </Grid>
+                                        <Border BorderBrush="{DynamicResource Brush.WinUI.ControlStrokeBottom}"
+                                                BorderThickness="0,0,0,1"
+                                                CornerRadius="5">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="26" />
+                                                </Grid.ColumnDefinitions>
+                                                <Canvas Grid.Column="1" Width="12" Height="12"
+                                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                        UseLayoutRounding="True" SnapsToDevicePixels="True">
+                                                    <Path x:Name="Arrow"
+                                                          Data="M2.5,4.2 L6,7.8 L9.5,4.2"
+                                                          Stroke="{DynamicResource Brush.Text.Secondary}"
+                                                          StrokeThickness="1.6"
+                                                          StrokeStartLineCap="Round"
+                                                          StrokeEndLineCap="Round"
+                                                          StrokeLineJoin="Round"
+                                                          Fill="Transparent" />
+                                                </Canvas>
+                                            </Grid>
+                                        </Border>
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Border" Property="Background" Value="{DynamicResource Brush.WinUI.ControlFillHover}" />
                                             <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
                                             <Setter TargetName="Arrow" Property="Stroke" Value="{DynamicResource Brush.Text.Primary}" />
                                         </Trigger>
                                         <Trigger Property="IsChecked" Value="True">
+                                            <Setter TargetName="Border" Property="Background" Value="{DynamicResource Brush.WinUI.ControlFillPressed}" />
                                             <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
                                             <Setter TargetName="Arrow" Property="Stroke" Value="{DynamicResource Brush.Text.Primary}" />
                                         </Trigger>
@@ -554,14 +617,14 @@
                                 <Border x:Name="DropDownBorder"
                                         MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
                                         Background="{DynamicResource Brush.Combo.PopupBackground}"
-                                        BorderBrush="{DynamicResource Brush.Surface.Border}"
+                                        BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
                                         BorderThickness="1"
                                         CornerRadius="8"
                                         Padding="4"
                                         UseLayoutRounding="True"
                                         SnapsToDevicePixels="True">
                                     <Border.Effect>
-                                        <DropShadowEffect BlurRadius="14" ShadowDepth="4" Opacity="0.34" Color="#000000" />
+                                        <DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.34" Color="#000000" />
                                     </Border.Effect>
                                     <ScrollViewer VerticalScrollBarVisibility="Auto" SnapsToDevicePixels="True">
                                         <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Contained" />
@@ -709,77 +772,107 @@
         </Setter>
     </Style>
 
-    <!-- Modern TreeView Style -->
+    <!-- WinUI 3 NavigationView-Inspired TreeView Style -->
     <Style x:Key="Style.ModernTreeView" TargetType="TreeView">
-        <Setter Property="Background" Value="{DynamicResource Brush.Surface.Background}" />
+        <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
-        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI Variable, Segoe UI" />
     </Style>
 
-    <!-- Modern TreeViewItem Style -->
+    <!-- WinUI 3 NavigationView TreeViewItem Style (3px Left Accent Pill + Stroked Chevron) -->
     <Style x:Key="Style.ModernTreeViewItem" TargetType="TreeViewItem">
-        <Setter Property="Padding" Value="6,4" />
+        <Setter Property="Padding" Value="6,5" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TreeViewItem">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="19" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
+                    <Grid UseLayoutRounding="True" SnapsToDevicePixels="True">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
 
-                        <ToggleButton x:Name="Expander"
-                                      IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}}"
-                                      ClickMode="Press"
-                                      Width="16" Height="16">
-                            <ToggleButton.Template>
-                                <ControlTemplate TargetType="ToggleButton">
-                                    <Border Background="Transparent" Width="16" Height="16">
-                                        <Path x:Name="ExpandPath"
-                                              HorizontalAlignment="Center" VerticalAlignment="Center"
-                                              Fill="{DynamicResource Brush.Text.Muted}"
-                                              Data="M 0 0 L 4 4 L 0 8 Z" />
-                                    </Border>
-                                    <ControlTemplate.Triggers>
-                                        <Trigger Property="IsChecked" Value="True">
-                                            <Setter TargetName="ExpandPath" Property="RenderTransform">
-                                                <Setter.Value>
-                                                    <RotateTransform Angle="90" CenterX="2" CenterY="4" />
-                                                </Setter.Value>
-                                            </Setter>
-                                            <Setter TargetName="ExpandPath" Property="Fill" Value="{DynamicResource Brush.Text.Primary}" />
-                                        </Trigger>
-                                    </ControlTemplate.Triggers>
-                                </ControlTemplate>
-                            </ToggleButton.Template>
-                        </ToggleButton>
-
-                        <Border x:Name="Bd" Grid.Column="1"
+                        <Border x:Name="Bd"
+                                Grid.Row="0"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 Padding="{TemplateBinding Padding}"
-                                CornerRadius="4">
-                            <ContentPresenter ContentSource="Header" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                Margin="2,1"
+                                CornerRadius="6"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="18" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <Border x:Name="NavIndicator"
+                                        Grid.Column="0"
+                                        Width="3"
+                                        Height="16"
+                                        Margin="-3,0,5,0"
+                                        CornerRadius="1.5"
+                                        Background="{DynamicResource Brush.Accent}"
+                                        Visibility="Collapsed"
+                                        VerticalAlignment="Center" />
+
+                                <ToggleButton x:Name="Expander"
+                                              Grid.Column="1"
+                                              IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}}"
+                                              ClickMode="Press"
+                                              Width="16" Height="16"
+                                              Cursor="Hand"
+                                              VerticalAlignment="Center">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border Background="Transparent" Width="16" Height="16">
+                                                <Canvas Width="10" Height="10" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <Path x:Name="ExpandPath"
+                                                          Stroke="{DynamicResource Brush.Text.Muted}"
+                                                          StrokeThickness="1.5"
+                                                          StrokeStartLineCap="Round"
+                                                          StrokeEndLineCap="Round"
+                                                          StrokeLineJoin="Round"
+                                                          Data="M3.2,2 L6.8,5 L3.2,8" />
+                                                </Canvas>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsChecked" Value="True">
+                                                    <Setter TargetName="ExpandPath" Property="RenderTransform">
+                                                        <Setter.Value>
+                                                            <RotateTransform Angle="90" CenterX="5" CenterY="5" />
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                    <Setter TargetName="ExpandPath" Property="Stroke" Value="{DynamicResource Brush.Text.Primary}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                </ToggleButton>
+
+                                <ContentPresenter Grid.Column="2"
+                                                  ContentSource="Header"
+                                                  HorizontalAlignment="Left"
+                                                  VerticalAlignment="Center" />
+                            </Grid>
                         </Border>
 
-                        <ItemsPresenter x:Name="ItemsHost" Grid.Row="1" Grid.Column="1" />
+                        <ItemsPresenter x:Name="ItemsHost" Grid.Row="1" Margin="14,0,0,0" />
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="HasItems" Value="False">
-                            <Setter TargetName="Expander" Property="Visibility" Value="Hidden" />
+                            <Setter TargetName="Expander" Property="Visibility" Value="Collapsed" />
                         </Trigger>
                         <Trigger Property="IsExpanded" Value="False">
                             <Setter TargetName="ItemsHost" Property="Visibility" Value="Collapsed" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Table.RowSelected}" />
+                            <Setter TargetName="NavIndicator" Property="Visibility" Value="Visible" />
                             <Setter Property="Foreground" Value="{DynamicResource Brush.Table.RowSelectedForeground}" />
                         </Trigger>
                         <MultiTrigger>
@@ -787,7 +880,7 @@
                                 <Condition Property="IsSelected" Value="False" />
                                 <Condition Property="IsMouseOver" Value="True" />
                             </MultiTrigger.Conditions>
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.Button.Hover}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.WinUI.SubtleFillHover}" />
                         </MultiTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -886,15 +979,18 @@
         </Setter>
     </Style>
 
-    <!-- Global Theme-Adaptive TextBox Style -->
+    <!-- Global WinUI 3 TextBox Style (Rounded Fill + 2px Focus Bottom Accent Bar) -->
     <Style TargetType="TextBox">
-        <Setter Property="Background" Value="{DynamicResource Brush.Combo.Background}" />
+        <Setter Property="Background" Value="{DynamicResource Brush.WinUI.ControlFill}" />
         <Setter Property="Foreground" Value="{DynamicResource Brush.Combo.Foreground}" />
         <Setter Property="CaretBrush" Value="{DynamicResource Brush.Text.Primary}" />
         <Setter Property="SelectionBrush" Value="{DynamicResource Brush.Accent}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource Brush.Surface.Border}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource Brush.WinUI.CardBorder}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Padding" Value="8,5" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Padding" Value="10,5" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI Variable, Segoe UI" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
@@ -905,18 +1001,30 @@
                             BorderBrush="{TemplateBinding BorderBrush}"
                             BorderThickness="{TemplateBinding BorderThickness}"
                             CornerRadius="5"
+                            UseLayoutRounding="True"
                             SnapsToDevicePixels="True">
-                        <ScrollViewer x:Name="PART_ContentHost"
-                                      Focusable="False"
-                                      HorizontalScrollBarVisibility="Hidden"
-                                      VerticalScrollBarVisibility="Hidden" />
+                        <Grid>
+                            <ScrollViewer x:Name="PART_ContentHost"
+                                          Focusable="False"
+                                          HorizontalScrollBarVisibility="Hidden"
+                                          VerticalScrollBarVisibility="Hidden" />
+                            <Border x:Name="BottomAccentLine"
+                                    Height="1"
+                                    VerticalAlignment="Bottom"
+                                    Background="{DynamicResource Brush.WinUI.TextBoxBottomBorder}"
+                                    CornerRadius="0,0,4,4"
+                                    IsHitTestVisible="False" />
+                        </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource Brush.WinUI.ControlFillHover}" />
                             <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource Brush.Text.Muted}" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                            <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource Brush.WinUI.CardBorder}" />
+                            <Setter TargetName="BottomAccentLine" Property="Height" Value="2" />
+                            <Setter TargetName="BottomAccentLine" Property="Background" Value="{DynamicResource Brush.Accent}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.5" />
@@ -927,10 +1035,14 @@
         </Setter>
     </Style>
 
-    <!-- Global Theme-Adaptive CheckBox Style -->
+    <Style x:Key="Style.WinUI.TextBox" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}" />
+
+    <!-- Global WinUI 3 CheckBox Style (18x18 Rounded + Crisp Centered Glyph) -->
     <Style TargetType="CheckBox">
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
         <Setter Property="Background" Value="Transparent" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI Variable, Segoe UI" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -938,19 +1050,19 @@
             <Setter.Value>
                 <ControlTemplate TargetType="CheckBox">
                     <StackPanel Orientation="Horizontal" Background="Transparent" UseLayoutRounding="True" SnapsToDevicePixels="True">
-                        <Grid Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center">
+                        <Grid Width="18" Height="18" Margin="0,0,9,0" VerticalAlignment="Center">
                             <Border x:Name="checkBoxBorder"
                                     CornerRadius="4"
-                                    Background="{DynamicResource Brush.Combo.Background}"
-                                    BorderBrush="{DynamicResource Brush.Surface.Border}"
+                                    Background="{DynamicResource Brush.WinUI.ControlFill}"
+                                    BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
                                     BorderThickness="1"
                                     UseLayoutRounding="True"
                                     SnapsToDevicePixels="True" />
-                            <Canvas Width="16" Height="16" IsHitTestVisible="False" UseLayoutRounding="True" SnapsToDevicePixels="True">
+                            <Canvas Width="18" Height="18" IsHitTestVisible="False" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                 <Path x:Name="checkMark"
-                                      Data="M4,8.2 L6.8,11 L12,5.2"
+                                      Data="M4.5,9.2 L7.5,12.2 L13.5,5.8"
                                       Stroke="{DynamicResource Brush.Accent.Foreground}"
-                                      StrokeThickness="1.8"
+                                      StrokeThickness="1.9"
                                       StrokeStartLineCap="Round"
                                       StrokeEndLineCap="Round"
                                       StrokeLineJoin="Round"
@@ -978,25 +1090,79 @@
         </Setter>
     </Style>
 
-    <!-- Global Theme-Adaptive RadioButton Style -->
+    <!-- WinUI 3 ToggleSwitch Style (CheckBox-backed for zero-friction binding) -->
+    <Style x:Key="Style.WinUI.ToggleSwitch" TargetType="CheckBox">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI Variable, Segoe UI" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <StackPanel Orientation="Horizontal" Background="Transparent" UseLayoutRounding="True" SnapsToDevicePixels="True">
+                        <Border x:Name="SwitchTrack"
+                                Width="40" Height="20"
+                                CornerRadius="10"
+                                Background="{DynamicResource Brush.WinUI.ControlFill}"
+                                BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
+                                BorderThickness="1"
+                                Margin="0,0,10,0"
+                                VerticalAlignment="Center"
+                                SnapsToDevicePixels="True">
+                            <Canvas Width="38" Height="18">
+                                <Ellipse x:Name="SwitchThumb"
+                                         Canvas.Left="3" Canvas.Top="3"
+                                         Width="12" Height="12"
+                                         Fill="{DynamicResource Brush.Text.Secondary}" />
+                            </Canvas>
+                        </Border>
+                        <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          RecognizesAccessKey="True" />
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="SwitchTrack" Property="Background" Value="{DynamicResource Brush.Accent}" />
+                            <Setter TargetName="SwitchTrack" Property="BorderThickness" Value="0" />
+                            <Setter TargetName="SwitchThumb" Property="Canvas.Left" Value="24" />
+                            <Setter TargetName="SwitchThumb" Property="Canvas.Top" Value="4" />
+                            <Setter TargetName="SwitchThumb" Property="Fill" Value="{DynamicResource Brush.Accent.Foreground}" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="SwitchTrack" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.5" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Global WinUI 3 RadioButton Style (18x18 Accent Fill Ring + Center Dot) -->
     <Style TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
         <Setter Property="Background" Value="Transparent" />
+        <Setter Property="FontSize" Value="12.5" />
+        <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI Variable, Segoe UI" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
-                    <StackPanel Orientation="Horizontal" Background="Transparent">
-                        <Grid Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Background="Transparent" UseLayoutRounding="True" SnapsToDevicePixels="True">
+                        <Grid Width="18" Height="18" Margin="0,0,9,0" VerticalAlignment="Center">
                             <Ellipse x:Name="radioBorder"
-                                     Fill="{DynamicResource Brush.Combo.Background}"
-                                     Stroke="{DynamicResource Brush.Surface.Border}"
+                                     Fill="{DynamicResource Brush.WinUI.ControlFill}"
+                                     Stroke="{DynamicResource Brush.WinUI.CardBorder}"
                                      StrokeThickness="1" />
                             <Ellipse x:Name="radioDot"
                                      Width="8" Height="8"
-                                     Fill="{DynamicResource Brush.Accent}"
+                                     Fill="{DynamicResource Brush.Accent.Foreground}"
                                      Visibility="Collapsed" />
                         </Grid>
                         <ContentPresenter VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
@@ -1004,6 +1170,7 @@
                     </StackPanel>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="radioBorder" Property="Fill" Value="{DynamicResource Brush.Accent}" />
                             <Setter TargetName="radioBorder" Property="Stroke" Value="{DynamicResource Brush.Accent}" />
                             <Setter TargetName="radioDot" Property="Visibility" Value="Visible" />
                         </Trigger>
@@ -1012,6 +1179,38 @@
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.5" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Global WinUI 3 ProgressBar Style (Sleek Rounded Pill Track) -->
+    <Style TargetType="ProgressBar">
+        <Setter Property="Foreground" Value="{DynamicResource Brush.Accent}" />
+        <Setter Property="Background" Value="{DynamicResource Brush.WinUI.ControlFill}" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Height" Value="6" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ProgressBar">
+                    <Grid x:Name="TemplateRoot" SnapsToDevicePixels="True">
+                        <Border x:Name="PART_Track"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="3" />
+                        <Decorator x:Name="PART_Indicator"
+                                   HorizontalAlignment="Left">
+                            <Border Background="{TemplateBinding Foreground}"
+                                    CornerRadius="3" />
+                        </Decorator>
+                        <Border x:Name="PART_GlowRect"
+                                Background="Transparent"
+                                Visibility="Collapsed" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsIndeterminate" Value="True">
+                            <Setter TargetName="PART_Indicator" Property="Opacity" Value="0.85" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

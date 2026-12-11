@@ -72,7 +72,7 @@
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <Grid Background="{DynamicResource Brush.Window.Background}">
+    <Grid Background="Transparent">
         <Grid.RowDefinitions>
             <!-- Locked 1:1 Fixed-Width Data Grid on Workspace Canvas -->
             <RowDefinition Height="*" />
@@ -81,7 +81,7 @@
         </Grid.RowDefinitions>
 
         <!-- Locked 1:1 Fixed-Width Specification DataGrid (Width=850 = 26 Lock + 36 RowNum + 769 GOST + 19 Scroll) -->
-        <Grid Grid.Row="0" Background="{DynamicResource Brush.Window.Background}">
+        <Grid Grid.Row="0" Background="{DynamicResource Brush.Table.Background}">
             <DataGrid x:Name="SpecGrid"
                       ItemsSource="{Binding Rows}"
                       SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
@@ -356,10 +356,11 @@
 
         <!-- Table Footer Hint Strip -->
         <Border Grid.Row="1"
-                Background="{DynamicResource Brush.Surface.Background}"
-                BorderBrush="{DynamicResource Brush.Surface.Border}"
+                Background="{DynamicResource Brush.WinUI.CardBackground}"
+                BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
                 BorderThickness="0,1,0,0"
-                Padding="10,5">
+                CornerRadius="0,0,7,7"
+                Padding="12,6">
             <TextBlock Text="Двойной клик по ячейке для редактирования"
                        Foreground="{DynamicResource Brush.Text.Muted}"
                        FontSize="11"

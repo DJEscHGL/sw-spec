@@ -99,7 +99,9 @@ public sealed class ThemeManager
                 ["Brush.Text.Muted"] = "#64748B",
                 ["Brush.Accent"] = "#38BDF8",
                 ["Brush.Accent.Hover"] = "#7DD3FC",
-                ["Brush.Accent.Foreground"] = "#0F172A"
+                ["Brush.Accent.Foreground"] = "#0F172A",
+                ["Brush.Accent.Success"] = "#22C55E",
+                ["Brush.Accent.Danger"] = "#EF4444"
             }
         };
 
@@ -174,10 +176,12 @@ public sealed class ThemeManager
     public void SetTheme(AppTheme theme)
     {
         var effectiveTheme = theme == AppTheme.System ? DetectSystemTheme() : theme;
-        var targetUriString = effectiveTheme == AppTheme.Light ? LightThemeUri : DarkThemeUri;
+        bool isDark = effectiveTheme == AppTheme.Dark;
+        var targetUriString = isDark ? DarkThemeUri : LightThemeUri;
         var newDict = new ResourceDictionary { Source = new Uri(targetUriString, UriKind.Absolute) };
 
-        ApplyThemeDictionary(newDict, isDark: effectiveTheme == AppTheme.Dark);
+        PopulateDerivedBrushes(newDict, isDark, explicitKeys: null);
+        ApplyThemeDictionary(newDict, isDark);
 
         _currentTheme = theme;
         _currentThemeName = effectiveTheme == AppTheme.Light ? "Light" : "Dark";
@@ -224,6 +228,7 @@ public sealed class ThemeManager
 
         var baseUri = match.IsDark ? DarkThemeUri : LightThemeUri;
         var dict = new ResourceDictionary { Source = new Uri(baseUri, UriKind.Absolute) };
+        var explicitKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var kv in match.Colors)
         {
@@ -238,19 +243,128 @@ public sealed class ThemeManager
                 var brush = new SolidColorBrush(color);
                 brush.Freeze();
                 dict[kv.Key] = brush;
+                explicitKeys.Add(kv.Key);
             }
             catch
             {
-                // Некорректный hex-код цвета пропускаем, остаётся базовый из Dark/Light
+                // Некорректный hex-код цвета пропускаем, остаётся базовый или производный цвет
             }
         }
 
+        PopulateDerivedBrushes(dict, match.IsDark, explicitKeys);
         ApplyThemeDictionary(dict, isDark: match.IsDark);
 
         _currentTheme = match.IsDark ? AppTheme.Dark : AppTheme.Light;
         _currentThemeName = match.Name;
         ThemeChanged?.Invoke(this, _currentTheme);
         return true;
+    }
+
+    /// <summary>
+    /// Автоматически вычисляет недостающие производные кисти (включая токены WinUI 3 Fluent 2)
+    /// для пользовательских и встроенных JSON-тем, сохраняя все явно заданные цвета нетронутыми.
+    /// </summary>
+    public static void PopulateDerivedBrushes(ResourceDictionary dict, bool isDark, IReadOnlySet<string>? explicitKeys = null)
+    {
+        ArgumentNullException.ThrowIfNull(dict);
+
+        Color GetColor(string key, Color fallback)
+        {
+            if (dict.Contains(key) && dict[key] is SolidColorBrush b)
+            {
+                return b.Color;
+            }
+            return fallback;
+        }
+
+        void SetIfMissing(string key, Color color)
+        {
+            if (explicitKeys != null && explicitKeys.Contains(key))
+            {
+                return;
+            }
+            if (explicitKeys == null && dict.Contains(key))
+            {
+                return;
+            }
+            var brush = new SolidColorBrush(color);
+            brush.Freeze();
+            dict[key] = brush;
+        }
+
+        Color windowBg = GetColor("Brush.Window.Background", isDark ? Color.FromRgb(0x18, 0x1A, 0x1F) : Color.FromRgb(0xEA, 0xEE, 0xF3));
+        Color surfaceBg = GetColor("Brush.Surface.Background", Blend(windowBg, isDark ? Colors.White : Colors.White, isDark ? 0.05 : 0.65));
+        Color border = GetColor("Brush.Surface.Border", Blend(surfaceBg, isDark ? Colors.White : Colors.Black, isDark ? 0.14 : 0.16));
+        Color textPrimary = GetColor("Brush.Text.Primary", isDark ? Color.FromRgb(0xF1, 0xF5, 0xF9) : Color.FromRgb(0x0F, 0x17, 0x2A));
+        Color textSecondary = GetColor("Brush.Text.Secondary", Blend(textPrimary, surfaceBg, 0.35));
+        Color textMuted = GetColor("Brush.Text.Muted", Blend(textPrimary, surfaceBg, 0.56));
+        Color accent = GetColor("Brush.Accent", Color.FromRgb(0x25, 0x63, 0xEB));
+        Color success = GetColor("Brush.Accent.Success", isDark ? Color.FromRgb(0x22, 0xC5, 0x5E) : Color.FromRgb(0x16, 0xA3, 0x4A));
+        Color danger = GetColor("Brush.Accent.Danger", isDark ? Color.FromRgb(0xEF, 0x44, 0x44) : Color.FromRgb(0xDC, 0x26, 0x26));
+
+        double accentLuminance = (0.2126 * accent.R + 0.7152 * accent.G + 0.0722 * accent.B) / 255.0;
+        Color autoAccentFg = accentLuminance > 0.45 ? Color.FromRgb(0x11, 0x13, 0x18) : Colors.White;
+
+        // Вторичные токены для минималистичных пользовательских JSON-тем (если не заданы явно)
+        if (explicitKeys != null)
+        {
+            SetIfMissing("Brush.Text.Secondary", textSecondary);
+            SetIfMissing("Brush.Text.Muted", textMuted);
+            SetIfMissing("Brush.Accent.Hover", Blend(accent, isDark ? Colors.White : Colors.Black, 0.16));
+            SetIfMissing("Brush.Accent.Foreground", autoAccentFg);
+            SetIfMissing("Brush.Toolbar.Background", surfaceBg);
+            SetIfMissing("Brush.Button.Hover", Blend(surfaceBg, isDark ? Colors.White : Colors.Black, isDark ? 0.08 : 0.06));
+            SetIfMissing("Brush.Tab.ActiveBackground", surfaceBg);
+            SetIfMissing("Brush.Tab.ActiveForeground", textPrimary);
+            SetIfMissing("Brush.Tab.InactiveBackground", windowBg);
+            SetIfMissing("Brush.Tab.InactiveForeground", textSecondary);
+            SetIfMissing("Brush.Combo.Background", isDark ? Blend(surfaceBg, Colors.White, 0.05) : Blend(surfaceBg, Colors.White, 0.7));
+            SetIfMissing("Brush.Combo.Foreground", textPrimary);
+            SetIfMissing("Brush.Combo.PopupBackground", surfaceBg);
+            SetIfMissing("Brush.Table.Background", surfaceBg);
+            SetIfMissing("Brush.Table.AltRowBackground", Blend(surfaceBg, windowBg, 0.45));
+            SetIfMissing("Brush.Table.HeaderBackground", Blend(surfaceBg, border, 0.45));
+            SetIfMissing("Brush.Table.HeaderForeground", textPrimary);
+            SetIfMissing("Brush.Table.GridLines", border);
+            SetIfMissing("Brush.Table.RowHover", Blend(surfaceBg, isDark ? Colors.White : Colors.Black, isDark ? 0.07 : 0.05));
+            SetIfMissing("Brush.Table.RowSelected", Blend(surfaceBg, accent, isDark ? 0.32 : 0.22));
+            SetIfMissing("Brush.Table.RowSelectedForeground", isDark ? Colors.White : textPrimary);
+            SetIfMissing("Brush.Table.SectionRowBackground", Blend(surfaceBg, accent, isDark ? 0.20 : 0.14));
+            SetIfMissing("Brush.Table.SectionRowForeground", isDark ? Blend(accent, Colors.White, 0.40) : Blend(accent, Colors.Black, 0.25));
+            SetIfMissing("Brush.Table.RowNumBackground", Blend(surfaceBg, windowBg, 0.35));
+            SetIfMissing("Brush.Table.RowNumForeground", textSecondary);
+            SetIfMissing("Brush.StatusBar.Background", isDark ? Blend(windowBg, Colors.Black, 0.18) : Blend(surfaceBg, border, 0.35));
+            SetIfMissing("Brush.StatusBar.Foreground", textPrimary);
+            SetIfMissing("Brush.Danger", danger);
+            SetIfMissing("Brush.Sheet.Background", isDark ? Blend(windowBg, Colors.Black, 0.32) : Color.FromRgb(0x9E, 0x9E, 0x9E));
+        }
+
+        // Производные WinUI 3 Fluent 2 токены (работают для абсолютно любой темы, включая кастомные)
+        Color comboBg = GetColor("Brush.Combo.Background", surfaceBg);
+        Color btnHover = GetColor("Brush.Button.Hover", Blend(comboBg, isDark ? Colors.White : Colors.Black, 0.08));
+
+        SetIfMissing("Brush.WinUI.CardBackground", surfaceBg);
+        SetIfMissing("Brush.WinUI.CardBorder", border);
+        SetIfMissing("Brush.WinUI.CardHighlight", isDark ? Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF));
+        SetIfMissing("Brush.WinUI.ControlFill", comboBg);
+        SetIfMissing("Brush.WinUI.ControlFillHover", btnHover);
+        SetIfMissing("Brush.WinUI.ControlFillPressed", Blend(comboBg, windowBg, 0.45));
+        SetIfMissing("Brush.WinUI.ControlStroke", isDark ? Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x18, 0x00, 0x00, 0x00));
+        SetIfMissing("Brush.WinUI.ControlStrokeBottom", isDark ? Color.FromArgb(0x45, 0x00, 0x00, 0x00) : Color.FromArgb(0x32, 0x00, 0x00, 0x00));
+        SetIfMissing("Brush.WinUI.SubtleFillHover", isDark ? Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x0E, 0x00, 0x00, 0x00));
+        SetIfMissing("Brush.WinUI.SubtleFillPressed", isDark ? Color.FromArgb(0x0E, 0xFF, 0xFF, 0xFF) : Color.FromArgb(0x18, 0x00, 0x00, 0x00));
+        SetIfMissing("Brush.WinUI.TextBoxBottomBorder", Blend(border, textSecondary, 0.35));
+        SetIfMissing("Brush.WinUI.SuccessSubtle", Color.FromArgb(isDark ? (byte)0x26 : (byte)0x22, success.R, success.G, success.B));
+        SetIfMissing("Brush.WinUI.DangerSubtle", Color.FromArgb(isDark ? (byte)0x26 : (byte)0x22, danger.R, danger.G, danger.B));
+    }
+
+    private static Color Blend(Color a, Color b, double ratio)
+    {
+        double t = Math.Clamp(ratio, 0.0, 1.0);
+        return Color.FromRgb(
+            (byte)Math.Round(a.R + (b.R - a.R) * t),
+            (byte)Math.Round(a.G + (b.G - a.G) * t),
+            (byte)Math.Round(a.B + (b.B - a.B) * t));
     }
 
     private void ApplyThemeDictionary(ResourceDictionary newDict, bool isDark)
@@ -292,7 +406,7 @@ public sealed class ThemeManager
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     /// <summary>
-    /// Применяет нативную тёмную или светлую строку заголовка Windows (Win10 20H1+ / Win11 DWM).
+    /// Применяет нативную тёмную или светлую строку заголовка и скругление WinUI 3 Windows (Win10 20H1+ / Win11 DWM).
     /// </summary>
     public static void ApplyTitleBarTheme(Window window, bool isDark)
     {
@@ -308,10 +422,18 @@ public sealed class ThemeManager
                 DwmSetWindowAttribute(hwnd, 19, ref darkVal, sizeof(int));
             }
 
-            int captionColor = isDark ? 0x002B2421 : 0x00FFFFFF;
-            int textColor = isDark ? 0x00F9F5F1 : 0x002A170F;
+            // Windows 11 DWMWA_WINDOW_CORNER_PREFERENCE = 33 -> DWMWCP_ROUND = 2
+            int cornerPref = 2;
+            DwmSetWindowAttribute(hwnd, 33, ref cornerPref, sizeof(int));
 
-            if (Application.Current?.TryFindResource("Brush.Toolbar.Background") is SolidColorBrush bgBrush)
+            int captionColor = isDark ? 0x001F1A18 : 0x00F3EEEA;
+            int textColor = isDark ? 0x00F9F5F1 : 0x002A170F;
+            int borderColor = isDark ? 0x00423632 : 0x00E1D5CB;
+
+            bool isMainWindow = ReferenceEquals(window, Application.Current?.MainWindow);
+            string captionKey = isMainWindow ? "Brush.Toolbar.Background" : "Brush.Window.Background";
+
+            if (Application.Current?.TryFindResource(captionKey) is SolidColorBrush bgBrush)
             {
                 var c = bgBrush.Color;
                 captionColor = (c.B << 16) | (c.G << 8) | c.R;
@@ -321,7 +443,14 @@ public sealed class ThemeManager
                 var c = fgBrush.Color;
                 textColor = (c.B << 16) | (c.G << 8) | c.R;
             }
+            if (Application.Current?.TryFindResource("Brush.WinUI.CardBorder") is SolidColorBrush brBrush
+                || Application.Current?.TryFindResource("Brush.Surface.Border") is SolidColorBrush brFallback && (brBrush = brFallback) != null)
+            {
+                var c = brBrush.Color;
+                borderColor = (c.B << 16) | (c.G << 8) | c.R;
+            }
 
+            DwmSetWindowAttribute(hwnd, 34, ref borderColor, sizeof(int));
             DwmSetWindowAttribute(hwnd, 35, ref captionColor, sizeof(int));
             DwmSetWindowAttribute(hwnd, 36, ref textColor, sizeof(int));
         }

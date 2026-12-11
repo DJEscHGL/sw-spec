@@ -11,6 +11,7 @@
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         Icon="pack://application:,,,/SWSpec.UI;component/Assets/Icons/SWSpec.ico"
+        FontFamily="Segoe UI Variable Text, Segoe UI Variable, Segoe UI"
         Background="{DynamicResource Brush.Window.Background}"
         Foreground="{DynamicResource Brush.Text.Primary}">
 
@@ -27,15 +28,8 @@
                 <Setter Property="Margin" Value="0,0,8,0" />
             </Style>
 
-            <Style x:Key="FieldInput" TargetType="TextBox">
-                <Setter Property="Background" Value="{DynamicResource Brush.Window.Background}" />
-                <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
-                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Surface.Border}" />
-                <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="Padding" Value="8,5" />
-                <Setter Property="FontSize" Value="12.5" />
+            <Style x:Key="FieldInput" TargetType="TextBox" BasedOn="{StaticResource Style.WinUI.TextBox}">
                 <Setter Property="Margin" Value="0,3" />
-                <Setter Property="CaretBrush" Value="{DynamicResource Brush.Text.Primary}" />
             </Style>
         </ResourceDictionary>
     </Window.Resources>
@@ -49,11 +43,8 @@
 
         <!-- Профили White-Label -->
         <Border Grid.Row="0"
-                Background="{DynamicResource Brush.Surface.Background}"
-                BorderBrush="{DynamicResource Brush.Surface.Border}"
-                BorderThickness="1"
-                CornerRadius="6"
-                Padding="12"
+                Style="{StaticResource Style.WinUI.Card}"
+                Padding="14,12"
                 Margin="0,0,0,12">
             <StackPanel>
                 <TextBlock Text="ПРОФИЛЬ ОСНОВНОЙ НАДПИСИ (WHITE-LABEL)"
@@ -101,11 +92,8 @@
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
             <StackPanel>
                 <!-- Основные реквизиты документа -->
-                <Border Background="{DynamicResource Brush.Surface.Background}"
-                        BorderBrush="{DynamicResource Brush.Surface.Border}"
-                        BorderThickness="1"
-                        CornerRadius="6"
-                        Padding="12"
+                <Border Style="{StaticResource Style.WinUI.Card}"
+                        Padding="14,12"
                         Margin="0,0,0,10">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -142,11 +130,8 @@
                 </Border>
 
                 <!-- Подписи исполнителей -->
-                <Border Background="{DynamicResource Brush.Surface.Background}"
-                        BorderBrush="{DynamicResource Brush.Surface.Border}"
-                        BorderThickness="1"
-                        CornerRadius="6"
-                        Padding="12"
+                <Border Style="{StaticResource Style.WinUI.Card}"
+                        Padding="14,12"
                         Margin="0,0,0,10">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -185,11 +170,8 @@
                 </Border>
 
                 <!-- Боковые графы ГОСТ 2.104 (19-25) -->
-                <Border Background="{DynamicResource Brush.Surface.Background}"
-                        BorderBrush="{DynamicResource Brush.Surface.Border}"
-                        BorderThickness="1"
-                        CornerRadius="6"
-                        Padding="12">
+                <Border Style="{StaticResource Style.WinUI.Card}"
+                        Padding="14,12">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="140" />
@@ -238,12 +220,8 @@
                 <Button Content="Применить"
                         IsDefault="True"
                         Click="OnApplyClick"
-                        Background="{DynamicResource Brush.Accent}"
-                        Foreground="{DynamicResource Brush.Accent.Foreground}"
-                        BorderThickness="0"
-                        Padding="18,6"
-                        FontWeight="SemiBold"
-                        Cursor="Hand" />
+                        Style="{StaticResource Style.AccentButton}"
+                        MinWidth="116" />
             </StackPanel>
         </DockPanel>
     </Grid>

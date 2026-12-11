@@ -7,6 +7,7 @@
         ResizeMode="NoResize"
         ShowInTaskbar="False"
         Icon="pack://application:,,,/SWSpec.UI;component/Assets/Icons/SWSpec.ico"
+        FontFamily="Segoe UI Variable Text, Segoe UI Variable, Segoe UI"
         Background="{DynamicResource Brush.Window.Background}"
         Foreground="{DynamicResource Brush.Text.Primary}"
         Closing="OnWindowClosing">
@@ -68,10 +69,7 @@
 
         <!-- Progress Card -->
         <Border Grid.Row="1"
-                Background="{DynamicResource Brush.Surface.Background}"
-                BorderBrush="{DynamicResource Brush.Surface.Border}"
-                BorderThickness="1"
-                CornerRadius="8"
+                Style="{StaticResource Style.WinUI.Card}"
                 Padding="16,12"
                 Margin="0,0,0,14">
             <Grid VerticalAlignment="Center">

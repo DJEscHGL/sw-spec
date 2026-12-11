@@ -11,6 +11,7 @@
         ShowInTaskbar="True"
         Topmost="True"
         Icon="pack://application:,,,/SWSpec.UI;component/Assets/Icons/SWSpec.ico"
+        FontFamily="Segoe UI Variable Text, Segoe UI Variable, Segoe UI"
         Background="{DynamicResource Brush.Window.Background}"
         Foreground="{DynamicResource Brush.Text.Primary}">
 
@@ -32,11 +33,7 @@
 
         <!-- Header -->
         <Border Grid.Row="0"
-                Background="{DynamicResource Brush.Surface.Background}"
-                BorderBrush="{DynamicResource Brush.Surface.Border}"
-                BorderThickness="1"
-                CornerRadius="8"
-                Padding="16,14"
+                Style="{StaticResource Style.WinUI.Card}"
                 Margin="0,0,0,12">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -78,10 +75,7 @@
 
         <!-- Missing items list -->
         <Border Grid.Row="1"
-                Background="{DynamicResource Brush.Surface.Background}"
-                BorderBrush="{DynamicResource Brush.Surface.Border}"
-                BorderThickness="1"
-                CornerRadius="8"
+                Style="{StaticResource Style.WinUI.Card}"
                 Padding="8"
                 MaxHeight="300"
                 Margin="0,0,0,12">

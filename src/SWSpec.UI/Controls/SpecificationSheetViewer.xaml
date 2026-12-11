@@ -27,8 +27,8 @@
 
         <!-- Top Sheet Navigation & Zoom Bar -->
         <Border Grid.Row="0"
-                Background="{DynamicResource Brush.Window.Background}"
-                BorderBrush="{DynamicResource Brush.Surface.Border}"
+                Background="{DynamicResource Brush.WinUI.CardBackground}"
+                BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
                 BorderThickness="0,0,0,1"
                 Padding="8,6">
             <DockPanel LastChildFill="False">

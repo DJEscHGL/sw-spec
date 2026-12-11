@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using SWSpec.Core.Services;
+using SWSpec.UI.Services;
 
 namespace SWSpec.UI.Views;
 
@@ -14,6 +15,8 @@ public partial class BuyTableDialog : Window
     public BuyTableDialog(BuyTableMetadata initial, string? windowTitle = null)
     {
         InitializeComponent();
+        SourceInitialized += (_, _) =>
+            ThemeManager.ApplyTitleBarTheme(this, ThemeManager.Instance.CurrentTheme != AppTheme.Light);
 
         if (!string.IsNullOrWhiteSpace(windowTitle))
         {

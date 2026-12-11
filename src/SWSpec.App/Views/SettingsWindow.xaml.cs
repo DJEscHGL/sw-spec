@@ -99,7 +99,7 @@ public partial class SettingsWindow : Window
         TxtUpdatesSection.Text = loc.GetString("Settings.UpdatesSection", "Обновления");
         TxtCurrentVersion.Text = string.Format(loc.GetString("Settings.CurrentVersionFmt", "Текущая версия: v{0}"), ver);
         ChkAutoUpdates.Content = loc.GetString("Settings.AutoCheckUpdates", "Проверять обновления при запуске");
-        BtnCheckUpdates.Content = loc.GetString("Settings.CheckNow", "Проверить обновления");
+        TxtCheckUpdates.Text = loc.GetString("Settings.CheckNow", "Проверить обновления");
         BtnInstallUpdate.Content = loc.GetString("Settings.InstallUpdate", "Установить");
         BtnClose.Content = loc.GetString("Settings.Close", "Закрыть");
     }

@@ -10,6 +10,7 @@
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner"
         Icon="pack://application:,,,/SWSpec.UI;component/Assets/Icons/SWSpec.ico"
+        FontFamily="Segoe UI Variable Text, Segoe UI Variable, Segoe UI"
         Background="{DynamicResource Brush.Window.Background}"
         Foreground="{DynamicResource Brush.Text.Primary}">
 
@@ -28,10 +29,7 @@
         </Grid.RowDefinitions>
 
         <Border Grid.Row="0"
-                Background="{DynamicResource Brush.Surface.Background}"
-                BorderBrush="{DynamicResource Brush.Surface.Border}"
-                BorderThickness="1"
-                CornerRadius="8"
+                Style="{StaticResource Style.WinUI.Card}"
                 Padding="16,15"
                 Margin="0,0,0,16">
             <Grid>
