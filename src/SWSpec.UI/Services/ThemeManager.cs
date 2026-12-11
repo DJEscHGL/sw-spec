@@ -472,8 +472,11 @@ public sealed class ThemeManager
             }
 
             // Windows 11 DWMWA_WINDOW_CORNER_PREFERENCE = 33 -> DWMWCP_ROUND = 2
+            // 33 = DWMWA_WINDOW_CORNER_PREFERENCE (2 = DWMWCP_ROUND); 34/35/36 = цвет рамки, шапки и заголовка (BGR COLORREF).
             int cornerPref = 2;
             DwmSetWindowAttribute(hwnd, 33, ref cornerPref, sizeof(int));
+
+            static int ToColorRef(Color c) => (c.B << 16) | (c.G << 8) | c.R;
 
             int captionColor = isDark ? 0x001F1A18 : 0x00F3EEEA;
             int textColor = isDark ? 0x00F9F5F1 : 0x002A170F;
@@ -484,19 +487,16 @@ public sealed class ThemeManager
 
             if (Application.Current?.TryFindResource(captionKey) is SolidColorBrush bgBrush)
             {
-                var c = bgBrush.Color;
-                captionColor = (c.B << 16) | (c.G << 8) | c.R;
+                captionColor = ToColorRef(bgBrush.Color);
             }
             if (Application.Current?.TryFindResource("Brush.Text.Primary") is SolidColorBrush fgBrush)
             {
-                var c = fgBrush.Color;
-                textColor = (c.B << 16) | (c.G << 8) | c.R;
+                textColor = ToColorRef(fgBrush.Color);
             }
             if (Application.Current?.TryFindResource("Brush.WinUI.CardBorder") is SolidColorBrush brBrush
-                || Application.Current?.TryFindResource("Brush.Surface.Border") is SolidColorBrush brFallback && (brBrush = brFallback) != null)
+                || (Application.Current?.TryFindResource("Brush.Surface.Border") is SolidColorBrush brFallback && (brBrush = brFallback) != null))
             {
-                var c = brBrush.Color;
-                borderColor = (c.B << 16) | (c.G << 8) | c.R;
+                borderColor = ToColorRef(brBrush.Color);
             }
 
             DwmSetWindowAttribute(hwnd, 34, ref borderColor, sizeof(int));
@@ -505,10 +505,11 @@ public sealed class ThemeManager
         }
         catch
         {
-            // Ignored on unsupported Windows versions
+            // Игнорируется на неподдерживаемых версиях Windows (до Windows 11).
         }
     }
 
+    /// <summary>Переключает активное оформление между базовой тёмной и светлой темой.</summary>
     public void ToggleTheme()
     {
         var nextTheme = _currentTheme == AppTheme.Dark ? AppTheme.Light : AppTheme.Dark;

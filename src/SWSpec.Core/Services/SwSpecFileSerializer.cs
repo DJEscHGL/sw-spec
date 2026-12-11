@@ -19,7 +19,7 @@ namespace SWSpec.Core.Services;
 /// <item>Атомарную безопасную запись через временный файл <c>.tmp</c> и опциональный бэкап <c>.bak</c>;</item>
 /// <item>Безпотерьное хранение всех 23 граф штампа ГОСТ 2.104, резервов, исполнений и CAD-связей;</item>
 /// <item>Прозрачную миграцию и чтение legacy-файлов <c>.swspec</c> v1.0 и плоских <c>.json</c>;</item>
-/// <item>Прямую 100% совместимость с движком PDF-экспорта (<c>tools/export_pdf.py</c>).</item>
+/// <item>Полную совместимость с векторным рендером бланка и нативным экспортом в PDF (<c>NativePdfExporter</c>).</item>
 /// </list>
 /// </summary>
 public sealed class SwSpecFileSerializer

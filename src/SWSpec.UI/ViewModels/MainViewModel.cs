@@ -108,6 +108,7 @@ public class MainViewModel : ViewModelBase
         StartBackgroundUpdateCheck();
     }
 
+    /// <summary>Подключает реализацию моста интеграции с SolidWorks и обновляет статус соединения.</summary>
     public void SetCadBridgeService(ICadBridgeService cadBridge)
     {
         _cadBridge = cadBridge ?? throw new ArgumentNullException(nameof(cadBridge));
@@ -152,16 +153,9 @@ public class MainViewModel : ViewModelBase
     public string ActiveTheme
     {
         get => _activeTheme;
-        set
-        {
-            if (SetField(ref _activeTheme, value))
-            {
-                OnPropertyChanged(nameof(IsDarkTheme));
-            }
-        }
+        set => SetField(ref _activeTheme, value);
     }
 
-    public bool IsDarkTheme => string.Equals(ActiveTheme, "Dark", StringComparison.OrdinalIgnoreCase);
     public string StatusMessage { get => _statusMessage; set => SetField(ref _statusMessage, value); }
 
     public bool IsSolidWorksConnected
@@ -729,6 +723,7 @@ public class MainViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Считывает активную сборку SolidWorks (включая выбор исполнений) и объединяет данные с таблицей.</summary>
     public async Task ExecuteReadAssemblyAsync(string? preferredPath = null)
     {
         if (IsBusy) return;
@@ -798,6 +793,7 @@ public class MainViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Загружает снимок сборки из переданного Named Pipe / IPC-файла SolidWorks.</summary>
     public async Task LoadTransferSnapshotAsync(string transferPath)
     {
         if (_cadBridge == null || string.IsNullOrWhiteSpace(transferPath) || !File.Exists(transferPath))
@@ -852,6 +848,7 @@ public class MainViewModel : ViewModelBase
         ApplyCadSnapshotResult(loaded, chosenConfigs);
     }
 
+    /// <summary>Синхронизирует номера позиций на выносках (Balloons) открытого чертежа SolidWorks с таблицей.</summary>
     public async Task<bool> ExecuteUpdateDrawingAsync(string? targetDrawingPath = null, bool fromSolidWorks = false)
     {
         if (_cadBridge == null)
@@ -914,6 +911,7 @@ public class MainViewModel : ViewModelBase
         return true;
     }
 
+    /// <summary>Заполняет свойства «Обозначение» и «Наименование» моделей SolidWorks из имени файла для выделенных строк.</summary>
     public async Task ExecuteApplyFileNameAsPropertiesAsync()
     {
         if (IsBusy) return;
@@ -1042,8 +1040,10 @@ public class MainViewModel : ViewModelBase
             res.FailedFiles.Count > 0 ? ThemedMessageKind.Warning : ThemedMessageKind.Info);
     }
 
+    /// <summary>Формирует ведомость покупных изделий (Excel) по активной сборке SolidWorks.</summary>
     public Task ExecuteGenerateBuyTableAsync() => ExecuteGenerateExcelReportAsync(productionOnly: false);
 
+    /// <summary>Формирует ведомость заказных изделий (Excel) по активной сборке SolidWorks.</summary>
     public Task ExecuteGenerateProductionTableAsync() => ExecuteGenerateExcelReportAsync(productionOnly: true);
 
     private async Task ExecuteGenerateExcelReportAsync(bool productionOnly)
@@ -1086,34 +1086,34 @@ public class MainViewModel : ViewModelBase
             return;
         }
 
-        StatusMessage = productionOnly
+        var busyStatus = productionOnly
             ? "Сбор заказных изделий из активной сборки SolidWorks..."
             : "Сбор покупных изделий из активной сборки SolidWorks...";
 
-        CadBuyTableResponse res;
-        IsBusy = true;
-        try
-        {
-            res = productionOnly
-                ? await _cadBridge.GenerateProductionTableAsync(dialog.ResultMetadata).ConfigureAwait(true)
-                : await _cadBridge.GenerateBuyTableAsync(dialog.ResultMetadata).ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            res = new CadBuyTableResponse(false, $"Ошибка формирования отчёта: {ex.Message}", string.Empty, 0);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-
-        HandleExcelReportResult(res, reportTitle, "Позиций");
+        await RunCadReportOperationAsync(
+            reportTitle,
+            busyStatus,
+            "Позиций",
+            bridge => productionOnly
+                ? bridge.GenerateProductionTableAsync(dialog.ResultMetadata)
+                : bridge.GenerateBuyTableAsync(dialog.ResultMetadata)).ConfigureAwait(true);
     }
 
-    public async Task ExecuteGenerateRoutingMatrixAsync()
+    /// <summary>Формирует производственную таблицу («Шахматка») по активной сборке SolidWorks в Excel.</summary>
+    public Task ExecuteGenerateRoutingMatrixAsync() =>
+        RunCadReportOperationAsync(
+            "Производственная таблица",
+            "Формирование производственной таблицы из SolidWorks...",
+            "Строк",
+            bridge => bridge.GenerateRoutingMatrixAsync());
+
+    private async Task RunCadReportOperationAsync(
+        string reportTitle,
+        string busyStatus,
+        string countLabel,
+        Func<ICadBridgeService, Task<CadBuyTableResponse>> operation)
     {
         if (IsBusy) return;
-        const string reportTitle = "Производственная таблица";
 
         if (_cadBridge == null)
         {
@@ -1125,23 +1125,23 @@ public class MainViewModel : ViewModelBase
             return;
         }
 
-        StatusMessage = "Формирование производственной таблицы из SolidWorks...";
+        StatusMessage = busyStatus;
         CadBuyTableResponse res;
         IsBusy = true;
         try
         {
-            res = await _cadBridge.GenerateRoutingMatrixAsync().ConfigureAwait(true);
+            res = await operation(_cadBridge).ConfigureAwait(true);
         }
         catch (Exception ex)
         {
-            res = new CadBuyTableResponse(false, $"Ошибка формирования таблицы: {ex.Message}", string.Empty, 0);
+            res = new CadBuyTableResponse(false, $"Ошибка формирования отчёта: {ex.Message}", string.Empty, 0);
         }
         finally
         {
             IsBusy = false;
         }
 
-        HandleExcelReportResult(res, reportTitle, "Строк");
+        HandleExcelReportResult(res, reportTitle, countLabel);
     }
 
     private void HandleExcelReportResult(CadBuyTableResponse res, string reportTitle, string countLabel)
@@ -1184,6 +1184,7 @@ public class MainViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Опрашивает состояние SolidWorks и активного COM Add-In для индикаторов в строке состояния.</summary>
     public void RefreshCadStatus()
     {
         if (_cadBridge == null) return;
@@ -1516,57 +1517,10 @@ public class MainViewModel : ViewModelBase
         var token = UpdateCheckerService.ResolveGitHubToken(settings.Updates);
         var targetVersion = AvailableUpdateResult.LatestVersion;
 
-        string downloadUrl;
-        bool isInstallerExe;
-
-        if (!string.IsNullOrWhiteSpace(AvailableUpdateResult.UpdatePackageUrl))
+        if (!TryResolveUpdateDownloadTarget(AvailableUpdateResult, token, out var downloadUrl, out var isInstallerExe))
         {
-            isInstallerExe = false;
-            downloadUrl = !string.IsNullOrWhiteSpace(token) && !string.IsNullOrWhiteSpace(AvailableUpdateResult.UpdatePackageApiUrl)
-                ? AvailableUpdateResult.UpdatePackageApiUrl
-                : AvailableUpdateResult.UpdatePackageUrl;
-        }
-        else
-        {
-            var cleanBest = AvailableUpdateResult.DownloadUrl.Split('?', '#')[0];
-            if (cleanBest.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-            {
-                isInstallerExe = false;
-                downloadUrl = !string.IsNullOrWhiteSpace(token) && !string.IsNullOrWhiteSpace(AvailableUpdateResult.DownloadApiUrl)
-                    ? AvailableUpdateResult.DownloadApiUrl
-                    : AvailableUpdateResult.DownloadUrl;
-            }
-            else if (cleanBest.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-            {
-                isInstallerExe = true;
-                downloadUrl = !string.IsNullOrWhiteSpace(token) && !string.IsNullOrWhiteSpace(AvailableUpdateResult.DownloadApiUrl)
-                    ? AvailableUpdateResult.DownloadApiUrl
-                    : AvailableUpdateResult.DownloadUrl;
-            }
-            else
-            {
-                if (!string.IsNullOrWhiteSpace(AvailableUpdateResult.ReleasePageUrl))
-                {
-                    var openPage = ThemedMessageDialog.Show(
-                        "В релизе не найден архив обновления (.zip) или установщик (.exe).\nОткрыть страницу релиза на GitHub в браузере?",
-                        "Обновление SW-Specification",
-                        ThemedMessageButtons.YesNo,
-                        ThemedMessageKind.Warning);
-                    if (openPage == MessageBoxResult.Yes)
-                    {
-                        Process.Start(new ProcessStartInfo(AvailableUpdateResult.ReleasePageUrl) { UseShellExecute = true });
-                    }
-                }
-                else
-                {
-                    ThemedMessageDialog.Show(
-                        "Не удалось определить прямую ссылку для загрузки пакета обновления.",
-                        "Обновление SW-Specification",
-                        ThemedMessageButtons.Ok,
-                        ThemedMessageKind.Warning);
-                }
-                return;
-            }
+            ShowMissingUpdateAssetDialog(AvailableUpdateResult);
+            return;
         }
 
         var tempPackagePath = Path.Combine(
@@ -1589,136 +1543,16 @@ public class MainViewModel : ViewModelBase
                 downloadDialog.Show();
             }
 
-            const int maxAttempts = 3;
-            Exception? lastDownloadEx = null;
-            bool downloaded = false;
-
-            for (int attempt = 1; attempt <= maxAttempts && !downloaded; attempt++)
-            {
-                downloadCts.Token.ThrowIfCancellationRequested();
-                downloadDialog?.UpdateProgress(0, null, 0, attempt);
-
-                try
-                {
-                    using var handler = new SocketsHttpHandler
-                    {
-                        ConnectTimeout = TimeSpan.FromSeconds(20),
-                        AllowAutoRedirect = true
-                    };
-                    using var client = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(10) };
-                    using var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl);
-                    request.Headers.UserAgent.ParseAdd("SW-Specification-Updater/1.0");
-                    if (!string.IsNullOrWhiteSpace(token))
-                    {
-                        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-                        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream"));
-                    }
-
-                    using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, downloadCts.Token).ConfigureAwait(true);
-                    response.EnsureSuccessStatusCode();
-
-                    var totalBytes = response.Content.Headers.ContentLength;
-                    await using var contentStream = await response.Content.ReadAsStreamAsync(downloadCts.Token).ConfigureAwait(true);
-                    await using var fileStream = new FileStream(tempPackagePath, FileMode.Create, FileAccess.Write, FileShare.None, 32768, true);
-
-                    var buffer = new byte[32768];
-                    long totalRead = 0;
-                    long lastUiBytes = 0;
-                    var sw = Stopwatch.StartNew();
-                    var lastUiMs = 0L;
-                    int bytesRead;
-
-                    while ((bytesRead = await contentStream.ReadAsync(buffer, 0, buffer.Length, downloadCts.Token).ConfigureAwait(true)) > 0)
-                    {
-                        await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), downloadCts.Token).ConfigureAwait(true);
-                        totalRead += bytesRead;
-
-                        var elapsedMs = sw.ElapsedMilliseconds;
-                        if (elapsedMs - lastUiMs >= 100 || (totalBytes.HasValue && totalRead >= totalBytes.Value))
-                        {
-                            var deltaSec = Math.Max(0.05, (elapsedMs - lastUiMs) / 1000.0);
-                            var speed = (totalRead - lastUiBytes) / deltaSec;
-                            lastUiBytes = totalRead;
-                            lastUiMs = elapsedMs;
-
-                            downloadDialog?.UpdateProgress(totalRead, totalBytes, speed, attempt);
-
-                            if (totalBytes.HasValue && totalBytes.Value > 0)
-                            {
-                                var progress = (int)((totalRead * 100) / totalBytes.Value);
-                                StatusMessage = $"Загрузка обновления {targetVersion}: {progress}%";
-                            }
-                        }
-                    }
-
-                    downloaded = true;
-                }
-                catch (OperationCanceledException) when (downloadCts.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (Exception ex) when (attempt < maxAttempts)
-                {
-                    lastDownloadEx = ex;
-                    await Task.Delay(1200, downloadCts.Token).ConfigureAwait(true);
-                }
-            }
-
-            if (!downloaded && lastDownloadEx != null)
-            {
-                throw lastDownloadEx;
-            }
+            await DownloadUpdatePackageWithRetriesAsync(
+                downloadUrl,
+                tempPackagePath,
+                token,
+                targetVersion,
+                downloadDialog,
+                downloadCts).ConfigureAwait(true);
 
             downloadDialog?.CompleteAndClose();
-
-            var appDir = AppContext.BaseDirectory.TrimEnd('\\', '/');
-
-            if (isInstallerExe)
-            {
-                StatusMessage = "Загружен установщик обновления. Запуск...";
-                var setupPsi = new ProcessStartInfo
-                {
-                    FileName = tempPackagePath,
-                    Arguments = $"/dir=\"{appDir}\"",
-                    UseShellExecute = true
-                };
-                Process.Start(setupPsi);
-                Application.Current?.Shutdown();
-                return;
-            }
-
-            StatusMessage = "Пакет обновления загружен. Запуск программы обновления...";
-
-            var curVer = GetCurrentAppVersion();
-            var updaterExe = FindUpdaterExecutable();
-
-            if (!File.Exists(updaterExe))
-            {
-                ThemedMessageDialog.Show(
-                    $"Пакет обновления успешно загружен:\n{tempPackagePath}\n\n" +
-                    $"Программа установки SWSpec.Updater.exe не найдена по пути:\n{updaterExe}\n\n" +
-                    "Вы можете обновить приложение вручную, распаковав архив в каталог программы.",
-                    "Обновление SW-Specification",
-                    ThemedMessageButtons.Ok,
-                    ThemedMessageKind.Info);
-                return;
-            }
-
-            var stagedUpdaterExe = StageUpdaterToTemp(updaterExe);
-
-            var psi = new ProcessStartInfo
-            {
-                FileName = stagedUpdaterExe,
-                Arguments = $"--target-dir \"{appDir}\" --package \"{tempPackagePath}\" --current-version \"{curVer}\" --new-version \"{targetVersion}\" --auto-restart",
-                UseShellExecute = true
-            };
-            if (!CanWriteToDirectory(appDir))
-            {
-                psi.Verb = "runas";
-            }
-
-            Process.Start(psi);
-            Application.Current?.Shutdown();
+            LaunchUpdatePackage(tempPackagePath, isInstallerExe, targetVersion);
         }
         catch (OperationCanceledException)
         {
@@ -1752,6 +1586,207 @@ public class MainViewModel : ViewModelBase
                     ThemedMessageKind.Error);
             }
         }
+    }
+
+    private static bool TryResolveUpdateDownloadTarget(
+        UpdateCheckResult update,
+        string? token,
+        out string downloadUrl,
+        out bool isInstallerExe)
+    {
+        if (!string.IsNullOrWhiteSpace(update.UpdatePackageUrl))
+        {
+            isInstallerExe = false;
+            downloadUrl = !string.IsNullOrWhiteSpace(token) && !string.IsNullOrWhiteSpace(update.UpdatePackageApiUrl)
+                ? update.UpdatePackageApiUrl
+                : update.UpdatePackageUrl;
+            return true;
+        }
+
+        var cleanBest = update.DownloadUrl.Split('?', '#')[0];
+        var effectiveUrl = !string.IsNullOrWhiteSpace(token) && !string.IsNullOrWhiteSpace(update.DownloadApiUrl)
+            ? update.DownloadApiUrl
+            : update.DownloadUrl;
+
+        if (cleanBest.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            isInstallerExe = false;
+            downloadUrl = effectiveUrl;
+            return true;
+        }
+
+        if (cleanBest.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            isInstallerExe = true;
+            downloadUrl = effectiveUrl;
+            return true;
+        }
+
+        isInstallerExe = false;
+        downloadUrl = string.Empty;
+        return false;
+    }
+
+    private static void ShowMissingUpdateAssetDialog(UpdateCheckResult update)
+    {
+        if (!string.IsNullOrWhiteSpace(update.ReleasePageUrl))
+        {
+            var openPage = ThemedMessageDialog.Show(
+                "В релизе не найден архив обновления (.zip) или установщик (.exe).\nОткрыть страницу релиза на GitHub в браузере?",
+                "Обновление SW-Specification",
+                ThemedMessageButtons.YesNo,
+                ThemedMessageKind.Warning);
+            if (openPage == MessageBoxResult.Yes)
+            {
+                Process.Start(new ProcessStartInfo(update.ReleasePageUrl) { UseShellExecute = true });
+            }
+            return;
+        }
+
+        ThemedMessageDialog.Show(
+            "Не удалось определить прямую ссылку для загрузки пакета обновления.",
+            "Обновление SW-Specification",
+            ThemedMessageButtons.Ok,
+            ThemedMessageKind.Warning);
+    }
+
+    private async Task DownloadUpdatePackageWithRetriesAsync(
+        string downloadUrl,
+        string tempPackagePath,
+        string? token,
+        string targetVersion,
+        UpdateDownloadDialog? downloadDialog,
+        CancellationTokenSource downloadCts)
+    {
+        const int maxAttempts = 3;
+        Exception? lastDownloadEx = null;
+
+        for (int attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            downloadCts.Token.ThrowIfCancellationRequested();
+            downloadDialog?.UpdateProgress(0, null, 0, attempt);
+
+            try
+            {
+                using var handler = new SocketsHttpHandler
+                {
+                    ConnectTimeout = TimeSpan.FromSeconds(20),
+                    AllowAutoRedirect = true
+                };
+                using var client = new HttpClient(handler) { Timeout = TimeSpan.FromMinutes(10) };
+                using var request = new HttpRequestMessage(HttpMethod.Get, downloadUrl);
+                request.Headers.UserAgent.ParseAdd("SW-Specification-Updater/1.0");
+                if (!string.IsNullOrWhiteSpace(token))
+                {
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+                    request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream"));
+                }
+
+                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, downloadCts.Token).ConfigureAwait(true);
+                response.EnsureSuccessStatusCode();
+
+                var totalBytes = response.Content.Headers.ContentLength;
+                await using var contentStream = await response.Content.ReadAsStreamAsync(downloadCts.Token).ConfigureAwait(true);
+                await using var fileStream = new FileStream(tempPackagePath, FileMode.Create, FileAccess.Write, FileShare.None, 32768, true);
+
+                var buffer = new byte[32768];
+                long totalRead = 0;
+                long lastUiBytes = 0;
+                var sw = Stopwatch.StartNew();
+                var lastUiMs = 0L;
+                int bytesRead;
+
+                while ((bytesRead = await contentStream.ReadAsync(buffer, 0, buffer.Length, downloadCts.Token).ConfigureAwait(true)) > 0)
+                {
+                    await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), downloadCts.Token).ConfigureAwait(true);
+                    totalRead += bytesRead;
+
+                    var elapsedMs = sw.ElapsedMilliseconds;
+                    if (elapsedMs - lastUiMs >= 100 || (totalBytes.HasValue && totalRead >= totalBytes.Value))
+                    {
+                        var deltaSec = Math.Max(0.05, (elapsedMs - lastUiMs) / 1000.0);
+                        var speed = (totalRead - lastUiBytes) / deltaSec;
+                        lastUiBytes = totalRead;
+                        lastUiMs = elapsedMs;
+
+                        downloadDialog?.UpdateProgress(totalRead, totalBytes, speed, attempt);
+
+                        if (totalBytes.HasValue && totalBytes.Value > 0)
+                        {
+                            var progress = (int)((totalRead * 100) / totalBytes.Value);
+                            StatusMessage = $"Загрузка обновления {targetVersion}: {progress}%";
+                        }
+                    }
+                }
+
+                return;
+            }
+            catch (OperationCanceledException) when (downloadCts.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex) when (attempt < maxAttempts)
+            {
+                lastDownloadEx = ex;
+                await Task.Delay(1200, downloadCts.Token).ConfigureAwait(true);
+            }
+        }
+
+        if (lastDownloadEx != null)
+        {
+            throw lastDownloadEx;
+        }
+    }
+
+    private void LaunchUpdatePackage(string tempPackagePath, bool isInstallerExe, string targetVersion)
+    {
+        var appDir = AppContext.BaseDirectory.TrimEnd('\\', '/');
+
+        if (isInstallerExe)
+        {
+            StatusMessage = "Загружен установщик обновления. Запуск...";
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = tempPackagePath,
+                Arguments = $"/dir=\"{appDir}\"",
+                UseShellExecute = true
+            });
+            Application.Current?.Shutdown();
+            return;
+        }
+
+        StatusMessage = "Пакет обновления загружен. Запуск программы обновления...";
+
+        var curVer = GetCurrentAppVersion();
+        var updaterExe = FindUpdaterExecutable();
+
+        if (!File.Exists(updaterExe))
+        {
+            ThemedMessageDialog.Show(
+                $"Пакет обновления успешно загружен:\n{tempPackagePath}\n\n" +
+                $"Программа установки SWSpec.Updater.exe не найдена по пути:\n{updaterExe}\n\n" +
+                "Вы можете обновить приложение вручную, распаковав архив в каталог программы.",
+                "Обновление SW-Specification",
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Info);
+            return;
+        }
+
+        // Копируем updater в temp перед запуском, чтобы он мог безопасно перезаписать файлы в рабочем каталоге приложения.
+        var stagedUpdaterExe = StageUpdaterToTemp(updaterExe);
+        var psi = new ProcessStartInfo
+        {
+            FileName = stagedUpdaterExe,
+            Arguments = $"--target-dir \"{appDir}\" --package \"{tempPackagePath}\" --current-version \"{curVer}\" --new-version \"{targetVersion}\" --auto-restart",
+            UseShellExecute = true
+        };
+        if (!CanWriteToDirectory(appDir))
+        {
+            psi.Verb = "runas";
+        }
+
+        Process.Start(psi);
+        Application.Current?.Shutdown();
     }
 
     private void StartBackgroundUpdateCheck()

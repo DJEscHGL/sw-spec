@@ -10,6 +10,72 @@ namespace SWSpec.SolidWorks;
 /// </summary>
 internal static class SolidWorksComponentHelper
 {
+    /// <summary>
+    /// Подключается к активному сеансу SolidWorks, проверяет открытую и сохранённую сборку,
+    /// переводит лёгкие (Lightweight) компоненты в полное разрешение и извлекает корневую конфигурацию.
+    /// </summary>
+    public static bool TryPrepareActiveAssembly(
+        ISolidWorksConnector connector,
+        out IModelDoc2? assemblyDoc,
+        out string assemblyPath,
+        out IConfiguration? activeConfig,
+        out string activeConfigName,
+        out IComponent2? rootComponent,
+        out string errorMessage)
+    {
+        assemblyDoc = null;
+        assemblyPath = string.Empty;
+        activeConfig = null;
+        activeConfigName = string.Empty;
+        rootComponent = null;
+        errorMessage = string.Empty;
+
+        if (!connector.IsConnected && !connector.TryConnect(out var connectErr))
+        {
+            errorMessage = connectErr ?? "SolidWorks не запущен. Откройте сборку в SolidWorks.";
+            return false;
+        }
+
+        assemblyDoc = connector.GetActiveAssemblyDocument();
+        if (assemblyDoc == null)
+        {
+            errorMessage = "Активный документ в SolidWorks должен быть сборкой (.SLDASM).";
+            return false;
+        }
+
+        assemblyPath = assemblyDoc.GetPathName() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(assemblyPath))
+        {
+            errorMessage = "Сначала сохраните сборку на диск.";
+            return false;
+        }
+
+        if (assemblyDoc is IAssemblyDoc swAsm)
+        {
+            try
+            {
+                swAsm.ResolveAllLightWeightComponents(true);
+            }
+            catch
+            {
+                // Нефатально: неразрешённые компоненты доразрешаются точечно через TryResolveModel.
+            }
+        }
+
+        activeConfig = assemblyDoc.ConfigurationManager?.ActiveConfiguration;
+        activeConfigName = activeConfig?.Name ?? string.Empty;
+        rootComponent = activeConfig?.GetRootComponent3(true);
+        return true;
+    }
+
+    /// <summary>
+    /// Возвращает нормализованный ключ кэша метаданных (верхний регистр пути файла и конфигурации).
+    /// </summary>
+    public static (string PathKey, string ConfigKey) BuildModelCacheKey(IModelDoc2 model, string cfgName) =>
+        ((model.GetPathName() ?? model.GetTitle() ?? string.Empty).ToUpperInvariant(),
+         (cfgName ?? string.Empty).ToUpperInvariant());
+
+    /// <summary>Пытается получить модель документа SolidWorks, при необходимости переводя компонент из Lightweight.</summary>
     public static IModelDoc2? TryResolveModel(IComponent2 comp)
     {
         var model = comp.GetModelDoc2() as IModelDoc2;
@@ -63,6 +129,7 @@ internal static class SolidWorksComponentHelper
         }
     }
 
+    /// <summary>Читает пользовательское свойство из конфигурации и глобальных свойств в заданном приоритете.</summary>
     public static string GetPropertyByApply(IModelDoc2 model, string cfgName, string propName, bool configFirst)
     {
         var ext = model.Extension;
@@ -86,6 +153,7 @@ internal static class SolidWorksComponentHelper
             : ReadProp(ext.get_CustomPropertyManager(cfgName), propName);
     }
 
+    /// <summary>Считывает единичное свойство из указанного менеджера свойств SolidWorks с trim-очисткой.</summary>
     public static string ReadProp(CustomPropertyManager? mgr, string propName)
     {
         if (mgr == null) return string.Empty;
@@ -121,12 +189,14 @@ internal static class SolidWorksComponentHelper
         return compName;
     }
 
+    /// <summary>Проверяет текстовый или флажковый признак включения («1», «true», «Выбран», «Да», «X»).</summary>
     public static bool IsChecked(string? raw)
     {
         var n = NormalizeText(raw);
         return n is "1" or "true" or "yes" or "x" or "выбран" or "да" or "х";
     }
 
+    /// <summary>Приводит строку к единому формату сравнения: trim, замена неразрывных пробелов, ё -> е и нижний регистр.</summary>
     public static string NormalizeText(string? input)
     {
         if (string.IsNullOrWhiteSpace(input)) return string.Empty;

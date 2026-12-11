@@ -143,7 +143,6 @@
     "PdfTitle": "Экспорт в PDF",
     "PdfLocked": "Не удалось перезаписать целевой PDF-файл (возможно, он открыт в другой программе). Закройте его или выберите другое имя.",
     "PdfFailed": "Ошибка формирования PDF.",
-    "PdfScriptMissingFmt": "Файл export_pdf.py не найден: {0}",
     "SwNotRunningTitle": "Состояние SolidWorks",
     "SwNotRunningBody": "Процесс SolidWorks в данный момент не запущен.\n\nЗапустите SolidWorks (2020-2026+) и откройте сборочный узел (.sldasm) или чертеж (.slddrw).\nПосле запуска индикатор автоматически станет зеленым.",
     "AddinNotLoadedTitle": "Активация надстройки в SolidWorks",

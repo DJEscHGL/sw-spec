@@ -43,6 +43,7 @@ public sealed class ConfigManager
     /// <summary>Папка профилей основной надписи (<c>config/profiles/</c>).</summary>
     public string ProfilesDirectory => Path.Combine(ConfigDirectory, "profiles");
 
+    /// <summary>Создаёт менеджер конфигураций для указанной папки <c>config/</c> и опциональной папки <c>templates/</c>.</summary>
     public ConfigManager(string configDirectory, string? templatesDirectory = null)
     {
         if (string.IsNullOrWhiteSpace(configDirectory))
@@ -56,38 +57,46 @@ public sealed class ConfigManager
             : Path.GetFullPath(templatesDirectory);
     }
 
+    /// <summary>Загружает общие настройки приложения (<c>settings.json</c>).</summary>
     public AppSettings LoadSettings() =>
         LoadOrDefault(Path.Combine(ConfigDirectory, "settings.json"), static () => new AppSettings());
 
+    /// <summary>Сохраняет настройки приложения в <c>settings.json</c>.</summary>
     public void SaveSettings(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         SaveJson(Path.Combine(ConfigDirectory, "settings.json"), settings);
     }
 
+    /// <summary>Загружает карту приоритета чтения свойств SolidWorks (<c>property_mappings.json</c>).</summary>
     public PropertyMappingConfig LoadPropertyMappings() =>
         LoadOrDefault(Path.Combine(ConfigDirectory, "property_mappings.json"), PropertyMappingConfig.CreateDefault);
 
+    /// <summary>Сохраняет карту сопоставления свойств в <c>property_mappings.json</c>.</summary>
     public void SavePropertyMappings(PropertyMappingConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
         SaveJson(Path.Combine(ConfigDirectory, "property_mappings.json"), config);
     }
 
+    /// <summary>Загружает правила классификации разделов ЕСКД (<c>groups.json</c>).</summary>
     public GroupsConfig LoadGroups() =>
         LoadOrDefault(Path.Combine(ConfigDirectory, "groups.json"), GroupsConfig.CreateDefault);
 
+    /// <summary>Сохраняет правила классификации разделов в <c>groups.json</c>.</summary>
     public void SaveGroups(GroupsConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
         SaveJson(Path.Combine(ConfigDirectory, "groups.json"), config);
     }
 
+    /// <summary>Загружает геометрические размеры бланка спецификации по ГОСТ 2.106 (<c>templates/tables/blank_dimensions.json</c>).</summary>
     public BlankDimensionsConfig LoadBlankDimensions() =>
         LoadOrDefault(
             Path.Combine(TemplatesDirectory, "tables", "blank_dimensions.json"),
             BlankDimensionsConfig.CreateDefault);
 
+    /// <summary>Загружает профиль основной надписи из <c>config/profiles/&lt;name&gt;.json</c>.</summary>
     public StampProfile LoadProfile(string profileName = "default")
     {
         var safeName = SanitizeProfileName(profileName);
@@ -101,6 +110,7 @@ public sealed class ConfigManager
         return profile;
     }
 
+    /// <summary>Сохраняет профиль основной надписи в <c>config/profiles/</c> (White-Label).</summary>
     public void SaveProfile(StampProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);

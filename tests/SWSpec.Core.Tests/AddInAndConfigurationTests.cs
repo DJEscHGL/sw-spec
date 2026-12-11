@@ -2,10 +2,10 @@ using System;
 using System.IO;
 using System.Linq;
 using FluentAssertions;
-using SWSpec.AddIn.Registration;
 using SWSpec.Core.Enums;
 using SWSpec.Core.Models;
 using SWSpec.Core.Services;
+using SWSpec.SolidWorks;
 using SWSpec.UI.ViewModels;
 using Xunit;
 

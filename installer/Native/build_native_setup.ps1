@@ -179,11 +179,6 @@ Copy-Item -Path (Join-Path $repoDir "config") -Destination $stageConfig -Recurse
 $stageTemplates = Join-Path $stageDir "templates"
 Copy-Item -Path (Join-Path $repoDir "templates") -Destination $stageTemplates -Recurse -Force
 
-# Tools
-$stageTools = Join-Path $stageDir "tools"
-New-Item -ItemType Directory -Path $stageTools -Force | Out-Null
-Copy-Item -Path (Join-Path $repoDir "tools\export_pdf.py") -Destination (Join-Path $stageTools "export_pdf.py") -Force
-
 # Documentation & License
 Copy-Item -Path (Join-Path $repoDir "CHANGELOG.md") -Destination (Join-Path $stageDir "CHANGELOG.md") -Force
 Copy-Item -Path (Join-Path $repoDir "README.md") -Destination (Join-Path $stageDir "README.md") -Force

@@ -7,33 +7,7 @@ using System.Windows.Media;
 namespace SWSpec.UI.Converters;
 
 /// <summary>
-/// Инвертированный конвертер Boolean в Visibility (True -> Collapsed, False -> Visible).
-/// </summary>
-public sealed class InverseBooleanToVisibilityConverter : IValueConverter
-{
-    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        if (value is bool b)
-        {
-            return b ? Visibility.Collapsed : Visibility.Visible;
-        }
-
-        return Visibility.Visible;
-    }
-
-    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-    {
-        if (value is Visibility v)
-        {
-            return v != Visibility.Visible;
-        }
-
-        return false;
-    }
-}
-
-/// <summary>
-/// Конвертер логического значения в цвет кисти (например, статус связи с SolidWorks).
+/// Конвертер логического значения в цвет кисти статуса (зелёный — активно, серый — неактивно).
 /// </summary>
 public sealed class BooleanToStatusBrushConverter : IValueConverter
 {

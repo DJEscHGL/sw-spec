@@ -6,18 +6,27 @@ using Microsoft.Win32;
 namespace SWSpec.SolidWorks;
 
 /// <summary>
-/// Сервис регистрации и удаления SolidWorks COM Add-In (.NET Framework 4.8 / regasm) в реестре Windows.
+/// Сервис регистрации и удаления SolidWorks COM Add-In (.NET Framework 4.8 / regasm / comhost)
+/// в реестре Windows (HKCU / HKLM) с генерацией .reg-скриптов.
 /// </summary>
 public static class AddInRegistry
 {
+    /// <summary>Уникальный COM CLSID надстройки SWSpec.AddIn.</summary>
     public const string AddInGuid = "4F8F0A2B-3B2C-4E7E-8D2A-9A2E8B3F4A10";
+
+    /// <summary>Отображаемый заголовок надстройки в диспетчере добавлений SolidWorks.</summary>
     public const string DefaultTitle = "SW-Specification";
+
+    /// <summary>Описание надстройки в диспетчере добавлений SolidWorks.</summary>
     public const string DefaultDescription = "Редактор и генератор спецификаций ГОСТ";
 
     private const string SwAddInsKeyPath = @"SOFTWARE\SolidWorks\AddIns\{" + AddInGuid + "}";
     private const string SwStartupKeyPath = @"Software\SolidWorks\AddInsStartup\{" + AddInGuid + "}";
     private const string ClsidKeyPath = @"CLSID\{" + AddInGuid + "}";
 
+    /// <summary>
+    /// Регистрирует COM-надстройку в HKCU и (при наличии прав) HKLM для SolidWorks 2020 SP5.0 – 2026+.
+    /// </summary>
     public static bool RegisterAddIn(
         out string? message,
         string? dllPathOverride = null,
@@ -148,6 +157,9 @@ public static class AddInRegistry
         }
     }
 
+    /// <summary>
+    /// Удаляет ключи регистрации COM-надстройки из реестра Windows (HKCU и HKLM).
+    /// </summary>
     public static bool UnregisterAddIn(out string? message)
     {
         message = null;
@@ -187,6 +199,10 @@ public static class AddInRegistry
         }
     }
 
+    /// <summary>
+    /// Генерирует автономные файлы <c>install_addin.reg</c> и <c>uninstall_addin.reg</c>
+    /// для ручной установки или удаления надстройки.
+    /// </summary>
     public static void GenerateRegistryScripts(string outputDirectory, string? addInDllPath = null)
     {
         if (string.IsNullOrWhiteSpace(outputDirectory)) return;

@@ -143,7 +143,6 @@
     "PdfTitle": "Export PDF",
     "PdfLocked": "Cannot overwrite target PDF file (it may be open in another program). Close it or choose another filename.",
     "PdfFailed": "PDF generation failed.",
-    "PdfScriptMissingFmt": "export_pdf.py not found in: {0}",
     "SwNotRunningTitle": "SolidWorks Status",
     "SwNotRunningBody": "SolidWorks is currently not running.\n\nLaunch SolidWorks (2020-2026+) and open an assembly (.sldasm) or drawing (.slddrw).\nOnce started, the indicator will turn green automatically.",
     "AddinNotLoadedTitle": "SolidWorks Add-In Activation",

@@ -246,25 +246,40 @@ public class SheetPreviewViewModel : ViewModelBase
         TotalSheets              = TotalPages
     };
 
+    /// <summary>Переходит на следующую страницу бланка.</summary>
     public void GoToNextPage()
     {
         if (CanGoNext) CurrentPage++;
     }
 
+    /// <summary>Переходит на предыдущую страницу бланка.</summary>
     public void GoToPrevPage()
     {
         if (CanGoPrev) CurrentPage--;
     }
 
+    /// <summary>Переходит на первый лист спецификации (Форма 2).</summary>
     public void GoToFirstPage() => CurrentPage = 1;
+
+    /// <summary>Переходит на последний лист спецификации.</summary>
     public void GoToLastPage() => CurrentPage = TotalPages;
 
+    /// <summary>Увеличивает масштаб просмотра листа на 25%.</summary>
     public void ZoomIn() => ZoomLevel = Math.Round(ZoomLevel + 0.25, 2);
+
+    /// <summary>Уменьшает масштаб просмотра листа на 25%.</summary>
     public void ZoomOut() => ZoomLevel = Math.Round(ZoomLevel - 0.25, 2);
+
+    /// <summary>Сбрасывает масштаб просмотра на 100% (1:1).</summary>
     public void ResetZoom() => ZoomLevel = 1.0;
+
+    /// <summary>Подгоняет масштаб просмотра по ширине области.</summary>
     public void FitToWidth() => ZoomLevel = 1.25;
+
+    /// <summary>Подгоняет лист целиком в видимую область просмотра.</summary>
     public void FitToPage() => ZoomLevel = 0.85;
 
+    /// <summary>Пересчитывает общее количество листов (26 строк на лист 1, 30 на последующих) и обновляет отображаемый срез.</summary>
     public void UpdateFromSpecification(IEnumerable<SpecificationRowViewModel> rows)
     {
         _allRows = rows.ToList();

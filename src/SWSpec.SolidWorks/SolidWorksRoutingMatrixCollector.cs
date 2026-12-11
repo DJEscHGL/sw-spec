@@ -34,51 +34,16 @@ public sealed class SolidWorksRoutingMatrixCollector
         _connector = connector ?? throw new ArgumentNullException(nameof(connector));
     }
 
+    /// <summary>
+    /// Рекурсивно считывает активную сборку SolidWorks и формирует строки производственной таблицы («Шахматка»).
+    /// </summary>
     public RoutingMatrixCollectResult CollectFromActiveAssembly()
     {
-        if (!_connector.IsConnected && !_connector.TryConnect(out var connectErr))
+        if (!TryPrepareActiveAssembly(_connector, out var swModel, out var asmPath, out _, out var activeCfgName, out var rootComp, out var prepError) ||
+            swModel == null)
         {
-            return new RoutingMatrixCollectResult
-            {
-                Success = false,
-                ErrorMessage = connectErr ?? "SolidWorks не запущен. Откройте сборку в SolidWorks."
-            };
+            return new RoutingMatrixCollectResult { Success = false, ErrorMessage = prepError };
         }
-
-        var swModel = _connector.GetActiveAssemblyDocument();
-        if (swModel == null)
-        {
-            return new RoutingMatrixCollectResult
-            {
-                Success = false,
-                ErrorMessage = "Активный документ в SolidWorks должен быть сборкой (.SLDASM)."
-            };
-        }
-
-        var asmPath = swModel.GetPathName() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(asmPath))
-        {
-            return new RoutingMatrixCollectResult
-            {
-                Success = false,
-                ErrorMessage = "Сначала сохраните сборку на диск."
-            };
-        }
-
-        if (swModel is IAssemblyDoc swAsm)
-        {
-            try
-            {
-                swAsm.ResolveAllLightWeightComponents(true);
-            }
-            catch
-            {
-                // Best-effort resolve
-            }
-        }
-
-        var activeCfg = swModel.ConfigurationManager?.ActiveConfiguration;
-        var activeCfgName = activeCfg?.Name ?? string.Empty;
 
         if (IsEnvelopeModel(swModel, activeCfgName))
         {
@@ -106,7 +71,6 @@ public sealed class SolidWorksRoutingMatrixCollector
             BuildOrGetCachedRow(swModel, activeCfgName, level: 0, quantity: 1, isAssembly: true, rowTemplateCache)
         };
 
-        var rootComp = activeCfg?.GetRootComponent3(true);
         if (rootComp != null)
         {
             TraverseChildren(rootComp, level: 1, rows, rowTemplateCache, filterCache);
@@ -214,8 +178,8 @@ public sealed class SolidWorksRoutingMatrixCollector
         bool isAssembly,
         Dictionary<(string Path, string Config, bool IsAsm), RoutingMatrixRow> cache)
     {
-        var pathKey = (model.GetPathName() ?? model.GetTitle() ?? string.Empty).ToUpperInvariant();
-        var key = (pathKey, cfgName.ToUpperInvariant(), isAssembly);
+        var (pathKey, cfgKey) = BuildModelCacheKey(model, cfgName);
+        var key = (pathKey, cfgKey, isAssembly);
         if (cache.TryGetValue(key, out var cached))
         {
             return cached with { Level = level, Quantity = quantity };
@@ -266,8 +230,7 @@ public sealed class SolidWorksRoutingMatrixCollector
     {
         if (IsEnvelopeComponent(comp)) return false;
 
-        var pathKey = (model.GetPathName() ?? model.GetTitle() ?? string.Empty).ToUpperInvariant();
-        var cacheKey = (pathKey, cfgName.ToUpperInvariant());
+        var cacheKey = BuildModelCacheKey(model, cfgName);
         if (filterCache.TryGetValue(cacheKey, out var allowed))
         {
             return allowed;

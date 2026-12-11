@@ -733,6 +733,10 @@ public sealed class CadPipeClient
         return list;
     }
 
+    /// <summary>
+    /// Передаёт пакетное заполнение свойств «Обозначение»/«Наименование» из имени файла через Named Pipe Add-In.
+    /// Возвращает <see langword="null"/>, если канал недоступен и требуется fallback через прямой COM.
+    /// </summary>
     public FileNameAsPropBatchResult? TryApplyFileNameAsProperties(IReadOnlyList<string> filePaths, int timeoutMs = 60000)
     {
         if (filePaths == null || filePaths.Count == 0)
@@ -740,22 +744,9 @@ public sealed class CadPipeClient
             return null;
         }
 
-        var jsonResp = SendPipeCommand(new { cmd = "APPLY_FILENAME_PROPS", filePaths }, timeoutMs);
-        if (string.IsNullOrWhiteSpace(jsonResp))
+        return SendAndParseJson(new { cmd = "APPLY_FILENAME_PROPS", filePaths }, timeoutMs, root =>
         {
-            return null;
-        }
-
-        try
-        {
-            using var doc = JsonDocument.Parse(jsonResp);
-            var root = doc.RootElement;
-            var ok = GetBool(root, "Ok");
-            var msg = GetString(root, "Message");
-            var updated = GetStringArray(root, "UpdatedFiles");
-            var skipped = GetStringArray(root, "SkippedNoUnderscore");
             var failed = new List<(string FilePath, string Error)>();
-
             if (TryGetPropertyIgnoreCase(root, "FailedFiles", out var failArr) && failArr.ValueKind == JsonValueKind.Array)
             {
                 foreach (var item in failArr.EnumerateArray())
@@ -767,33 +758,22 @@ public sealed class CadPipeClient
 
             return new FileNameAsPropBatchResult
             {
-                Success = ok,
-                ErrorMessage = msg,
-                UpdatedFiles = updated,
-                SkippedNoUnderscore = skipped,
+                Success = GetBool(root, "Ok"),
+                ErrorMessage = GetString(root, "Message"),
+                UpdatedFiles = GetStringArray(root, "UpdatedFiles"),
+                SkippedNoUnderscore = GetStringArray(root, "SkippedNoUnderscore"),
                 FailedFiles = failed
             };
-        }
-        catch
-        {
-            return null;
-        }
+        });
     }
 
-    public BuyTableCollectResult? TryCollectBuyTable(bool productionOnly, int timeoutMs = 45000)
-    {
-        var jsonResp = SendPipeCommand(new { cmd = "COLLECT_BUY_TABLE", productionOnly }, timeoutMs);
-        if (string.IsNullOrWhiteSpace(jsonResp))
+    /// <summary>
+    /// Запрашивает сбор ведомости покупных или заказных изделий из активной сборки через Named Pipe Add-In.
+    /// </summary>
+    public BuyTableCollectResult? TryCollectBuyTable(bool productionOnly, int timeoutMs = 45000) =>
+        SendAndParseJson(new { cmd = "COLLECT_BUY_TABLE", productionOnly }, timeoutMs, root =>
         {
-            return null;
-        }
-
-        try
-        {
-            using var doc = JsonDocument.Parse(jsonResp);
-            var root = doc.RootElement;
-            var ok = GetBool(root, "Ok");
-            if (!ok)
+            if (!GetBool(root, "Ok"))
             {
                 return new BuyTableCollectResult
                 {
@@ -819,27 +799,15 @@ public sealed class CadPipeClient
                 AssemblyTitle = GetString(root, "AssemblyTitle"),
                 Items = items
             };
-        }
-        catch
-        {
-            return null;
-        }
-    }
+        });
 
-    public RoutingMatrixCollectResult? TryCollectRoutingMatrix(int timeoutMs = 45000)
-    {
-        var jsonResp = SendPipeCommand(new { cmd = "COLLECT_ROUTING_MATRIX" }, timeoutMs);
-        if (string.IsNullOrWhiteSpace(jsonResp))
+    /// <summary>
+    /// Запрашивает сбор производственной таблицы («Шахматка») из активной сборки через Named Pipe Add-In.
+    /// </summary>
+    public RoutingMatrixCollectResult? TryCollectRoutingMatrix(int timeoutMs = 45000) =>
+        SendAndParseJson(new { cmd = "COLLECT_ROUTING_MATRIX" }, timeoutMs, root =>
         {
-            return null;
-        }
-
-        try
-        {
-            using var doc = JsonDocument.Parse(jsonResp);
-            var root = doc.RootElement;
-            var ok = GetBool(root, "Ok");
-            if (!ok)
+            if (!GetBool(root, "Ok"))
             {
                 return new RoutingMatrixCollectResult
                 {
@@ -883,6 +851,20 @@ public sealed class CadPipeClient
                 AssemblyPath = GetString(root, "AssemblyPath"),
                 Rows = rows
             };
+        });
+
+    private T? SendAndParseJson<T>(object payloadObj, int timeoutMs, Func<JsonElement, T?> parser) where T : class
+    {
+        var jsonResp = SendPipeCommand(payloadObj, timeoutMs);
+        if (string.IsNullOrWhiteSpace(jsonResp))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(jsonResp);
+            return parser(doc.RootElement);
         }
         catch
         {

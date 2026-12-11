@@ -20,6 +20,10 @@ public static class NativePdfExporter
 {
     private const double TargetDpi = 300.0;
 
+    /// <summary>
+    /// Рендерит все листы спецификации (<see cref="VectorSheetCanvas"/>) с разрешением 300 DPI
+    /// и записывает многостраничный PDF-файл формата А4 по указанному пути.
+    /// </summary>
     public static void Export(SpecificationDocument document, string outputPdfPath)
     {
         ArgumentNullException.ThrowIfNull(document);

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -13,13 +12,13 @@ namespace SWSpec.App.Services;
 
 /// <summary>
 /// Реализация <see cref="ICadBridgeService"/> для нативного приложения:
-/// объединяет быстрый Named Pipe IPC с Add-In, прямой SolidWorks COM API fallback и экспорт PDF.
+/// объединяет быстрый Named Pipe IPC с Add-In, прямой SolidWorks COM API fallback и нативный экспорт PDF.
 /// </summary>
 public sealed class SolidWorksCadBridgeService : ICadBridgeService
 {
     private readonly CadPipeClient _pipeClient = new();
-    private readonly SwSpecFileSerializer _serializer = new();
 
+    /// <inheritdoc />
     public CadConnectionStatus CheckStatus()
     {
         var (swOpen, addinActive, _) = _pipeClient.CheckConnectionStatus();
@@ -131,6 +130,7 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
         });
     }
 
+    /// <inheritdoc />
     public (bool Success, string? ErrorMessage) ExportPdf(
         SpecificationDocument document,
         string outputPdfPath,
@@ -151,45 +151,10 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
         }
     }
 
+    /// <inheritdoc />
     public bool ActivateSolidWorksWindow() => _pipeClient.ActivateSolidWorksWindow();
 
-    private static string? ResolveExportPdfScriptPath()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null)
-        {
-            var cand1 = Path.Combine(dir.FullName, "tools", "export_pdf.py");
-            if (File.Exists(cand1)) return cand1;
-
-            var cand2 = Path.Combine(dir.FullName, "export_pdf.py");
-            if (File.Exists(cand2)) return cand2;
-
-            dir = dir.Parent;
-        }
-        return null;
-    }
-
-    private static string FindPythonExecutable()
-    {
-        var candidates = new List<string>();
-        var localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-
-        foreach (var ver in new[] { "Python313", "Python312", "Python311", "Python310", "Python39" })
-        {
-            candidates.Add(Path.Combine(localApp, "Programs", "Python", ver, "python.exe"));
-            candidates.Add(Path.Combine(pf, ver, "python.exe"));
-            candidates.Add(Path.Combine(@"C:\", ver, "python.exe"));
-        }
-
-        foreach (var c in candidates)
-        {
-            if (File.Exists(c)) return c;
-        }
-
-        return "python.exe";
-    }
-
+    /// <inheritdoc />
     public Task<CadFileNameAsPropResponse> ApplyFileNameAsPropertiesAsync(IReadOnlyList<string> filePaths)
     {
         return Task.Run(() =>

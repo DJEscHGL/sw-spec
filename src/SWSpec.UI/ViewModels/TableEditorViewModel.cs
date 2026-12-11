@@ -454,11 +454,13 @@ public class TableEditorViewModel : ViewModelBase
 
     public IReadOnlyList<SpecificationRowViewModel> SelectedRows { get; private set; } = Array.Empty<SpecificationRowViewModel>();
 
+    /// <summary>Сохраняет текущий список выделенных пользователем строк таблицы (для пакетных операций).</summary>
     public void UpdateSelectedRows(IEnumerable<SpecificationRowViewModel> selectedRows)
     {
         SelectedRows = selectedRows?.ToList() ?? new List<SpecificationRowViewModel>();
     }
 
+    /// <summary>Пакетно записывает значения «Обозначение» и «Наименование» в указанные строки за один шаг Undo.</summary>
     public void ApplyFileNamePropertiesToRows(IEnumerable<(SpecificationRowViewModel Row, string Designation, string Name)> updates)
     {
         var list = updates.ToList();
@@ -482,6 +484,7 @@ public class TableEditorViewModel : ViewModelBase
         NotifyRowsChanged();
     }
 
+    /// <summary>Сохраняет снимок состояния строк в стек отмены (с ограничением глубины <c>MaxUndoDepth</c>).</summary>
     public void PushUndoSnapshot()
     {
         var snapshot = Rows.Select(r => r.Clone()).ToList();
@@ -500,6 +503,7 @@ public class TableEditorViewModel : ViewModelBase
         RaiseUndoRedoState();
     }
 
+    /// <summary>Отменяет последнее изменение таблицы.</summary>
     public void Undo()
     {
         if (!CanUndo) return;
@@ -508,6 +512,7 @@ public class TableEditorViewModel : ViewModelBase
         RaiseUndoRedoState();
     }
 
+    /// <summary>Повторяет ранее отменённое изменение таблицы.</summary>
     public void Redo()
     {
         if (!CanRedo) return;
@@ -516,6 +521,7 @@ public class TableEditorViewModel : ViewModelBase
         RaiseUndoRedoState();
     }
 
+    /// <summary>Вставляет новую пустую строку компонента после выделенной позиции.</summary>
     public void InsertRow()
     {
         PushUndoSnapshot();
@@ -525,6 +531,7 @@ public class TableEditorViewModel : ViewModelBase
         InsertAtSelected(newRow);
     }
 
+    /// <summary>Дублирует выделенную строку с новым уникальным идентификатором.</summary>
     public void DuplicateSelectedRow()
     {
         if (SelectedRow == null) return;
@@ -535,6 +542,7 @@ public class TableEditorViewModel : ViewModelBase
         InsertAtSelected(copy);
     }
 
+    /// <summary>Удаляет выделенную строку таблицы.</summary>
     public void DeleteSelectedRow()
     {
         if (SelectedRow == null) return;
@@ -548,32 +556,30 @@ public class TableEditorViewModel : ViewModelBase
         NotifyRowsChanged();
     }
 
-    public void MoveSelectedRowUp()
-    {
-        if (!CanMoveRowUp() || SelectedRow == null) return;
-        PushUndoSnapshot();
-        int index = Rows.IndexOf(SelectedRow);
-        Rows.Move(index, index - 1);
-        RecomputeRowSections();
-        NotifyRowsChanged();
-    }
+    /// <summary>Перемещает выделенную строку на одну позицию вверх.</summary>
+    public void MoveSelectedRowUp() => MoveSelectedRowBy(-1);
 
     private bool CanMoveRowUp() => SelectedRow != null && Rows.IndexOf(SelectedRow) > 0;
 
-    public void MoveSelectedRowDown()
+    /// <summary>Перемещает выделенную строку на одну позицию вниз.</summary>
+    public void MoveSelectedRowDown() => MoveSelectedRowBy(1);
+
+    private bool CanMoveRowDown() => SelectedRow != null && Rows.IndexOf(SelectedRow) < Rows.Count - 1;
+
+    private void MoveSelectedRowBy(int delta)
     {
-        if (!CanMoveRowDown() || SelectedRow == null) return;
-        PushUndoSnapshot();
+        if (SelectedRow == null) return;
         int index = Rows.IndexOf(SelectedRow);
-        Rows.Move(index, index + 1);
+        int targetIndex = index + delta;
+        if (index < 0 || targetIndex < 0 || targetIndex >= Rows.Count) return;
+
+        PushUndoSnapshot();
+        Rows.Move(index, targetIndex);
         RecomputeRowSections();
         NotifyRowsChanged();
     }
 
-    private bool CanMoveRowDown() => SelectedRow != null && Rows.IndexOf(SelectedRow) < Rows.Count - 1;
-
-    public void AddSectionHeader() => AddSectionHeaderByParameter(SectionType.Parts);
-
+    /// <summary>Вставляет заголовок указанного раздела ЕСКД после текущей строки.</summary>
     public void AddSectionHeaderByParameter(object? parameter)
     {
         PushUndoSnapshot();
@@ -588,6 +594,7 @@ public class TableEditorViewModel : ViewModelBase
         InsertAtSelected(header);
     }
 
+    /// <summary>Добавляет защищённую замком пустую строку-разделитель.</summary>
     public void AddBlankRow()
     {
         PushUndoSnapshot();
@@ -596,6 +603,7 @@ public class TableEditorViewModel : ViewModelBase
         InsertAtSelected(blank);
     }
 
+    /// <summary>Добавляет резервную строку для резервирования номера позиции по ГОСТ.</summary>
     public void AddReserveRow()
     {
         PushUndoSnapshot();
@@ -603,6 +611,7 @@ public class TableEditorViewModel : ViewModelBase
         InsertAtSelected(reserve);
     }
 
+    /// <summary>Переключает защиту строки замком (<c>IsRowLocked</c>) от автоочистки и автонумерации.</summary>
     public void ToggleRowLock(object? parameter)
     {
         var target = parameter as SpecificationRowViewModel ?? SelectedRow;
@@ -613,6 +622,7 @@ public class TableEditorViewModel : ViewModelBase
         NotifyRowsChanged();
     }
 
+    /// <summary>Переключает фиксацию номера позиции для выделенной строки компонента.</summary>
     public void TogglePositionLockOnSelectedRow()
     {
         if (SelectedRow == null || SelectedRow.Kind != RowKind.Component) return;
@@ -624,171 +634,22 @@ public class TableEditorViewModel : ViewModelBase
 
     /// <summary>
     /// Единая операция автооформления спецификации (в один шаг Undo):
-    /// 1) Объединение ранее перенесенных строк-продолжений (для идемпотентности);
-    /// 2) Сортировка по обозначению и правилам ГОСТ 2.106 внутри каждого раздела;
-    /// 3) Сквозная перенумерация позиций (с пропуском «Документации», резервами, #, |N);
-    /// 4) Автоперенос длинных наименований/обозначений на несколько строк по ГОСТ 2.304.
+    /// 1) Склейка перенесённых строк-продолжений обратно к родителям (идемпотентность);
+    /// 2) Нормализация пустых строк между разделами (сохранение строк под замком и резервов);
+    /// 3) Сортировка по ГОСТ 2.106 внутри каждого раздела с учётом замков;
+    /// 4) Сквозная перенумерация позиций и автоперенос длинных строк по ГОСТ 2.304.
     /// </summary>
     public void FormatSpecification()
     {
         PushUndoSnapshot();
         RecomputeRowSections();
 
-        // Шаг 0: Склеиваем ранее перенесенные WrappedContinuation обратно к родительским строкам
-        var unwrapped = new List<SpecificationRowViewModel>();
-        foreach (var row in Rows)
-        {
-            if (row.Kind == RowKind.WrappedContinuation && unwrapped.Count > 0 && unwrapped[^1].Kind == RowKind.Component)
-            {
-                var parent = unwrapped[^1];
-                if (!string.IsNullOrWhiteSpace(row.Designation))
-                {
-                    parent.Designation = string.IsNullOrWhiteSpace(parent.Designation)
-                        ? row.Designation.Trim()
-                        : $"{parent.Designation.Trim()} {row.Designation.Trim()}";
-                }
+        var unwrapped = CollapseWrappedContinuations(Rows);
+        var cleaned = NormalizeSectionSpacing(unwrapped);
+        var sorted = SortRowsBySectionCore(cleaned);
+        RenumberRowsCore(sorted);
 
-                if (!string.IsNullOrWhiteSpace(row.Name))
-                {
-                    parent.Name = string.IsNullOrWhiteSpace(parent.Name)
-                        ? row.Name.Trim()
-                        : $"{parent.Name.Trim()} {row.Name.Trim()}";
-                }
-
-                if (!string.IsNullOrWhiteSpace(row.Note))
-                {
-                    parent.Note = string.IsNullOrWhiteSpace(parent.Note)
-                        ? row.Note.Trim()
-                        : $"{parent.Note.Trim()} {row.Note.Trim()}";
-                }
-            }
-            else
-            {
-                unwrapped.Add(row);
-            }
-        }
-
-        // Шаг 1: Удаляем лишние незаблокированные пустые строки и нормализуем отступы разделов по ГОСТ 2.106
-        // (1 пустая после заголовка раздела, 1 пустая перед следующим разделом; заблокированные замком пустые строки и резервы сохраняются!)
-        var cleaned = new List<SpecificationRowViewModel>();
-        for (int i = 0; i < unwrapped.Count; i++)
-        {
-            var row = unwrapped[i];
-            if (row.Kind == RowKind.Blank && !row.IsRowLocked)
-            {
-                // Незаблокированные пустые строки пересоздаются строго по правилам ниже
-                continue;
-            }
-
-            if (row.IsSectionHeader)
-            {
-                // Перед новым разделом (если это не начало таблицы) добавляем 1 пустую строку, если перед ним нет пустой/резервной
-                if (cleaned.Count > 0 && cleaned[^1].Kind is not (RowKind.Blank or RowKind.Reserve))
-                {
-                    cleaned.Add(SpecificationRowViewModel.CreateBlank(cleaned[^1].SectionType));
-                }
-
-                cleaned.Add(row);
-
-                // После заголовка раздела добавляем 1 стандартную пустую строку, если следующая непустая/заблокированная не идет уже как пустая
-                var nextIsLockedBlank = (i + 1 < unwrapped.Count) && unwrapped[i + 1].Kind == RowKind.Blank && unwrapped[i + 1].IsRowLocked;
-                if (!nextIsLockedBlank)
-                {
-                    cleaned.Add(SpecificationRowViewModel.CreateBlank(row.SectionType));
-                }
-
-                continue;
-            }
-
-            cleaned.Add(row);
-        }
-
-        // Шаг 2: Сортировка по обозначению и правилам ГОСТ 2.106 внутри каждого раздела
-        var sortedList = new List<SpecificationRowViewModel>();
-        var sortBuffer = new List<SpecificationRowViewModel>();
-        var currentSec = SectionType.Documentation;
-
-        void FlushSort()
-        {
-            if (sortBuffer.Count == 0) return;
-            var paired = sortBuffer.Select(r => (Vm: r, Core: r.ToCoreRow())).ToList();
-            var sorted = _sortEngine.SortWithLockedPositions(currentSec, paired, x => x.Core);
-            sortedList.AddRange(sorted.Select(x => x.Vm));
-            sortBuffer.Clear();
-        }
-
-        foreach (var row in cleaned)
-        {
-            if (row.Kind == RowKind.Component)
-            {
-                currentSec = row.SectionType;
-                sortBuffer.Add(row);
-            }
-            else
-            {
-                FlushSort();
-                sortedList.Add(row);
-                if (row.IsSectionHeader) currentSec = row.SectionType;
-            }
-        }
-
-        FlushSort();
-
-        // Шаг 2: Сквозная перенумерация позиций
-        var nextPos = 1;
-        var sharedGroups = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var numSec = SectionType.Documentation;
-        var numBatch = new List<SpecificationRowViewModel>();
-
-        void FlushNumbering()
-        {
-            if (numBatch.Count == 0) return;
-            var coreSection = new SpecificationSection(numSec)
-            {
-                ReservePositions = numBatch.Count(r => r.IsReserveRow)
-            };
-            var map = new List<(SpecificationRowViewModel Vm, SpecificationRow Core)>();
-            foreach (var vm in numBatch)
-            {
-                var core = vm.ToCoreRow();
-                coreSection.Rows.Add(core);
-                map.Add((vm, core));
-            }
-
-            nextPos = _numberingService.NumberSection(coreSection, nextPos, 1, null, sharedGroups);
-            _suppressCellNotifications = true;
-            try
-            {
-                foreach (var (vm, core) in map)
-                {
-                    vm.Position = core.Position;
-                }
-            }
-            finally
-            {
-                _suppressCellNotifications = false;
-            }
-
-            numBatch.Clear();
-        }
-
-        foreach (var row in sortedList)
-        {
-            if (row.IsSectionHeader)
-            {
-                FlushNumbering();
-                numSec = row.SectionType;
-            }
-            else
-            {
-                numBatch.Add(row);
-            }
-        }
-
-        FlushNumbering();
-
-        // Шаг 3: Автоперенос длинных наименований/обозначений/примечаний на несколько строк
-        var coreAfterNum = sortedList.Select(r => r.ToCoreRow()).ToList();
+        var coreAfterNum = sorted.Select(r => r.ToCoreRow()).ToList();
         var expanded = _wrappingService.ExpandWrappedRows(coreAfterNum, BlankDimensionsConfig.CreateDefault());
         ReplaceAllRows(expanded.Select(SpecificationRowViewModel.FromCoreRow).ToList());
     }
@@ -800,40 +661,7 @@ public class TableEditorViewModel : ViewModelBase
     {
         PushUndoSnapshot();
         RecomputeRowSections();
-
-        var rebuilt = new List<SpecificationRowViewModel>();
-        var currentBuffer = new List<SpecificationRowViewModel>();
-        var currentSec = SectionType.Documentation;
-
-        void FlushBuffer()
-        {
-            if (currentBuffer.Count == 0) return;
-            var coreRows = currentBuffer.Select(r => (Vm: r, Core: r.ToCoreRow())).ToList();
-            var sorted = _sortEngine.SortWithLockedPositions(currentSec, coreRows, x => x.Core);
-            rebuilt.AddRange(sorted.Select(x => x.Vm));
-            currentBuffer.Clear();
-        }
-
-        foreach (var row in Rows)
-        {
-            if (row.Kind == RowKind.Component)
-            {
-                currentSec = row.SectionType;
-                currentBuffer.Add(row);
-            }
-            else
-            {
-                FlushBuffer();
-                rebuilt.Add(row);
-                if (row.IsSectionHeader)
-                {
-                    currentSec = row.SectionType;
-                }
-            }
-        }
-
-        FlushBuffer();
-        ReplaceAllRows(rebuilt);
+        ReplaceAllRows(SortRowsBySectionCore(Rows));
     }
 
     /// <summary>
@@ -854,22 +682,140 @@ public class TableEditorViewModel : ViewModelBase
     {
         PushUndoSnapshot();
         RecomputeRowSections();
+        RenumberRowsCore(Rows);
+        NotifyRowsChanged();
+    }
 
+    private static string JoinTrimmedSegment(string existing, string continuation) =>
+        string.IsNullOrWhiteSpace(existing)
+            ? continuation.Trim()
+            : $"{existing.Trim()} {continuation.Trim()}";
+
+    private static List<SpecificationRowViewModel> CollapseWrappedContinuations(IEnumerable<SpecificationRowViewModel> sourceRows)
+    {
+        var result = new List<SpecificationRowViewModel>();
+        foreach (var row in sourceRows)
+        {
+            if (row.Kind == RowKind.WrappedContinuation && result.Count > 0 && result[^1].Kind == RowKind.Component)
+            {
+                var parent = result[^1];
+                if (!string.IsNullOrWhiteSpace(row.Designation))
+                {
+                    parent.Designation = JoinTrimmedSegment(parent.Designation, row.Designation);
+                }
+
+                if (!string.IsNullOrWhiteSpace(row.Name))
+                {
+                    parent.Name = JoinTrimmedSegment(parent.Name, row.Name);
+                }
+
+                if (!string.IsNullOrWhiteSpace(row.Note))
+                {
+                    parent.Note = JoinTrimmedSegment(parent.Note, row.Note);
+                }
+            }
+            else
+            {
+                result.Add(row);
+            }
+        }
+
+        return result;
+    }
+
+    private static List<SpecificationRowViewModel> NormalizeSectionSpacing(IReadOnlyList<SpecificationRowViewModel> sourceRows)
+    {
+        // Между разделами и сразу после заголовка раздела должна быть ровно 1 пустая строка;
+        // пустые/резервные строки под замком сохраняются без удаления.
+        var cleaned = new List<SpecificationRowViewModel>(sourceRows.Count);
+        for (int i = 0; i < sourceRows.Count; i++)
+        {
+            var row = sourceRows[i];
+            if (row.Kind == RowKind.Blank && !row.IsRowLocked)
+            {
+                continue;
+            }
+
+            if (row.IsSectionHeader)
+            {
+                if (cleaned.Count > 0 && cleaned[^1].Kind is not (RowKind.Blank or RowKind.Reserve))
+                {
+                    cleaned.Add(SpecificationRowViewModel.CreateBlank(cleaned[^1].SectionType));
+                }
+
+                cleaned.Add(row);
+
+                var nextIsLockedBlank = i + 1 < sourceRows.Count
+                    && sourceRows[i + 1].Kind == RowKind.Blank
+                    && sourceRows[i + 1].IsRowLocked;
+                if (!nextIsLockedBlank)
+                {
+                    cleaned.Add(SpecificationRowViewModel.CreateBlank(row.SectionType));
+                }
+
+                continue;
+            }
+
+            cleaned.Add(row);
+        }
+
+        return cleaned;
+    }
+
+    private List<SpecificationRowViewModel> SortRowsBySectionCore(IEnumerable<SpecificationRowViewModel> sourceRows)
+    {
+        var sortedList = new List<SpecificationRowViewModel>();
+        var buffer = new List<SpecificationRowViewModel>();
+        var currentSec = SectionType.Documentation;
+
+        void FlushBuffer()
+        {
+            if (buffer.Count == 0) return;
+            var paired = buffer.Select(r => (Vm: r, Core: r.ToCoreRow())).ToList();
+            var sorted = _sortEngine.SortWithLockedPositions(currentSec, paired, x => x.Core);
+            sortedList.AddRange(sorted.Select(x => x.Vm));
+            buffer.Clear();
+        }
+
+        foreach (var row in sourceRows)
+        {
+            if (row.Kind == RowKind.Component)
+            {
+                currentSec = row.SectionType;
+                buffer.Add(row);
+            }
+            else
+            {
+                FlushBuffer();
+                sortedList.Add(row);
+                if (row.IsSectionHeader)
+                {
+                    currentSec = row.SectionType;
+                }
+            }
+        }
+
+        FlushBuffer();
+        return sortedList;
+    }
+
+    private void RenumberRowsCore(IEnumerable<SpecificationRowViewModel> targetRows)
+    {
         var nextPos = 1;
         var sharedGroups = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var currentSection = SectionType.Documentation;
-        var sectionBatch = new List<SpecificationRowViewModel>();
+        var batch = new List<SpecificationRowViewModel>();
 
         void FlushSection()
         {
-            if (sectionBatch.Count == 0) return;
+            if (batch.Count == 0) return;
             var coreSection = new SpecificationSection(currentSection)
             {
-                ReservePositions = sectionBatch.Count(r => r.IsReserveRow)
+                ReservePositions = batch.Count(r => r.IsReserveRow)
             };
 
-            var map = new List<(SpecificationRowViewModel Vm, SpecificationRow Core)>();
-            foreach (var vm in sectionBatch)
+            var map = new List<(SpecificationRowViewModel Vm, SpecificationRow Core)>(batch.Count);
+            foreach (var vm in batch)
             {
                 var core = vm.ToCoreRow();
                 coreSection.Rows.Add(core);
@@ -878,6 +824,7 @@ public class TableEditorViewModel : ViewModelBase
 
             nextPos = _numberingService.NumberSection(coreSection, nextPos, 1, null, sharedGroups);
 
+            // Подавляем уведомления ContentEdited, чтобы автонумерация не сбрасывала стек изменений ячеек.
             _suppressCellNotifications = true;
             try
             {
@@ -891,10 +838,10 @@ public class TableEditorViewModel : ViewModelBase
                 _suppressCellNotifications = false;
             }
 
-            sectionBatch.Clear();
+            batch.Clear();
         }
 
-        foreach (var row in Rows)
+        foreach (var row in targetRows)
         {
             if (row.IsSectionHeader)
             {
@@ -903,12 +850,11 @@ public class TableEditorViewModel : ViewModelBase
             }
             else
             {
-                sectionBatch.Add(row);
+                batch.Add(row);
             }
         }
 
         FlushSection();
-        NotifyRowsChanged();
     }
 
     public void ClearAllRows()

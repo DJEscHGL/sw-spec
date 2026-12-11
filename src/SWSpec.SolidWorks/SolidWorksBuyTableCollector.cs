@@ -37,51 +37,17 @@ public sealed class SolidWorksBuyTableCollector
         _connector = connector ?? throw new ArgumentNullException(nameof(connector));
     }
 
+    /// <summary>
+    /// Считывает активную сборку SolidWorks и формирует отсортированный список покупных или заказных позиций.
+    /// </summary>
     public BuyTableCollectResult CollectFromActiveAssembly(bool productionOnly = false)
     {
-        if (!_connector.IsConnected && !_connector.TryConnect(out var connectErr))
+        if (!TryPrepareActiveAssembly(_connector, out var swModel, out var asmPath, out _, out _, out var rootComp, out var prepError) ||
+            swModel == null)
         {
-            return new BuyTableCollectResult
-            {
-                Success = false,
-                ErrorMessage = connectErr ?? "SolidWorks не запущен. Откройте сборку в SolidWorks."
-            };
+            return new BuyTableCollectResult { Success = false, ErrorMessage = prepError };
         }
 
-        var swModel = _connector.GetActiveAssemblyDocument();
-        if (swModel == null)
-        {
-            return new BuyTableCollectResult
-            {
-                Success = false,
-                ErrorMessage = "Активный документ в SolidWorks должен быть сборкой (.SLDASM)."
-            };
-        }
-
-        var asmPath = swModel.GetPathName() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(asmPath))
-        {
-            return new BuyTableCollectResult
-            {
-                Success = false,
-                ErrorMessage = "Сначала сохраните сборку на диск."
-            };
-        }
-
-        if (swModel is IAssemblyDoc swAsm)
-        {
-            try
-            {
-                swAsm.ResolveAllLightWeightComponents(true);
-            }
-            catch
-            {
-                // Best-effort resolve
-            }
-        }
-
-        var activeCfg = swModel.ConfigurationManager?.ActiveConfiguration;
-        var rootComp = activeCfg?.GetRootComponent3(true);
         if (rootComp == null)
         {
             return new BuyTableCollectResult
@@ -230,8 +196,7 @@ public sealed class SolidWorksBuyTableCollector
         bool checkWeld,
         Dictionary<(string Path, string Config), CachedComponentMeta> cache)
     {
-        var pathKey = model.GetPathName() ?? model.GetTitle() ?? string.Empty;
-        var cacheKey = (pathKey.ToUpperInvariant(), cfgName.ToUpperInvariant());
+        var cacheKey = BuildModelCacheKey(model, cfgName);
         if (cache.TryGetValue(cacheKey, out var cached))
         {
             return cached;

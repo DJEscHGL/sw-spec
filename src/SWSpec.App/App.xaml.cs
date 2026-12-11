@@ -22,8 +22,12 @@ namespace SWSpec.App;
 /// </summary>
 public partial class App : Application
 {
+    /// <summary>Действие запуска, разобранное из аргументов командной строки.</summary>
     public sealed record StartupAction(string Action, string TargetPath);
 
+    private static readonly JsonSerializerOptions IpcJsonOptions = new() { WriteIndented = true };
+
+    // P/Invoke WinAPI для единого AppUserModelID, поиска уже открытого окна приложения и передачи фокуса.
     [DllImport("shell32.dll", SetLastError = true)]
     private static extern void SetCurrentProcessExplicitAppUserModelID([MarshalAs(UnmanagedType.LPWStr)] string AppID);
 
@@ -179,6 +183,9 @@ public partial class App : Application
         mainWindow.Show();
     }
 
+    /// <summary>
+    /// Разбирает аргументы командной строки (<c>--load-transfer</c>, <c>--read-assembly</c>, <c>--sync-drawing</c> или путь к <c>.swspec</c>).
+    /// </summary>
     public static StartupAction ParseStartupAction(string[] args)
     {
         var action = "activate";
@@ -192,30 +199,21 @@ public partial class App : Application
                 a.Equals("--transfer", StringComparison.OrdinalIgnoreCase))
             {
                 action = "load-transfer";
-                if (i + 1 < args.Length && !args[i + 1].StartsWith("-") && !args[i + 1].StartsWith("/"))
-                {
-                    target = args[++i];
-                }
+                target = ReadNextArgValue(args, ref i);
             }
             else if (a.Equals("--read-assembly", StringComparison.OrdinalIgnoreCase) ||
                      a.Equals("/read-assembly", StringComparison.OrdinalIgnoreCase) ||
                      a.Equals("--from-cad", StringComparison.OrdinalIgnoreCase))
             {
                 action = "read-assembly";
-                if (i + 1 < args.Length && !args[i + 1].StartsWith("-") && !args[i + 1].StartsWith("/"))
-                {
-                    target = args[++i];
-                }
+                target = ReadNextArgValue(args, ref i);
             }
             else if (a.Equals("--sync-drawing", StringComparison.OrdinalIgnoreCase) ||
                      a.Equals("/sync-drawing", StringComparison.OrdinalIgnoreCase) ||
                      a.Equals("-sync-drawing", StringComparison.OrdinalIgnoreCase))
             {
                 action = "sync-drawing";
-                if (i + 1 < args.Length && !args[i + 1].StartsWith("-") && !args[i + 1].StartsWith("/"))
-                {
-                    target = args[++i];
-                }
+                target = ReadNextArgValue(args, ref i);
             }
             else if (a.EndsWith(".swspec", StringComparison.OrdinalIgnoreCase) ||
                      a.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
@@ -226,6 +224,16 @@ public partial class App : Application
         }
 
         return new StartupAction(action, target);
+    }
+
+    private static string ReadNextArgValue(string[] args, ref int index)
+    {
+        if (index + 1 < args.Length && !args[index + 1].StartsWith('-') && !args[index + 1].StartsWith('/'))
+        {
+            return args[++index];
+        }
+
+        return string.Empty;
     }
 
     private static bool HasFlag(string[] args, string flag) =>
@@ -295,6 +303,7 @@ public partial class App : Application
                 ShowWindow(hWnd, 5); // SW_SHOW сохраняет Maximized состояние
             }
             BringWindowToTop(hWnd);
+            // Для корректного перевода фокуса из чужого окна временно прикрепляем поток ввода.
             var foreHwnd = GetForegroundWindow();
             uint foreThread = foreHwnd != IntPtr.Zero ? GetWindowThreadProcessId(foreHwnd, out _) : 0;
             uint currentThread = GetCurrentThreadId();
@@ -326,7 +335,7 @@ public partial class App : Application
                 timestamp = DateTime.Now.ToString("o"),
                 action,
                 targetPath = targetPath ?? string.Empty
-            }, new JsonSerializerOptions { WriteIndented = true });
+            }, IpcJsonOptions);
 
             File.WriteAllText(tmpFile, json, new UTF8Encoding(false));
             try

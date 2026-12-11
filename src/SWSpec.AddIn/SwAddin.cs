@@ -5,7 +5,6 @@ using System.Windows;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 using SolidWorks.Interop.swpublished;
-using SWSpec.AddIn.Registration;
 using SWSpec.AddIn.UI;
 using SWSpec.SolidWorks;
 
@@ -16,11 +15,11 @@ namespace SWSpec.AddIn;
 /// Реализует стандартный интерфейс <see cref="ISwAddin"/> с поддержкой версий SolidWorks 2020 SP5.0 – 2026+.
 /// Встраивает меню в раздел «Инструменты» -> «SW-Спецификация».
 /// </summary>
-[Guid(SWSpec.AddIn.Registration.AddInRegistry.AddInGuid)]
+[Guid(SWSpec.SolidWorks.AddInRegistry.AddInGuid)]
 [ComVisible(true)]
 [ClassInterface(ClassInterfaceType.AutoDispatch)]
-[DisplayName(SWSpec.AddIn.Registration.AddInRegistry.DefaultTitle)]
-[Description(SWSpec.AddIn.Registration.AddInRegistry.DefaultDescription)]
+[DisplayName(SWSpec.SolidWorks.AddInRegistry.DefaultTitle)]
+[Description(SWSpec.SolidWorks.AddInRegistry.DefaultDescription)]
 public class SwAddin : ISwAddin
 {
     private const int CommandGroupId = 2026;
