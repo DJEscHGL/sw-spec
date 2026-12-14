@@ -41,10 +41,17 @@ public sealed class ConfigManager
     public string TemplatesDirectory { get; }
 
     /// <summary>Папка профилей основной надписи (<c>config/profiles/</c>).</summary>
-    public string ProfilesDirectory => Path.Combine(ConfigDirectory, "profiles");
+    public string ProfilesDirectory => UserProfilesDirectory;
+    public string BundledProfilesDirectory => Path.Combine(ConfigDirectory, "profiles");
+    public string UserConfigDirectory { get; }
+    public string UserProfilesDirectory => Path.Combine(UserConfigDirectory, "profiles");
 
-    /// <summary>Создаёт менеджер конфигураций для указанной папки <c>config/</c> и опциональной папки <c>templates/</c>.</summary>
-    public ConfigManager(string configDirectory, string? templatesDirectory = null)
+    /// <summary>Возвращает стандартную пользовательскую папку конфигурации в <c>%LOCALAPPDATA%\SWSpec\config</c>.</summary>
+    public static string GetDefaultUserConfigDirectory() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SWSpec", "config");
+
+    /// <summary>Создаёт менеджер конфигураций для указанной папки <c>config/</c>, опциональной папки <c>templates/</c> и пользовательской папки записи.</summary>
+    public ConfigManager(string configDirectory, string? templatesDirectory = null, string? userConfigDirectory = null)
     {
         if (string.IsNullOrWhiteSpace(configDirectory))
         {
@@ -55,17 +62,28 @@ public sealed class ConfigManager
         TemplatesDirectory = string.IsNullOrWhiteSpace(templatesDirectory)
             ? Path.Combine(Directory.GetParent(ConfigDirectory)?.FullName ?? ConfigDirectory, "templates")
             : Path.GetFullPath(templatesDirectory);
+        UserConfigDirectory = string.IsNullOrWhiteSpace(userConfigDirectory)
+            ? (IsDirectoryWritable(ConfigDirectory) ? ConfigDirectory : GetDefaultUserConfigDirectory())
+            : Path.GetFullPath(userConfigDirectory);
     }
 
     /// <summary>Загружает общие настройки приложения (<c>settings.json</c>).</summary>
-    public AppSettings LoadSettings() =>
-        LoadOrDefault(Path.Combine(ConfigDirectory, "settings.json"), static () => new AppSettings());
+    public AppSettings LoadSettings()
+    {
+        var userPath = Path.Combine(UserConfigDirectory, "settings.json");
+        if (File.Exists(userPath))
+        {
+            return LoadOrDefault(userPath, static () => new AppSettings());
+        }
 
-    /// <summary>Сохраняет настройки приложения в <c>settings.json</c>.</summary>
+        return LoadOrDefault(Path.Combine(ConfigDirectory, "settings.json"), static () => new AppSettings());
+    }
+
+    /// <summary>Сохраняет настройки приложения в <c>settings.json</c> (в пользовательскую папку данных).</summary>
     public void SaveSettings(AppSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        SaveJson(Path.Combine(ConfigDirectory, "settings.json"), settings);
+        SaveJson(Path.Combine(UserConfigDirectory, "settings.json"), settings);
     }
 
     /// <summary>Загружает карту приоритета чтения свойств SolidWorks (<c>property_mappings.json</c>).</summary>
@@ -96,12 +114,24 @@ public sealed class ConfigManager
             Path.Combine(TemplatesDirectory, "tables", "blank_dimensions.json"),
             BlankDimensionsConfig.CreateDefault);
 
-    /// <summary>Загружает профиль основной надписи из <c>config/profiles/&lt;name&gt;.json</c>.</summary>
+    /// <summary>Загружает профиль основной надписи из пользовательской или встроенной папки <c>profiles/&lt;name&gt;.json</c>.</summary>
     public StampProfile LoadProfile(string profileName = "default")
     {
         var safeName = SanitizeProfileName(profileName);
-        var path = Path.Combine(ProfilesDirectory, $"{safeName}.json");
-        var profile = LoadOrDefault(path, StampProfile.CreateDefaultWhiteLabel);
+        var userPath = Path.Combine(UserProfilesDirectory, $"{safeName}.json");
+        var bundledPath = Path.Combine(BundledProfilesDirectory, $"{safeName}.json");
+
+        string resolvedPath;
+        if (string.Equals(safeName, "default", StringComparison.OrdinalIgnoreCase))
+        {
+            resolvedPath = File.Exists(bundledPath) ? bundledPath : userPath;
+        }
+        else
+        {
+            resolvedPath = File.Exists(userPath) ? userPath : bundledPath;
+        }
+
+        var profile = LoadOrDefault(resolvedPath, StampProfile.CreateDefaultWhiteLabel);
         if (string.IsNullOrWhiteSpace(profile.ProfileName))
         {
             profile.ProfileName = safeName;
@@ -110,30 +140,40 @@ public sealed class ConfigManager
         return profile;
     }
 
-    /// <summary>Сохраняет профиль основной надписи в <c>config/profiles/</c> (White-Label).</summary>
+    /// <summary>Сохраняет профиль основной надписи в пользовательскую папку <c>profiles/</c>.</summary>
     public void SaveProfile(StampProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
         var safeName = SanitizeProfileName(profile.ProfileName);
         profile.ProfileName = safeName;
-        SaveJson(Path.Combine(ProfilesDirectory, $"{safeName}.json"), profile);
+        SaveJson(Path.Combine(UserProfilesDirectory, $"{safeName}.json"), profile);
     }
 
     /// <summary>
-    /// Возвращает список всех доступных профилей основной надписи из <c>config/profiles/</c>.
+    /// Возвращает список всех доступных профилей основной надписи из встроенной и пользовательской папок <c>profiles/</c>.
     /// </summary>
     public IReadOnlyList<string> ListProfileNames()
     {
-        if (!Directory.Exists(ProfilesDirectory))
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var dir in new[] { BundledProfilesDirectory, UserProfilesDirectory })
         {
-            return new[] { "default" };
+            if (!Directory.Exists(dir))
+            {
+                continue;
+            }
+
+            foreach (var file in Directory.EnumerateFiles(dir, "*.json", SearchOption.TopDirectoryOnly))
+            {
+                var name = Path.GetFileNameWithoutExtension(file);
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    seen.Add(name);
+                }
+            }
         }
 
-        var names = Directory
-            .EnumerateFiles(ProfilesDirectory, "*.json", SearchOption.TopDirectoryOnly)
-            .Select(Path.GetFileNameWithoutExtension)
-            .Where(static n => !string.IsNullOrWhiteSpace(n))
-            .Select(static n => n!)
+        var names = seen
             .OrderBy(static n => string.Equals(n, "default", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
             .ThenBy(static n => n, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -186,7 +226,7 @@ public sealed class ConfigManager
             }
         });
 
-        ValidateJsonFile<StampProfile>(Path.Combine(ProfilesDirectory, "default.json"), result, profile =>
+        ValidateJsonFile<StampProfile>(Path.Combine(BundledProfilesDirectory, "default.json"), result, profile =>
         {
             if (!profile.IsBlankWhiteLabel())
             {
@@ -261,6 +301,25 @@ public sealed class ConfigManager
         catch (Exception ex)
         {
             result.Errors.Add($"Ошибка разбора JSON '{path}': {ex.Message}");
+        }
+    }
+
+    private static bool IsDirectoryWritable(string directory)
+    {
+        try
+        {
+            if (!Directory.Exists(directory))
+            {
+                return false;
+            }
+
+            var probe = Path.Combine(directory, $".write_test_{Guid.NewGuid():N}.tmp");
+            using var fs = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 

@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows.Input;
 using SWSpec.Core.Models;
+using SWSpec.UI.Services;
 
 namespace SWSpec.UI.ViewModels;
 
@@ -99,6 +100,7 @@ public class SheetPreviewViewModel : ViewModelBase
             {
                 OnPropertyChanged(nameof(PageStatusText));
                 OnPropertyChanged(nameof(SheetsCount));
+                OnPropertyChanged(nameof(SheetsSuffixText));
                 if (CurrentPage > _totalPages)
                 {
                     CurrentPage = _totalPages;
@@ -126,8 +128,42 @@ public class SheetPreviewViewModel : ViewModelBase
 
     public string ZoomPercentageText => $"{Math.Round(ZoomLevel * 100)}%";
     public bool IsFirstSheet => CurrentPage == 1;
-    public string CurrentFormName => IsFirstSheet ? "Форма 2 (Лист 1)" : "Форма 2а (Последующий лист)";
-    public string PageStatusText => $"Лист {CurrentPage} из {TotalPages}";
+    public string CurrentFormName
+    {
+        get
+        {
+            var loc = LocalizationManager.Instance;
+            return IsFirstSheet
+                ? loc.GetString("Sheet.Form2Name", loc.IsRussian ? "Форма 2 (Лист 1)" : "Form 2 (Sheet 1)")
+                : loc.GetString("Sheet.Form2aName", loc.IsRussian ? "Форма 2а (Последующий лист)" : "Form 2a (Next sheet)");
+        }
+    }
+
+    public string PageStatusText
+    {
+        get
+        {
+            var loc = LocalizationManager.Instance;
+            return loc.Format("Sheet.PageStatusFmt", loc.IsRussian ? "Лист {0} из {1}" : "Sheet {0} of {1}", CurrentPage, TotalPages);
+        }
+    }
+
+    public string SheetsSuffixText
+    {
+        get
+        {
+            var loc = LocalizationManager.Instance;
+            return loc.Format("Main.SheetsCountFmt", loc.IsRussian ? " ({0} листа)" : " ({0} sh.)", TotalPages);
+        }
+    }
+
+    /// <summary>Обновляет локализованные подписи страниц и названия форм ГОСТ при смене языка.</summary>
+    public void RefreshLanguage()
+    {
+        OnPropertyChanged(nameof(CurrentFormName));
+        OnPropertyChanged(nameof(PageStatusText));
+        OnPropertyChanged(nameof(SheetsSuffixText));
+    }
     public bool CanGoNext => CurrentPage < TotalPages;
     public bool CanGoPrev => CurrentPage > 1;
 

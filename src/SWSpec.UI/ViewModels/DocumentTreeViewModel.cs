@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using SWSpec.Core.Enums;
 using SWSpec.Core.Models;
+using SWSpec.UI.Services;
 
 namespace SWSpec.UI.ViewModels;
 
@@ -124,8 +125,6 @@ public class DocumentSectionNode : ViewModelBase
 /// </summary>
 public class DocumentTreeViewModel : ViewModelBase
 {
-    private const string UnclassifiedSectionTitle = "Не распределено";
-
     private DocumentSectionNode? _selectedSection;
     private string? _selectedConfiguration;
     private int _lineCount;
@@ -207,17 +206,59 @@ public class DocumentTreeViewModel : ViewModelBase
             (SectionType.Kits,             "Archive")
         };
 
+        var lang = LocalizationManager.Instance.CurrentLanguage;
         foreach (var (secType, icon) in defaultSections)
         {
-            Sections.Add(new DocumentSectionNode(secType, secType.GetRussianTitle(), icon));
+            Sections.Add(new DocumentSectionNode(secType, secType.GetTitle(lang), icon));
         }
+    }
+
+    private static string GetDefaultConfigLabel()
+    {
+        var loc = LocalizationManager.Instance;
+        return loc.GetString("Main.DefaultConfig", loc.IsRussian ? "По умолчанию (00)" : "Default (00)");
     }
 
     private void InitializeDefaultConfigurations()
     {
         Configurations.Clear();
-        Configurations.Add("По умолчанию (00)");
+        Configurations.Add(GetDefaultConfigLabel());
         SelectedConfiguration = Configurations.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Обновляет локализованные подписи разделов и заглушек при смене языка интерфейса.
+    /// </summary>
+    public void RefreshLanguage()
+    {
+        var loc = LocalizationManager.Instance;
+        foreach (var section in Sections)
+        {
+            if (section.IsSectionGroup)
+            {
+                section.Name = section.SectionType.GetTitle(loc.CurrentLanguage);
+            }
+            else if (section.IsUnclassifiedGroup)
+            {
+                section.Name = loc.GetString("Tree.Unclassified", loc.IsRussian ? "Не распределено" : "Unclassified");
+                section.ToolTipText = loc.GetString(
+                    "Tree.UnclassifiedTip",
+                    loc.IsRussian
+                        ? "Компоненты без заполненного свойства «Раздел» не добавлены в спецификацию"
+                        : "Components without a filled Section property are not placed in the specification");
+            }
+        }
+
+        if (Configurations.Count == 1 &&
+            (Configurations[0] == "По умолчанию (00)" || Configurations[0] == "Default (00)"))
+        {
+            var defaultLabel = GetDefaultConfigLabel();
+            if (!string.Equals(Configurations[0], defaultLabel, StringComparison.Ordinal))
+            {
+                Configurations[0] = defaultLabel;
+                SelectedConfiguration = defaultLabel;
+            }
+        }
     }
 
     /// <summary>
@@ -236,7 +277,7 @@ public class DocumentTreeViewModel : ViewModelBase
 
         if (Configurations.Count == 0)
         {
-            Configurations.Add(string.IsNullOrWhiteSpace(activeConfiguration) ? "По умолчанию (00)" : activeConfiguration.Trim());
+            Configurations.Add(string.IsNullOrWhiteSpace(activeConfiguration) ? GetDefaultConfigLabel() : activeConfiguration.Trim());
         }
 
         SelectedConfiguration = !string.IsNullOrWhiteSpace(activeConfiguration) && Configurations.Contains(activeConfiguration.Trim())
@@ -318,9 +359,10 @@ public class DocumentTreeViewModel : ViewModelBase
 
         if (unclassifiedList.Count > 0)
         {
+            var loc = LocalizationManager.Instance;
             var unclassifiedNode = new DocumentSectionNode(
                 SectionType.Parts,
-                UnclassifiedSectionTitle,
+                loc.GetString("Tree.Unclassified", loc.IsRussian ? "Не распределено" : "Unclassified"),
                 icon: "Warning",
                 placementStatus: TreeItemPlacementStatus.Unclassified,
                 isSectionGroup: false,
@@ -328,7 +370,11 @@ public class DocumentTreeViewModel : ViewModelBase
             {
                 ItemCount = unclassifiedList.Count,
                 IsExpanded = true,
-                ToolTipText = "Компоненты без заполненного свойства «Раздел» не добавлены в спецификацию"
+                ToolTipText = loc.GetString(
+                    "Tree.UnclassifiedTip",
+                    loc.IsRussian
+                        ? "Компоненты без заполненного свойства «Раздел» не добавлены в спецификацию"
+                        : "Components without a filled Section property are not placed in the specification")
             };
 
             foreach (var item in unclassifiedList)
@@ -361,7 +407,8 @@ public class DocumentTreeViewModel : ViewModelBase
         var name = string.IsNullOrWhiteSpace(row.Name) ? row.Designation : row.Name.Trim();
         if (string.IsNullOrWhiteSpace(name))
         {
-            name = "(без наименования)";
+            var loc = LocalizationManager.Instance;
+            name = loc.GetString("Tree.UnnamedRow", loc.IsRussian ? "(без наименования)" : "(unnamed)");
         }
 
         var posPrefix = string.IsNullOrWhiteSpace(row.Position) ? string.Empty : $"{row.Position}. ";

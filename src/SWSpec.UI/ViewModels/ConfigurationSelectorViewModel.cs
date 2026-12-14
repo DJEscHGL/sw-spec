@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows.Input;
+using SWSpec.UI.Services;
 
 namespace SWSpec.UI.ViewModels;
 
@@ -18,7 +19,10 @@ public sealed class ConfigurationItemViewModel : ViewModelBase
         Name = name ?? string.Empty;
         IsActive = isActive;
         _isSelected = isSelected;
-        Description = description ?? (isActive ? "Активная конфигурация сборки" : string.Empty);
+        var loc = LocalizationManager.Instance;
+        Description = description ?? (isActive
+            ? loc.GetString("ConfigSelector.ActiveItemDesc", loc.IsRussian ? "Активная конфигурация сборки" : "Active assembly configuration")
+            : string.Empty);
     }
 
     /// <summary>
@@ -121,12 +125,20 @@ public sealed class ConfigurationSelectorViewModel : ViewModelBase
     /// <summary>
     /// Текстовое резюме выбранного типа спецификации.
     /// </summary>
-    public string SpecificationTypeSummary => SelectedCount switch
+    public string SpecificationTypeSummary
     {
-        0 => "Выберите хотя бы одно исполнение для спецификации",
-        1 => "Тип: Единичная спецификация (1 исполнение)",
-        _ => $"Тип: Групповая спецификация ({SelectedCount} исполнений)"
-    };
+        get
+        {
+            var loc = LocalizationManager.Instance;
+            var isRu = loc.IsRussian;
+            return SelectedCount switch
+            {
+                0 => loc.GetString("ConfigSelector.SelectAtLeastOne", isRu ? "Выберите хотя бы одно исполнение для спецификации" : "Please select at least one configuration"),
+                1 => loc.GetString("ConfigSelector.SummarySingle", isRu ? "Тип: Единичная спецификация (1 исполнение)" : "Type: Single specification (1 execution)"),
+                _ => loc.Format("ConfigSelector.SummaryGroupFmt", isRu ? "Тип: Групповая спецификация ({0} исполнений)" : "Type: Group specification ({0} executions)", SelectedCount)
+            };
+        }
+    }
 
     /// <summary>
     /// Признак возможности подтверждения выбора.

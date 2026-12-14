@@ -1,89 +1,197 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using SWSpec.Core.Models;
 using SWSpec.Core.Services;
-using SWSpec.UI.Controls;
 using SWSpec.UI.ViewModels;
 
 namespace SWSpec.UI.Services;
 
 /// <summary>
-/// Нативный экспортер спецификации в PDF без зависимости от Python/pymupdf.
-/// Рендерит каждую страницу через 1:1 векторный движок <see cref="VectorSheetCanvas"/> (300 DPI)
-/// и упаковывает в многостраничный PDF-1.4 формата А4.
+/// Нативный векторный экспорт документа спецификации (Форма 2 / Форма 2а) в чистый PDF-1.4:
+/// без промежуточного растрирования JPEG — все рамки, линии и шрифт GOST-TypeA.ttf экспортируются как вектор.
 /// </summary>
 public static class NativePdfExporter
 {
-    private const double TargetDpi = 300.0;
-
-    /// <summary>
-    /// Рендерит все листы спецификации (<see cref="VectorSheetCanvas"/>) с разрешением 300 DPI
-    /// и записывает многостраничный PDF-файл формата А4 по указанному пути.
-    /// </summary>
     public static void Export(SpecificationDocument document, string outputPdfPath)
     {
         ArgumentNullException.ThrowIfNull(document);
         if (string.IsNullOrWhiteSpace(outputPdfPath))
         {
-            throw new ArgumentException("Путь к выходному PDF-файлу не задан.", nameof(outputPdfPath));
+            throw new ArgumentException("Путь к PDF-файлу не может быть пустым.", nameof(outputPdfPath));
         }
 
-        var previewVm = new SheetPreviewViewModel();
-        previewVm.LoadFromStamp(document.Stamp);
+        var sheetVm = new SheetPreviewViewModel();
+        sheetVm.LoadFromStamp(document.Stamp);
 
-        var flatRows = new List<SpecificationRowViewModel>();
-        foreach (var row in document.GetAllFlatRows())
+        var template = GostVectorSheetTemplate.LoadDefault();
+        var typeface = GostVectorSheetTemplate.ResolveGostTypeface();
+        byte[] ttfBytes = GostVectorSheetTemplate.LoadGostTrueTypeBytes(typeface);
+        var fontMetrics = PdfVectorDocumentWriter.TrueTypeFontMetrics.Parse(ttfBytes);
+
+        // Формируем постраничные срезы строк: если PaginationEngine уже разбил документ по листам — сохраняем точные разрывы
+        var pageRowSlices = new List<IReadOnlyList<SpecificationRowViewModel>>();
+        if (document.Pages.Count > 0)
         {
-            flatRows.Add(SpecificationRowViewModel.FromCoreRow(row));
-        }
-        previewVm.UpdateFromSpecification(flatRows);
-
-        int totalPages = Math.Max(1, previewVm.TotalPages);
-        var canvas = new VectorSheetCanvas
-        {
-            DataContext = previewVm,
-            Zoom = 1.0
-        };
-
-        canvas.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        Size dipSize = canvas.DesiredSize;
-        if (dipSize.Width <= 0 || dipSize.Height <= 0)
-        {
-            dipSize = new Size(PdfImageDocumentWriter.A4WidthPt * (96.0 / 72.0), PdfImageDocumentWriter.A4HeightPt * (96.0 / 72.0));
-        }
-        canvas.Arrange(new Rect(0, 0, dipSize.Width, dipSize.Height));
-        canvas.UpdateLayout();
-
-        int pixelWidth = Math.Max(1, (int)Math.Round(dipSize.Width * (TargetDpi / 96.0)));
-        int pixelHeight = Math.Max(1, (int)Math.Round(dipSize.Height * (TargetDpi / 96.0)));
-
-        var renderedPages = new List<(byte[] JpegBytes, int PixelWidth, int PixelHeight)>(totalPages);
-        for (int page = 1; page <= totalPages; page++)
-        {
-            previewVm.CurrentPage = page;
-            canvas.InvalidateVisual();
-            canvas.UpdateLayout();
-
-            var rtb = new RenderTargetBitmap(pixelWidth, pixelHeight, TargetDpi, TargetDpi, PixelFormats.Pbgra32);
-            var dv = new DrawingVisual();
-            using (var dc = dv.RenderOpen())
+            foreach (var docPage in document.Pages)
             {
-                dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, dipSize.Width, dipSize.Height));
+                pageRowSlices.Add(docPage.Rows.Select(SpecificationRowViewModel.FromCoreRow).ToList());
             }
-            rtb.Render(dv);
-            rtb.Render(canvas);
-
-            var encoder = new JpegBitmapEncoder { QualityLevel = 95 };
-            encoder.Frames.Add(BitmapFrame.Create(rtb));
-            using var ms = new MemoryStream();
-            encoder.Save(ms);
-            renderedPages.Add((ms.ToArray(), pixelWidth, pixelHeight));
+        }
+        else
+        {
+            var rowVms = document.GetAllFlatRows().Select(SpecificationRowViewModel.FromCoreRow).ToList();
+            sheetVm.UpdateFromSpecification(rowVms);
+            for (int p = 1; p <= Math.Max(1, sheetVm.TotalPages); p++)
+            {
+                sheetVm.CurrentPage = p;
+                pageRowSlices.Add(sheetVm.SheetRows.ToList());
+            }
         }
 
-        PdfImageDocumentWriter.WriteA4JpegPages(outputPdfPath, renderedPages);
+        int totalPages = Math.Max(1, pageRowSlices.Count);
+        var pdfPages = new List<PdfVectorDocumentWriter.VectorPdfPage>(totalPages);
+
+        for (int idx = 0; idx < totalPages; idx++)
+        {
+            int page = idx + 1;
+            var pageTemplate = page == 1 ? template.Page1 : template.Page2;
+
+            var texts = new List<GostVectorSheetTemplate.PlacedTextRun>(128);
+            var underlines = new List<GostVectorSheetTemplate.VecLine>(8);
+            template.CollectDynamicContent(
+                sheetVm,
+                pageRowSlices[idx],
+                page,
+                totalPages,
+                typeface,
+                scale: 1.0,
+                dpiX: 1.0,
+                texts,
+                underlines);
+
+            var pdfTexts = new List<PdfVectorDocumentWriter.VectorPdfText>(texts.Count);
+            var fallbackOutlines = new List<PdfVectorDocumentWriter.VectorPdfPathSegment>();
+
+            for (int i = 0; i < texts.Count; i++)
+            {
+                var run = texts[i];
+                if (fontMetrics.SupportsAllChars(run.Text))
+                {
+                    pdfTexts.Add(new PdfVectorDocumentWriter.VectorPdfText(
+                        run.Text,
+                        run.XPt,
+                        run.YBasePt,
+                        run.SizePt,
+                        GostVectorSheetTemplate.ItalicAngleDeg,
+                        run.Rotated));
+                }
+                else
+                {
+                    // Редкие Unicode-символы вне таблицы GOST-TypeA переводим в векторные кривые Безье
+                    AppendFallbackGlyphOutlines(run, typeface, fallbackOutlines);
+                }
+            }
+
+            pdfPages.Add(new PdfVectorDocumentWriter.VectorPdfPage
+            {
+                WidthPt = template.PageWidthPt,
+                HeightPt = template.PageHeightPt,
+                ThinLines = ConvertLines(pageTemplate.ThinLines),
+                ThickLines = ConvertLines(pageTemplate.ThickLines),
+                ExtraLines = ConvertLines(underlines),
+                Texts = pdfTexts,
+                FallbackGlyphOutlines = fallbackOutlines
+            });
+        }
+
+        PdfVectorDocumentWriter.WriteVectorPages(outputPdfPath, ttfBytes, pdfPages);
+    }
+
+    private static List<PdfVectorDocumentWriter.VectorPdfLine> ConvertLines(List<GostVectorSheetTemplate.VecLine> source)
+    {
+        var list = new List<PdfVectorDocumentWriter.VectorPdfLine>(source.Count);
+        for (int i = 0; i < source.Count; i++)
+        {
+            var ln = source[i];
+            list.Add(new PdfVectorDocumentWriter.VectorPdfLine(ln.X1, ln.Y1, ln.X2, ln.Y2));
+        }
+        return list;
+    }
+
+    private static void AppendFallbackGlyphOutlines(
+        GostVectorSheetTemplate.PlacedTextRun run,
+        Typeface typeface,
+        List<PdfVectorDocumentWriter.VectorPdfPathSegment> target)
+    {
+        var ft = GostVectorSheetTemplate.CreateText(run.Text, typeface, run.SizePt, scale: 1.0, dpiX: 1.0);
+        Geometry rawGeo = ft.BuildGeometry(new Point(0, -ft.Baseline));
+
+        var transform = new TransformGroup();
+        transform.Children.Add(new SkewTransform(GostVectorSheetTemplate.ItalicAngleDeg, 0.0, 0, 0));
+        if (run.Rotated)
+        {
+            transform.Children.Add(new RotateTransform(-90.0, 0, 0));
+        }
+        transform.Children.Add(new TranslateTransform(run.XPt, run.YBasePt));
+
+        PathGeometry pathGeo = rawGeo.GetOutlinedPathGeometry();
+        pathGeo.Transform = transform;
+        PathGeometry flat = pathGeo.GetFlattenedPathGeometry(0.05, ToleranceType.Absolute);
+
+        foreach (PathFigure fig in flat.Figures)
+        {
+            target.Add(new PdfVectorDocumentWriter.VectorPdfPathSegment(
+                PdfVectorDocumentWriter.VectorPdfSegmentKind.MoveTo,
+                fig.StartPoint.X,
+                fig.StartPoint.Y));
+
+            foreach (PathSegment seg in fig.Segments)
+            {
+                switch (seg)
+                {
+                    case LineSegment line:
+                        target.Add(new PdfVectorDocumentWriter.VectorPdfPathSegment(
+                            PdfVectorDocumentWriter.VectorPdfSegmentKind.LineTo,
+                            line.Point.X,
+                            line.Point.Y));
+                        break;
+                    case PolyLineSegment poly:
+                        foreach (Point p in poly.Points)
+                        {
+                            target.Add(new PdfVectorDocumentWriter.VectorPdfPathSegment(
+                                PdfVectorDocumentWriter.VectorPdfSegmentKind.LineTo,
+                                p.X,
+                                p.Y));
+                        }
+                        break;
+                    case BezierSegment bez:
+                        target.Add(new PdfVectorDocumentWriter.VectorPdfPathSegment(
+                            PdfVectorDocumentWriter.VectorPdfSegmentKind.CurveTo,
+                            bez.Point1.X, bez.Point1.Y,
+                            bez.Point2.X, bez.Point2.Y,
+                            bez.Point3.X, bez.Point3.Y));
+                        break;
+                    case PolyBezierSegment polyBez:
+                        for (int k = 0; k + 2 < polyBez.Points.Count; k += 3)
+                        {
+                            target.Add(new PdfVectorDocumentWriter.VectorPdfPathSegment(
+                                PdfVectorDocumentWriter.VectorPdfSegmentKind.CurveTo,
+                                polyBez.Points[k].X, polyBez.Points[k].Y,
+                                polyBez.Points[k + 1].X, polyBez.Points[k + 1].Y,
+                                polyBez.Points[k + 2].X, polyBez.Points[k + 2].Y));
+                        }
+                        break;
+                }
+            }
+
+            if (fig.IsClosed)
+            {
+                target.Add(new PdfVectorDocumentWriter.VectorPdfPathSegment(
+                    PdfVectorDocumentWriter.VectorPdfSegmentKind.ClosePath, 0, 0));
+            }
+        }
     }
 }

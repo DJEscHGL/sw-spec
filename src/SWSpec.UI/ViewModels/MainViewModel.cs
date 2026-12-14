@@ -29,7 +29,13 @@ namespace SWSpec.UI.ViewModels;
 /// </summary>
 public class MainViewModel : ViewModelBase
 {
-    private const string SwSpecFileFilter = "SW-Specification (*.swspec)|*.swspec|JSON (*.json)|*.json|Все файлы (*.*)|*.*";
+    private static LocalizationManager Loc => LocalizationManager.Instance;
+
+    private static string SwSpecFileFilter => Loc.GetString(
+        "Dialogs.SwSpecFileFilter",
+        Loc.IsRussian
+            ? "SW-Specification (*.swspec)|*.swspec|JSON (*.json)|*.json|Все файлы (*.*)|*.*"
+            : "SW-Specification (*.swspec)|*.swspec|JSON (*.json)|*.json|All files (*.*)|*.*");
 
     private readonly SwSpecFileSerializer _serializer = new();
     private readonly AssemblyMergeService _mergeService = new();
@@ -53,6 +59,7 @@ public class MainViewModel : ViewModelBase
     private string _activeConfiguration = "По умолчанию (00)";
     private string _selectedStampProfileName = "default";
     private int _selectedTabIndex;
+    private bool _isSplitViewEnabled;
     private string _selectedPositionText = "Строка не выбрана";
 
     private bool _isUpdateBannerVisible;
@@ -69,11 +76,14 @@ public class MainViewModel : ViewModelBase
         AvailableStampProfiles = new ObservableCollection<string>();
 
         LoadStampProfiles();
+        LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
         ApplySavedSettings();
+        _statusMessage = Loc.GetString("Main.Ready", Loc.IsRussian ? "Готов к работе" : "Ready");
+        _activeConfiguration = Loc.GetString("Main.DefaultConfig", Loc.IsRussian ? "По умолчанию (00)" : "Default (00)");
+        _selectedPositionText = TableEditor.SelectedPositionInfo;
 
         _activeTheme = ThemeManager.Instance.CurrentTheme.ToString();
         ThemeManager.Instance.ThemeChanged += OnThemeChanged;
-        LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
 
         TableEditor.RowsChanged += OnTableRowsChanged;
         TableEditor.PropertyChanged += OnTableEditorPropertyChanged;
@@ -226,6 +236,22 @@ public class MainViewModel : ViewModelBase
             }
         }
     }
+
+    /// <summary>
+    /// Включает параллельный режим отображения: табличный редактор и предпросмотр бланка 1:1 рядом в одном окне.
+    /// </summary>
+    public bool IsSplitViewEnabled
+    {
+        get => _isSplitViewEnabled;
+        set
+        {
+            if (SetField(ref _isSplitViewEnabled, value) && value)
+            {
+                SheetPreview.UpdateFromSpecification(TableEditor.Rows);
+            }
+        }
+    }
+
     public string SelectedPositionText { get => _selectedPositionText; set => SetField(ref _selectedPositionText, value); }
 
     /// <summary>
@@ -324,7 +350,10 @@ public class MainViewModel : ViewModelBase
         profile.ApplyTo(currentStamp, overwriteExisting: true);
         _document.Stamp = currentStamp;
         SheetPreview.LoadFromStamp(_document.Stamp);
-        StatusMessage = $"Применен профиль основной надписи «{profile.ProfileName}»";
+        StatusMessage = Loc.Format(
+            "Status.ProfileAppliedFmt",
+            Loc.IsRussian ? "Применен профиль основной надписи «{0}»" : "Title block profile applied: \"{0}\"",
+            profile.ProfileName);
     }
 
     /// <summary>
@@ -378,10 +407,19 @@ public class MainViewModel : ViewModelBase
             _isLoading = false;
         }
 
-        StatusMessage =
-            $"Сборка считана: +{result.AddedCount} / ~{result.UpdatedCount} / -{result.RemovedCount}" +
-            (result.SkippedLockedCount > 0 ? $" | Защищено замком: {result.SkippedLockedCount}" : string.Empty) +
-            (result.UnclassifiedComponents.Count > 0 ? $" | Не распределено: {result.UnclassifiedComponents.Count}" : string.Empty);
+        var baseStatus = Loc.Format(
+            "Status.ReadDiffFmt",
+            Loc.IsRussian ? "Сборка считана: +{0} / ~{1} / -{2}" : "Assembly read: +{0} / ~{1} / -{2}",
+            result.AddedCount,
+            result.UpdatedCount,
+            result.RemovedCount);
+        var lockedSuffix = result.SkippedLockedCount > 0
+            ? Loc.Format("Status.LockedCountFmt", Loc.IsRussian ? " | Защищено замком: {0}" : " | Locked: {0}", result.SkippedLockedCount)
+            : string.Empty;
+        var unclassifiedSuffix = result.UnclassifiedComponents.Count > 0
+            ? Loc.Format("Status.UnclassifiedCountFmt", Loc.IsRussian ? " | Не распределено: {0}" : " | Unclassified: {0}", result.UnclassifiedComponents.Count)
+            : string.Empty;
+        StatusMessage = baseStatus + lockedSuffix + unclassifiedSuffix;
 
         return result;
     }
@@ -395,7 +433,39 @@ public class MainViewModel : ViewModelBase
         _document.Stamp = updatedStamp.Clone();
         SheetPreview.LoadFromStamp(_document.Stamp);
         IsDirty = true;
-        StatusMessage = $"Основная надпись обновлена ({_document.Stamp.Designation})";
+        StatusMessage = Loc.Format(
+            "Status.StampUpdatedCodeFmt",
+            Loc.IsRussian ? "Основная надпись обновлена ({0})" : "Title block updated ({0})",
+            _document.Stamp.Designation);
+    }
+
+    /// <summary>
+    /// Обновляет список доступных профилей основной надписи после сохранения в редакторе.
+    /// </summary>
+    public void RefreshStampProfiles()
+    {
+        if (ConfigManager == null)
+        {
+            return;
+        }
+
+        var current = _selectedStampProfileName;
+        AvailableStampProfiles.Clear();
+        foreach (var profileName in ConfigManager.ListProfileNames())
+        {
+            AvailableStampProfiles.Add(profileName);
+        }
+
+        if (AvailableStampProfiles.Count == 0)
+        {
+            AvailableStampProfiles.Add("default");
+        }
+
+        if (!string.IsNullOrWhiteSpace(current) && AvailableStampProfiles.Contains(current))
+        {
+            _selectedStampProfileName = current;
+            OnPropertyChanged(nameof(SelectedStampProfileName));
+        }
     }
 
     /// <summary>
@@ -445,9 +515,13 @@ public class MainViewModel : ViewModelBase
         var (loaded, validation) = _serializer.ValidateAndLoadFromFile(filePath);
         if (!validation.IsValid || loaded == null)
         {
+            DiagnosticLog.Warn("MainViewModel", $"Не удалось открыть '{filePath}': {string.Join("; ", validation.Errors)}");
             ThemedMessageDialog.Show(
-                "Не удалось открыть файл спецификации:\n" + string.Join("\n", validation.Errors),
-                "Ошибка открытия .swspec",
+                Loc.Format(
+                    "Dialogs.OpenSwSpecErrorFmt",
+                    Loc.IsRussian ? "Не удалось открыть файл спецификации:\n{0}" : "Failed to open specification file:\n{0}",
+                    string.Join("\n", validation.Errors)),
+                Loc.GetString("Dialogs.OpenSwSpecErrorTitle", Loc.IsRussian ? "Ошибка открытия .swspec" : "Error Opening .swspec"),
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Error);
             return false;
@@ -455,8 +529,15 @@ public class MainViewModel : ViewModelBase
 
         LoadDocument(loaded, filePath);
 
-        var warnSuffix = validation.Warnings.Count > 0 ? $" (предупреждений: {validation.Warnings.Count})" : string.Empty;
-        StatusMessage = $"Открыт файл {Path.GetFileName(filePath)} [v{validation.DetectedSchemaVersion}]{warnSuffix}";
+        var warnSuffix = validation.Warnings.Count > 0
+            ? Loc.Format("Status.WarningsCountFmt", Loc.IsRussian ? " (предупреждений: {0})" : " (warnings: {0})", validation.Warnings.Count)
+            : string.Empty;
+        StatusMessage = Loc.Format(
+            "Status.OpenedWithMetaFmt",
+            Loc.IsRussian ? "Открыт файл {0} [v{1}]{2}" : "Opened {0} [v{1}]{2}",
+            Path.GetFileName(filePath),
+            validation.DetectedSchemaVersion,
+            warnSuffix);
         return true;
     }
 
@@ -497,14 +578,22 @@ public class MainViewModel : ViewModelBase
 
             CurrentFilePath = filePath;
             IsDirty = false;
-            StatusMessage = $"Сохранено: {Path.GetFileName(filePath)} (.swspec v{SwSpecFileSerializer.CurrentSchemaVersion})";
+            StatusMessage = Loc.Format(
+                "Status.SavedWithMetaFmt",
+                Loc.IsRussian ? "Сохранено: {0} (.swspec v{1})" : "Saved: {0} (.swspec v{1})",
+                Path.GetFileName(filePath),
+                SwSpecFileSerializer.CurrentSchemaVersion);
             return true;
         }
         catch (Exception ex)
         {
+            DiagnosticLog.Error("MainViewModel", $"Ошибка сохранения файла спецификации '{filePath}'.", ex);
             ThemedMessageDialog.Show(
-                $"Ошибка сохранения файла спецификации:\n{ex.Message}",
-                "Ошибка сохранения",
+                Loc.Format(
+                    "Dialogs.SaveSwSpecErrorFmt",
+                    Loc.IsRussian ? "Ошибка сохранения файла спецификации:\n{0}" : "Failed to save specification file:\n{0}",
+                    ex.Message),
+                Loc.GetString("Dialogs.SaveSwSpecErrorTitle", Loc.IsRussian ? "Ошибка сохранения" : "Save Error"),
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Error);
             return false;
@@ -515,6 +604,23 @@ public class MainViewModel : ViewModelBase
 
     private void OnLanguageChanged(object? sender, string newLang)
     {
+        DocumentTree.RefreshLanguage();
+        TableEditor.RefreshLanguage();
+        SheetPreview.RefreshLanguage();
+        SelectedPositionText = TableEditor.SelectedPositionInfo;
+
+        if (string.Equals(_activeConfiguration, "По умолчанию (00)", StringComparison.Ordinal) ||
+            string.Equals(_activeConfiguration, "Default (00)", StringComparison.Ordinal))
+        {
+            ActiveConfiguration = Loc.GetString("Main.DefaultConfig", Loc.IsRussian ? "По умолчанию (00)" : "Default (00)");
+        }
+
+        if (string.Equals(_statusMessage, "Готов к работе", StringComparison.Ordinal) ||
+            string.Equals(_statusMessage, "Ready", StringComparison.Ordinal))
+        {
+            StatusMessage = Loc.GetString("Main.Ready", Loc.IsRussian ? "Готов к работе" : "Ready");
+        }
+
         OnPropertyChanged(nameof(SolidWorksStatusText));
         OnPropertyChanged(nameof(AddInStatusText));
         UpdateWindowTitle();
@@ -527,7 +633,11 @@ public class MainViewModel : ViewModelBase
         if (!_isLoading)
         {
             IsDirty = true;
-            StatusMessage = $"Строк в таблице: {TableEditor.TotalRowsCount} | Листов: {SheetPreview.TotalPages}";
+            StatusMessage = Loc.Format(
+                "Status.TableSummaryFmt",
+                Loc.IsRussian ? "Строк в таблице: {0} | Листов: {1}" : "Table rows: {0} | Sheets: {1}",
+                TableEditor.TotalRowsCount,
+                SheetPreview.TotalPages);
         }
     }
 
@@ -555,7 +665,10 @@ public class MainViewModel : ViewModelBase
         {
             TableEditor.SelectedRow = targetRow;
             ScrollToRowRequested?.Invoke(this, targetRow);
-            StatusMessage = $"Переход к разделу «{sectionType.GetRussianTitle()}»";
+            StatusMessage = Loc.Format(
+                "Status.NavSectionFmt",
+                Loc.IsRussian ? "Переход к разделу «{0}»" : "Navigated to section \"{0}\"",
+                sectionType.GetTitle(Loc.CurrentLanguage));
         }
     }
 
@@ -607,7 +720,7 @@ public class MainViewModel : ViewModelBase
             _isLoading = false;
         }
 
-        StatusMessage = "Создана новая спецификация";
+        StatusMessage = Loc.GetString("Status.NewDoc", Loc.IsRussian ? "Создана новая спецификация" : "New specification created");
     }
 
     private void ExecuteOpenDocument()
@@ -616,7 +729,7 @@ public class MainViewModel : ViewModelBase
 
         var dialog = new OpenFileDialog
         {
-            Title  = "Открыть спецификацию (.swspec)",
+            Title  = Loc.GetString("Dialogs.OpenSpecTitle", Loc.IsRussian ? "Открыть спецификацию (.swspec)" : "Open Specification (.swspec)"),
             Filter = SwSpecFileFilter
         };
 
@@ -655,7 +768,7 @@ public class MainViewModel : ViewModelBase
 
         var dialog = new SaveFileDialog
         {
-            Title      = "Сохранить спецификацию (.swspec)",
+            Title      = Loc.GetString("Dialogs.SaveSpecTitle", Loc.IsRussian ? "Сохранить спецификацию (.swspec)" : "Save Specification (.swspec)"),
             Filter     = SwSpecFileFilter,
             DefaultExt = SwSpecFileSerializer.FileExtension,
             FileName   = !string.IsNullOrWhiteSpace(CurrentFilePath) ? Path.GetFileName(CurrentFilePath) : defaultName
@@ -676,8 +789,10 @@ public class MainViewModel : ViewModelBase
 
         var dialog = new SaveFileDialog
         {
-            Title = "Сохранить спецификацию в PDF",
-            Filter = "PDF файлы (*.pdf)|*.pdf|Все файлы (*.*)|*.*",
+            Title = Loc.GetString("Dialogs.SavePdfTitle", Loc.IsRussian ? "Сохранить спецификацию в PDF" : "Save Specification as PDF"),
+            Filter = Loc.GetString(
+                "Dialogs.PdfFileFilter",
+                Loc.IsRussian ? "PDF файлы (*.pdf)|*.pdf|Все файлы (*.*)|*.*" : "PDF files (*.pdf)|*.pdf|All files (*.*)|*.*"),
             DefaultExt = ".pdf",
             FileName = $"{baseName}.pdf"
         };
@@ -696,28 +811,45 @@ public class MainViewModel : ViewModelBase
             return;
         }
 
+        var pdfTitle = Loc.GetString("Dialogs.PdfTitle", Loc.IsRussian ? "Экспорт в PDF" : "Export PDF");
         if (_cadBridge == null)
         {
-            ThemedMessageDialog.Show("Сервис экспорта PDF не подключён.", "Экспорт PDF", ThemedMessageButtons.Ok, ThemedMessageKind.Warning);
+            ThemedMessageDialog.Show(
+                Loc.GetString("Dialogs.PdfServiceMissing", Loc.IsRussian ? "Сервис экспорта PDF не подключён." : "PDF export service is not connected."),
+                pdfTitle,
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Warning);
             return;
         }
 
         _document.Stamp = SheetPreview.ExportToStamp();
         TableEditor.ExportToDocument(_document);
-        StatusMessage = "Генерация PDF...";
+        StatusMessage = Loc.GetString("Status.PdfGenerating", Loc.IsRussian ? "Генерация PDF..." : "Generating PDF...");
 
         var (ok, err) = _cadBridge.ExportPdf(_document, dialog.FileName, LocalizationManager.Instance.CurrentLanguage);
         if (ok)
         {
-            StatusMessage = $"PDF сохранён: {Path.GetFileName(dialog.FileName)}";
-            try { Process.Start(new ProcessStartInfo(dialog.FileName) { UseShellExecute = true }); } catch { }
+            StatusMessage = Loc.Format(
+                "Status.PdfSavedFmt",
+                Loc.IsRussian ? "PDF сохранён: {0}" : "PDF saved: {0}",
+                Path.GetFileName(dialog.FileName));
+            try
+            {
+                Process.Start(new ProcessStartInfo(dialog.FileName) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Warn("PdfExport", $"PDF сохранён, но не удалось автоматически открыть '{dialog.FileName}'.", ex);
+            }
         }
         else
         {
-            StatusMessage = "Ошибка экспорта PDF";
+            StatusMessage = Loc.GetString("Status.PdfError", Loc.IsRussian ? "Ошибка экспорта PDF" : "PDF export error");
             ThemedMessageDialog.Show(
-                string.IsNullOrWhiteSpace(err) ? "Не удалось сформировать PDF." : err,
-                "Экспорт PDF",
+                string.IsNullOrWhiteSpace(err)
+                    ? Loc.GetString("Dialogs.PdfFailed", Loc.IsRussian ? "Не удалось сформировать PDF." : "PDF generation failed.")
+                    : err,
+                pdfTitle,
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Error);
         }
@@ -730,7 +862,10 @@ public class MainViewModel : ViewModelBase
         if (_cadBridge == null)
         {
             TableEditor.FormatSpecification();
-            StatusMessage = $"Сборка оформлена. Строк: {TableEditor.TotalRowsCount}";
+            StatusMessage = Loc.Format(
+                "Status.FormattedRowsFmt",
+                Loc.IsRussian ? "Сборка оформлена. Строк: {0}" : "Specification formatted. Rows: {0}",
+                TableEditor.TotalRowsCount);
             return;
         }
 
@@ -743,7 +878,7 @@ public class MainViewModel : ViewModelBase
             chosenConfigs = PromptConfigurationsSelection(meta.Configurations, meta.ActiveConfiguration);
             if (chosenConfigs == null)
             {
-                StatusMessage = "Чтение сборки отменено";
+                StatusMessage = Loc.GetString("Status.ReadCancelled", Loc.IsRussian ? "Чтение сборки отменено" : "Assembly read cancelled");
                 return;
             }
         }
@@ -755,7 +890,7 @@ public class MainViewModel : ViewModelBase
 
         IsBusy = true;
         ProgressPercent = 5;
-        ProgressMessage = "Подключение к SolidWorks...";
+        ProgressMessage = Loc.GetString("Status.SwConnecting", Loc.IsRussian ? "Подключение к SolidWorks..." : "Connecting to SolidWorks...");
 
         try
         {
@@ -764,7 +899,12 @@ public class MainViewModel : ViewModelBase
                 if (p.Total > 0)
                 {
                     ProgressPercent = Math.Clamp(10.0 + (p.Current * 75.0 / p.Total), 10.0, 85.0);
-                    ProgressMessage = $"Чтение компонентов: {p.Current} / {p.Total} ({p.Name})";
+                    ProgressMessage = Loc.Format(
+                        "Status.SwReadingComponentFmt",
+                        Loc.IsRussian ? "Чтение компонентов: {0} / {1} ({2})" : "Reading components: {0} / {1} ({2})",
+                        p.Current,
+                        p.Total,
+                        p.Name);
                 }
             });
 
@@ -772,16 +912,18 @@ public class MainViewModel : ViewModelBase
             if (!res.Ok || res.PrimarySnapshot == null)
             {
                 ThemedMessageDialog.Show(
-                    !string.IsNullOrWhiteSpace(res.ErrorMessage) ? res.ErrorMessage : "В SolidWorks не открыта активная сборка (.SLDASM).",
+                    !string.IsNullOrWhiteSpace(res.ErrorMessage)
+                        ? res.ErrorMessage
+                        : Loc.GetString("Dialogs.NoAssemblyOpen", Loc.IsRussian ? "В SolidWorks не открыта активная сборка (.SLDASM)." : "No active assembly (.sldasm) is open in SolidWorks."),
                     "SW-Specification",
                     ThemedMessageButtons.Ok,
                     ThemedMessageKind.Warning);
-                StatusMessage = "Не удалось считать сборку";
+                StatusMessage = Loc.GetString("Status.ReadFailed", Loc.IsRussian ? "Не удалось считать сборку" : "Failed to read assembly");
                 return;
             }
 
             ProgressPercent = 90;
-            ProgressMessage = "Распределение по разделам и оформление...";
+            ProgressMessage = Loc.GetString("Status.SwDistributing", Loc.IsRussian ? "Распределение по разделам и оформление..." : "Grouping into sections and formatting...");
             ApplyCadSnapshotResult(res, chosenConfigs);
             ProgressPercent = 100;
         }
@@ -805,7 +947,9 @@ public class MainViewModel : ViewModelBase
         if (!loaded.Ok || loaded.PrimarySnapshot == null)
         {
             ThemedMessageDialog.Show(
-                !string.IsNullOrWhiteSpace(loaded.ErrorMessage) ? loaded.ErrorMessage : "Не удалось загрузить переданные данные из SolidWorks.",
+                !string.IsNullOrWhiteSpace(loaded.ErrorMessage)
+                    ? loaded.ErrorMessage
+                    : Loc.GetString("Dialogs.TransferLoadFailed", Loc.IsRussian ? "Не удалось загрузить переданные данные из SolidWorks." : "Failed to load transferred data from SolidWorks."),
                 "SW-Specification",
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Warning);
@@ -818,7 +962,7 @@ public class MainViewModel : ViewModelBase
             chosenConfigs = PromptConfigurationsSelection(loaded.PrimarySnapshot.Configurations, loaded.PrimarySnapshot.ActiveConfiguration);
             if (chosenConfigs == null)
             {
-                StatusMessage = "Загрузка конфигураций отменена";
+                StatusMessage = Loc.GetString("Status.ConfigsCancelled", Loc.IsRussian ? "Загрузка конфигураций отменена" : "Configuration loading cancelled");
                 return;
             }
 
@@ -827,7 +971,7 @@ public class MainViewModel : ViewModelBase
             {
                 IsBusy = true;
                 ProgressPercent = 20;
-                ProgressMessage = "Чтение выбранных конфигураций...";
+                ProgressMessage = Loc.GetString("Status.SwReadingConfigs", Loc.IsRussian ? "Чтение выбранных конфигураций..." : "Reading selected configurations...");
                 try
                 {
                     var reloaded = await _cadBridge.ReadAssemblyAsync(loaded.PrimarySnapshot.FilePath, chosenConfigs, null).ConfigureAwait(true);
@@ -853,7 +997,7 @@ public class MainViewModel : ViewModelBase
     {
         if (_cadBridge == null)
         {
-            StatusMessage = "Позиционные выноски подготовлены к обновлению";
+            StatusMessage = Loc.GetString("Status.BalloonsPrepared", Loc.IsRussian ? "Позиционные выноски подготовлены к обновлению" : "Drawing balloons prepared for update");
             return false;
         }
 
@@ -865,9 +1009,11 @@ public class MainViewModel : ViewModelBase
 
         if (!res.Success)
         {
-            StatusMessage = "Не удалось обновить выноски на чертеже";
+            StatusMessage = Loc.GetString("Status.BalloonsFailed", Loc.IsRussian ? "Не удалось обновить выноски на чертеже" : "Failed to update drawing balloons");
             ThemedMessageDialog.Show(
-                !string.IsNullOrWhiteSpace(res.Message) ? res.Message : "В SolidWorks не найден открытый чертеж (.SLDDRW).",
+                !string.IsNullOrWhiteSpace(res.Message)
+                    ? res.Message
+                    : Loc.GetString("Dialogs.BalloonsNoDrawing", Loc.IsRussian ? "В SolidWorks не найден открытый чертеж (.SLDDRW)." : "No open SolidWorks drawing (.slddrw) found."),
                 "SW-Specification",
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Warning,
@@ -877,7 +1023,13 @@ public class MainViewModel : ViewModelBase
 
         if (res.MissingItems.Count > 0)
         {
-            StatusMessage = $"Выноски обновлены ({res.Updated} / {res.Unchanged} / {res.Unmatched}), непроставлено: {res.MissingItems.Count}";
+            StatusMessage = Loc.Format(
+                "Status.BalloonsMissingFmt",
+                Loc.IsRussian ? "Выноски обновлены ({0} / {1} / {2}), непроставлено: {3}" : "Balloons updated ({0} / {1} / {2}), missing: {3}",
+                res.Updated,
+                res.Unchanged,
+                res.Unmatched,
+                res.MissingItems.Count);
             MissingPositionsDialog.ShowReport(
                 res.MissingItems,
                 res.DrawingFilePath,
@@ -890,9 +1042,9 @@ public class MainViewModel : ViewModelBase
 
         if (res.Inspected == 0)
         {
-            StatusMessage = "На чертеже не найдены позиционные выноски";
+            StatusMessage = Loc.GetString("Status.BalloonsNoneFound", Loc.IsRussian ? "На чертеже не найдены позиционные выноски" : "No balloons found on drawing");
             ThemedMessageDialog.Show(
-                "На открытом чертеже не найдено позиционных выносок (BOM Balloons).",
+                Loc.GetString("Dialogs.BalloonsNoBalloonsFound", Loc.IsRussian ? "На открытом чертеже не найдено позиционных выносок (BOM Balloons)." : "No BOM balloons were found on the open drawing."),
                 "SW-Specification",
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Warning,
@@ -900,10 +1052,23 @@ public class MainViewModel : ViewModelBase
             return true;
         }
 
-        StatusMessage = $"Выноски обновлены: {res.Updated}, без изменений: {res.Unchanged}, не сопоставлено: {res.Unmatched}";
+        StatusMessage = Loc.Format(
+            "Status.BalloonsFullStatsFmt",
+            Loc.IsRussian ? "Выноски обновлены: {0}, без изменений: {1}, не сопоставлено: {2}" : "Balloons updated: {0}, unchanged: {1}, unmatched: {2}",
+            res.Updated,
+            res.Unchanged,
+            res.Unmatched);
         var drwLeaf = string.IsNullOrWhiteSpace(res.DrawingFilePath) ? "drawing.slddrw" : Path.GetFileName(res.DrawingFilePath);
         ThemedMessageDialog.Show(
-            $"Все позиции спецификации проставлены на чертеже.\n\nЧертёж: {drwLeaf}\nПроверено выносок: {res.Inspected}\nОбновлено: {res.Updated}\nБез изменений: {res.Unchanged}",
+            Loc.Format(
+                "Dialogs.BalloonsAllPlacedFmt",
+                Loc.IsRussian
+                    ? "Все позиции спецификации проставлены на чертеже.\n\nЧертёж: {0}\nПроверено выносок: {1}\nОбновлено: {2}\nБез изменений: {3}"
+                    : "All specification positions are placed on the drawing.\n\nDrawing: {0}\nBalloons inspected: {1}\nUpdated: {2}\nUnchanged: {3}",
+                drwLeaf,
+                res.Inspected,
+                res.Updated,
+                res.Unchanged),
             "SW-Specification",
             ThemedMessageButtons.Ok,
             ThemedMessageKind.Info,
@@ -915,11 +1080,12 @@ public class MainViewModel : ViewModelBase
     public async Task ExecuteApplyFileNameAsPropertiesAsync()
     {
         if (IsBusy) return;
+        var fnTitle = Loc.GetString("Dialogs.FileNamePropsTitle", Loc.IsRussian ? "Свойства из имени файла" : "Properties from File Name");
         if (_cadBridge == null)
         {
             ThemedMessageDialog.Show(
-                "Сервис интеграции SolidWorks не подключён.",
-                "Свойства из имени файла",
+                Loc.GetString("Dialogs.CadServiceMissing", Loc.IsRussian ? "Сервис интеграции SolidWorks не подключён." : "SolidWorks integration service is not connected."),
+                fnTitle,
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Warning);
             return;
@@ -936,8 +1102,8 @@ public class MainViewModel : ViewModelBase
         if (targetRows.Count == 0)
         {
             ThemedMessageDialog.Show(
-                "Выделите в таблице хотя бы одну строку детали или сборки, связанную с файлом SolidWorks.",
-                "Свойства из имени файла",
+                Loc.GetString("Dialogs.FileNamePropsSelectHint", Loc.IsRussian ? "Выделите в таблице хотя бы одну строку детали или сборки, связанную с файлом SolidWorks." : "Select at least one part or assembly row in the table linked to a SolidWorks file."),
+                fnTitle,
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Info);
             return;
@@ -946,8 +1112,8 @@ public class MainViewModel : ViewModelBase
         if (targetRows.Any(r => r.IsRowLocked))
         {
             var answer = ThemedMessageDialog.Show(
-                "Среди выделенных строк есть заблокированные (под замком).\nОбновить их свойства в SolidWorks и значения в таблице?",
-                "Заблокированные строки",
+                Loc.GetString("Dialogs.LockedRowsConfirm", Loc.IsRussian ? "Среди выделенных строк есть заблокированные (под замком).\nОбновить их свойства в SolidWorks и значения в таблице?" : "Some selected rows are locked.\nUpdate their SolidWorks properties and table values anyway?"),
+                Loc.GetString("Dialogs.LockedRowsTitle", Loc.IsRussian ? "Заблокированные строки" : "Locked Rows"),
                 ThemedMessageButtons.YesNoCancel,
                 ThemedMessageKind.Question);
 
@@ -961,7 +1127,7 @@ public class MainViewModel : ViewModelBase
                 targetRows = targetRows.Where(r => !r.IsRowLocked).ToList();
                 if (targetRows.Count == 0)
                 {
-                    StatusMessage = "Обработка отменена: все выделенные строки под замком.";
+                    StatusMessage = Loc.GetString("Status.FileNamePropsCancelledLocked", Loc.IsRussian ? "Обработка отменена: все выделенные строки под замком." : "Cancelled: all selected rows are locked.");
                     return;
                 }
             }
@@ -972,7 +1138,10 @@ public class MainViewModel : ViewModelBase
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        StatusMessage = $"Запись свойств из имён файлов ({uniquePaths.Count})...";
+        StatusMessage = Loc.Format(
+            "Status.FileNamePropsBusyFmt",
+            Loc.IsRussian ? "Запись свойств из имён файлов ({0})..." : "Writing properties from file names ({0})...",
+            uniquePaths.Count);
         CadFileNameAsPropResponse res;
         IsBusy = true;
         try
@@ -989,7 +1158,7 @@ public class MainViewModel : ViewModelBase
             StatusMessage = res.ErrorMessage;
             ThemedMessageDialog.Show(
                 res.ErrorMessage,
-                "Свойства из имени файла",
+                fnTitle,
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Warning);
             return;
@@ -1012,30 +1181,48 @@ public class MainViewModel : ViewModelBase
             TableEditor.ApplyFileNamePropertiesToRows(tableUpdates);
         }
 
-        StatusMessage = $"Свойства из имени файла: обновлено файлов {res.UpdatedFiles.Count}, пропущено {res.SkippedNoUnderscore.Count}, ошибок {res.FailedFiles.Count}";
+        StatusMessage = Loc.Format(
+            "Status.FileNamePropsDoneFmt",
+            Loc.IsRussian
+                ? "Свойства из имени файла: обновлено файлов {0}, пропущено {1}, ошибок {2}"
+                : "Properties from file name: updated {0} file(s), skipped {1}, failed {2}",
+            res.UpdatedFiles.Count,
+            res.SkippedNoUnderscore.Count,
+            res.FailedFiles.Count);
 
         var summaryLines = new List<string>
         {
-            $"Обновлено файлов SolidWorks: {res.UpdatedFiles.Count}",
-            $"Обновлено строк в таблице: {tableUpdates.Count}"
+            Loc.Format("Dialogs.FileNamePropsUpdatedFilesFmt", Loc.IsRussian ? "Обновлено файлов SolidWorks: {0}" : "SolidWorks files updated: {0}", res.UpdatedFiles.Count),
+            Loc.Format("Dialogs.FileNamePropsUpdatedRowsFmt", Loc.IsRussian ? "Обновлено строк в таблице: {0}" : "Table rows updated: {0}", tableUpdates.Count)
         };
 
         if (res.SkippedNoUnderscore.Count > 0)
         {
             var skippedNames = string.Join(", ", res.SkippedNoUnderscore.Take(5).Select(Path.GetFileName));
-            var more = res.SkippedNoUnderscore.Count > 5 ? $" и ещё {res.SkippedNoUnderscore.Count - 5}" : string.Empty;
-            summaryLines.Add($"\nПропущено (нет «_» в имени файла): {res.SkippedNoUnderscore.Count}\n{skippedNames}{more}");
+            var more = res.SkippedNoUnderscore.Count > 5
+                ? Loc.Format("Dialogs.FileNamePropsMoreFmt", Loc.IsRussian ? " и ещё {0}" : " and {0} more", res.SkippedNoUnderscore.Count - 5)
+                : string.Empty;
+            summaryLines.Add(Loc.Format(
+                "Dialogs.FileNamePropsSkippedFmt",
+                Loc.IsRussian ? "\nПропущено (нет «_» в имени файла): {0}\n{1}{2}" : "\nSkipped (no '_' in file name): {0}\n{1}{2}",
+                res.SkippedNoUnderscore.Count,
+                skippedNames,
+                more));
         }
 
         if (res.FailedFiles.Count > 0)
         {
             var errDetails = string.Join("\n", res.FailedFiles.Take(5).Select(f => $"• {Path.GetFileName(f.FilePath)}: {f.Error}"));
-            summaryLines.Add($"\nОшибки ({res.FailedFiles.Count}):\n{errDetails}");
+            summaryLines.Add(Loc.Format(
+                "Dialogs.FileNamePropsErrorsFmt",
+                Loc.IsRussian ? "\nОшибки ({0}):\n{1}" : "\nErrors ({0}):\n{1}",
+                res.FailedFiles.Count,
+                errDetails));
         }
 
         ThemedMessageDialog.Show(
             string.Join("\n", summaryLines),
-            "Свойства из имени файла",
+            fnTitle,
             ThemedMessageButtons.Ok,
             res.FailedFiles.Count > 0 ? ThemedMessageKind.Warning : ThemedMessageKind.Info);
     }
@@ -1049,12 +1236,14 @@ public class MainViewModel : ViewModelBase
     private async Task ExecuteGenerateExcelReportAsync(bool productionOnly)
     {
         if (IsBusy) return;
-        var reportTitle = productionOnly ? "Ведомость заказных изделий" : "Ведомость покупных изделий";
+        var reportTitle = productionOnly
+            ? Loc.GetString("Dialogs.ProductionTableTitle", Loc.IsRussian ? "Ведомость заказных изделий" : "Manufactured Items Bill")
+            : Loc.GetString("Dialogs.BuyTableTitle", Loc.IsRussian ? "Ведомость покупных изделий" : "Purchased Items Bill");
 
         if (_cadBridge == null)
         {
             ThemedMessageDialog.Show(
-                "Сервис интеграции SolidWorks не подключён.",
+                Loc.GetString("Dialogs.CadServiceMissing", Loc.IsRussian ? "Сервис интеграции SolidWorks не подключён." : "SolidWorks integration service is not connected."),
                 reportTitle,
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Warning);
@@ -1068,7 +1257,7 @@ public class MainViewModel : ViewModelBase
 
         var initialMeta = new BuyTableMetadata(
             ProjectName: defaultProjectName,
-            Note: "Заявка №",
+            Note: Loc.GetString("BuyTable.NoteDefault", Loc.IsRussian ? "Заявка №" : "Req. No."),
             DateText: DateTime.Today.ToString("dd.MM.yyyy"),
             DevelopedBy: stamp.DevelopedBy,
             CheckedBy: stamp.CheckedBy,
@@ -1087,13 +1276,13 @@ public class MainViewModel : ViewModelBase
         }
 
         var busyStatus = productionOnly
-            ? "Сбор заказных изделий из активной сборки SolidWorks..."
-            : "Сбор покупных изделий из активной сборки SolidWorks...";
+            ? Loc.GetString("Dialogs.ProductionTableBusy", Loc.IsRussian ? "Сбор заказных изделий из активной сборки SolidWorks..." : "Collecting manufactured items from active SolidWorks assembly...")
+            : Loc.GetString("Dialogs.BuyTableBusy", Loc.IsRussian ? "Сбор покупных изделий из активной сборки SolidWorks..." : "Collecting purchased items from active SolidWorks assembly...");
 
         await RunCadReportOperationAsync(
             reportTitle,
             busyStatus,
-            "Позиций",
+            Loc.GetString("Dialogs.PositionsCountLabel", Loc.IsRussian ? "Позиций" : "Items"),
             bridge => productionOnly
                 ? bridge.GenerateProductionTableAsync(dialog.ResultMetadata)
                 : bridge.GenerateBuyTableAsync(dialog.ResultMetadata)).ConfigureAwait(true);
@@ -1102,9 +1291,9 @@ public class MainViewModel : ViewModelBase
     /// <summary>Формирует производственную таблицу («Шахматка») по активной сборке SolidWorks в Excel.</summary>
     public Task ExecuteGenerateRoutingMatrixAsync() =>
         RunCadReportOperationAsync(
-            "Производственная таблица",
-            "Формирование производственной таблицы из SolidWorks...",
-            "Строк",
+            Loc.GetString("Dialogs.RoutingMatrixTitle", Loc.IsRussian ? "Производственная таблица" : "Production Routing Table"),
+            Loc.GetString("Dialogs.RoutingMatrixBusy", Loc.IsRussian ? "Формирование производственной таблицы из SolidWorks..." : "Generating production routing table from SolidWorks..."),
+            Loc.GetString("Dialogs.RowsCountLabel", Loc.IsRussian ? "Строк" : "Rows"),
             bridge => bridge.GenerateRoutingMatrixAsync());
 
     private async Task RunCadReportOperationAsync(
@@ -1118,7 +1307,7 @@ public class MainViewModel : ViewModelBase
         if (_cadBridge == null)
         {
             ThemedMessageDialog.Show(
-                "Сервис интеграции SolidWorks не подключён.",
+                Loc.GetString("Dialogs.CadServiceMissing", Loc.IsRussian ? "Сервис интеграции SolidWorks не подключён." : "SolidWorks integration service is not connected."),
                 reportTitle,
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Warning);
@@ -1134,7 +1323,12 @@ public class MainViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            res = new CadBuyTableResponse(false, $"Ошибка формирования отчёта: {ex.Message}", string.Empty, 0);
+            DiagnosticLog.Error("MainViewModel", $"Ошибка выполнения Excel-отчёта «{reportTitle}».", ex);
+            res = new CadBuyTableResponse(
+                false,
+                Loc.Format("Dialogs.ExcelReportErrorFmt", Loc.IsRussian ? "Ошибка формирования отчёта: {0}" : "Report generation error: {0}", ex.Message),
+                string.Empty,
+                0);
         }
         finally
         {
@@ -1157,9 +1351,14 @@ public class MainViewModel : ViewModelBase
             return;
         }
 
-        StatusMessage = $"{reportTitle}: {Path.GetFileName(res.OutputFilePath)} ({res.ItemCount})";
+        StatusMessage = Loc.Format("Status.ExcelReportReadyFmt", "{0}: {1} ({2})", reportTitle, Path.GetFileName(res.OutputFilePath), res.ItemCount);
         var openChoice = ThemedMessageDialog.Show(
-            $"Файл сформирован:\n{res.OutputFilePath}\n\n{countLabel}: {res.ItemCount}\n\nОткрыть файл в Excel?",
+            Loc.Format(
+                "Dialogs.ExcelCreatedPromptFmt",
+                Loc.IsRussian ? "Файл сформирован:\n{0}\n\n{1}: {2}\n\nОткрыть файл в Excel?" : "File created:\n{0}\n\n{1}: {2}\n\nOpen file in Excel?",
+                res.OutputFilePath,
+                countLabel,
+                res.ItemCount),
             reportTitle,
             ThemedMessageButtons.YesNo,
             ThemedMessageKind.Info);
@@ -1175,8 +1374,9 @@ public class MainViewModel : ViewModelBase
             }
             catch (Exception ex)
             {
+                DiagnosticLog.Warn("MainViewModel", $"Не удалось открыть Excel-файл '{res.OutputFilePath}'.", ex);
                 ThemedMessageDialog.Show(
-                    $"Не удалось открыть файл: {ex.Message}",
+                    Loc.Format("Dialogs.OpenFileErrorFmt", Loc.IsRussian ? "Не удалось открыть файл: {0}" : "Failed to open file: {0}", ex.Message),
                     reportTitle,
                     ThemedMessageButtons.Ok,
                     ThemedMessageKind.Warning);
@@ -1257,14 +1457,23 @@ public class MainViewModel : ViewModelBase
             {
                 LocalizationManager.Instance.SetLanguage(settings.General.Language);
             }
+
+            DocumentTree.RefreshLanguage();
+            TableEditor.RefreshLanguage();
+            SheetPreview.RefreshLanguage();
+            IsSplitViewEnabled = settings.General.SplitViewTableAndPreview;
         }
-        catch { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Warn("MainViewModel", "Не удалось применить сохранённые настройки при старте.", ex);
+        }
     }
 
     private void UpdateWindowTitle()
     {
+        var newDocLabel = Loc.GetString("Main.NewDocumentTitle", Loc.IsRussian ? "Новый документ" : "New document");
         var fileLabel = string.IsNullOrWhiteSpace(CurrentFilePath)
-            ? (string.IsNullOrWhiteSpace(SheetPreview?.DocumentDesignation) ? "Новый документ" : SheetPreview.DocumentDesignation)
+            ? (string.IsNullOrWhiteSpace(SheetPreview?.DocumentDesignation) ? newDocLabel : SheetPreview.DocumentDesignation)
             : Path.GetFileName(CurrentFilePath);
         var dirtyStar = IsDirty ? "*" : string.Empty;
         WindowTitle = $"SW-Specification — [{fileLabel}{dirtyStar}]";
@@ -1323,13 +1532,19 @@ public class MainViewModel : ViewModelBase
                     IncludeInSpecification = true
                 });
             }
-            StatusMessage = $"Включен режим групповой спецификации ({selectedConfigs.Count} исполнений)";
+            StatusMessage = Loc.Format(
+                "Status.GroupModeActiveFmt",
+                Loc.IsRussian ? "Включен режим групповой спецификации ({0} исполнений)" : "Group specification enabled ({0} executions)",
+                selectedConfigs.Count);
         }
         else
         {
             _document.FormType = SpecificationFormType.Single;
             _document.ActiveConfiguration = selectedConfigs[0];
-            StatusMessage = $"Активная конфигурация: {selectedConfigs[0]}";
+            StatusMessage = Loc.Format(
+                "Status.ActiveConfigSetFmt",
+                Loc.IsRussian ? "Активная конфигурация: {0}" : "Active configuration: {0}",
+                selectedConfigs[0]);
         }
 
         DocumentTree.SetConfigurations(selectedConfigs, selectedConfigs[0]);
@@ -1344,7 +1559,10 @@ public class MainViewModel : ViewModelBase
             var cfg = Path.Combine(dir.FullName, "config");
             if (Directory.Exists(cfg))
             {
-                return new ConfigManager(cfg, Path.Combine(dir.FullName, "templates"));
+                return new ConfigManager(
+                    cfg,
+                    Path.Combine(dir.FullName, "templates"),
+                    ConfigManager.GetDefaultUserConfigDirectory());
             }
 
             dir = dir.Parent;
@@ -1384,9 +1602,10 @@ public class MainViewModel : ViewModelBase
 
         if (!silent)
         {
-            StatusMessage = "Проверка обновлений...";
+            StatusMessage = Loc.GetString("Update.Checking", Loc.IsRussian ? "Проверка обновлений..." : "Checking for updates...");
         }
 
+        var checkTitle = Loc.GetString("Update.CheckTitle", Loc.IsRussian ? "Проверка обновлений" : "Check for Updates");
         try
         {
             var result = await _updateChecker.CheckForUpdatesAsync(curVersion, updateSettings).ConfigureAwait(true);
@@ -1398,9 +1617,9 @@ public class MainViewModel : ViewModelBase
                 {
                     ConfigManager?.SaveSettings(settings);
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Каталог установки (например, Program Files) может быть только для чтения
+                    DiagnosticLog.Warn("Update", "Не удалось обновить дату последней проверки обновлений в settings.json.", ex);
                 }
 
                 if (result.IsUpdateAvailable)
@@ -1408,7 +1627,7 @@ public class MainViewModel : ViewModelBase
                     AvailableUpdateResult = result;
                     AvailableUpdateVersion = result.LatestVersion;
                     IsUpdateBannerVisible = true;
-                    StatusMessage = $"Доступно обновление: {result.LatestVersion}";
+                    StatusMessage = Loc.Format("Settings.UpdateAvailableFmt", Loc.IsRussian ? "Доступна новая версия: v{0}" : "New version available: v{0}", result.LatestVersion);
 
                     if (!silent && ShowUpdateDialog(result) == true)
                     {
@@ -1420,13 +1639,13 @@ public class MainViewModel : ViewModelBase
                     AvailableUpdateResult = result;
                     AvailableUpdateVersion = string.Empty;
                     IsUpdateBannerVisible = false;
-                    StatusMessage = "У вас установлена последняя версия";
+                    StatusMessage = Loc.GetString("Update.UpToDate", Loc.IsRussian ? "У вас установлена последняя версия" : "You are on the latest version");
 
                     if (!silent)
                     {
                         ThemedMessageDialog.Show(
-                            "У вас установлена последняя версия SW-Specification.",
-                            "Проверка обновлений",
+                            Loc.GetString("Update.UpToDateDialog", Loc.IsRussian ? "У вас установлена последняя версия SW-Specification." : "You are running the latest version of SW-Specification."),
+                            checkTitle,
                             ThemedMessageButtons.Ok,
                             ThemedMessageKind.Info);
                     }
@@ -1434,13 +1653,13 @@ public class MainViewModel : ViewModelBase
             }
             else
             {
-                StatusMessage = $"Ошибка проверки обновлений: {result.ErrorMessage}";
+                StatusMessage = Loc.Format("Update.CheckErrorFmt", Loc.IsRussian ? "Ошибка проверки обновлений: {0}" : "Update check error: {0}", result.ErrorMessage);
 
                 if (!silent)
                 {
                     ThemedMessageDialog.Show(
-                        $"Не удалось проверить обновления:\n{result.ErrorMessage}",
-                        "Проверка обновлений",
+                        Loc.Format("Update.CheckErrorDialogFmt", Loc.IsRussian ? "Не удалось проверить обновления:\n{0}" : "Failed to check for updates:\n{0}", result.ErrorMessage),
+                        checkTitle,
                         ThemedMessageButtons.Ok,
                         ThemedMessageKind.Warning);
                 }
@@ -1450,13 +1669,14 @@ public class MainViewModel : ViewModelBase
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Ошибка проверки обновлений: {ex.Message}";
+            DiagnosticLog.Error("Update", "Исключение при проверке обновлений.", ex);
+            StatusMessage = Loc.Format("Update.CheckErrorFmt", Loc.IsRussian ? "Ошибка проверки обновлений: {0}" : "Update check error: {0}", ex.Message);
 
             if (!silent)
             {
                 ThemedMessageDialog.Show(
-                    $"Ошибка проверки обновлений:\n{ex.Message}",
-                    "Проверка обновлений",
+                    Loc.Format("Update.CheckErrorFmt", Loc.IsRussian ? "Ошибка проверки обновлений: {0}" : "Update check error: {0}", ex.Message),
+                    checkTitle,
                     ThemedMessageButtons.Ok,
                     ThemedMessageKind.Error);
             }
@@ -1532,7 +1752,7 @@ public class MainViewModel : ViewModelBase
 
         try
         {
-            StatusMessage = $"Загрузка обновления {targetVersion}...";
+            StatusMessage = Loc.Format("Update.DownloadingStatusFmt", Loc.IsRussian ? "Загрузка обновления {0}..." : "Downloading update {0}...", targetVersion);
 
             if (Application.Current?.MainWindow != null)
             {
@@ -1557,19 +1777,32 @@ public class MainViewModel : ViewModelBase
         catch (OperationCanceledException)
         {
             downloadDialog?.CompleteAndClose();
-            try { if (File.Exists(tempPackagePath)) File.Delete(tempPackagePath); } catch { }
-            StatusMessage = "Загрузка обновления отменена";
+            try
+            {
+                if (File.Exists(tempPackagePath)) File.Delete(tempPackagePath);
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Warn("Update", $"Не удалось удалить недокачанный пакет '{tempPackagePath}'.", ex);
+            }
+            StatusMessage = Loc.GetString("Update.CancelledStatus", Loc.IsRussian ? "Загрузка обновления отменена" : "Update download cancelled");
         }
         catch (Exception ex)
         {
+            DiagnosticLog.Error("Update", $"Ошибка загрузки/запуска пакета обновления '{targetVersion}'.", ex);
             downloadDialog?.CompleteAndClose();
-            StatusMessage = $"Ошибка загрузки обновления: {ex.Message}";
+            StatusMessage = Loc.Format("Update.DownloadErrorStatusFmt", Loc.IsRussian ? "Ошибка загрузки обновления: {0}" : "Update download failed: {0}", ex.Message);
+            var updateErrorTitle = Loc.GetString("Update.ErrorTitle", Loc.IsRussian ? "Ошибка обновления" : "Update Error");
             if (!string.IsNullOrWhiteSpace(AvailableUpdateResult?.ReleasePageUrl))
             {
                 var openBrowser = ThemedMessageDialog.Show(
-                    $"Не удалось загрузить обновление автоматически:\n{ex.Message}\n\n" +
-                    "Возможна блокировка или таймаут сервера файлов GitHub. Открыть страницу релиза в браузере, чтобы скачать установщик вручную?",
-                    "Ошибка обновления",
+                    Loc.Format(
+                        "Update.DownloadTimeoutPromptFmt",
+                        Loc.IsRussian
+                            ? "Не удалось загрузить обновление автоматически:\n{0}\n\nВозможна блокировка или таймаут сервера файлов GitHub. Открыть страницу релиза в браузере, чтобы скачать установщик вручную?"
+                            : "Automatic update download failed:\n{0}\n\nGitHub release storage may be blocked or timed out. Open the release page in your browser to download the installer manually?",
+                        ex.Message),
+                    updateErrorTitle,
                     ThemedMessageButtons.YesNo,
                     ThemedMessageKind.Error);
                 if (openBrowser == MessageBoxResult.Yes)
@@ -1580,8 +1813,8 @@ public class MainViewModel : ViewModelBase
             else
             {
                 ThemedMessageDialog.Show(
-                    $"Не удалось загрузить или запустить обновление:\n{ex.Message}",
-                    "Ошибка обновления",
+                    Loc.Format("Update.DownloadFatalFmt", Loc.IsRussian ? "Не удалось загрузить или запустить обновление:\n{0}" : "Failed to download or launch the update:\n{0}", ex.Message),
+                    updateErrorTitle,
                     ThemedMessageButtons.Ok,
                     ThemedMessageKind.Error);
             }
@@ -1629,11 +1862,16 @@ public class MainViewModel : ViewModelBase
 
     private static void ShowMissingUpdateAssetDialog(UpdateCheckResult update)
     {
+        var title = Loc.GetString("Update.UpdaterTitle", Loc.IsRussian ? "Обновление SW-Specification" : "SW-Specification Update");
         if (!string.IsNullOrWhiteSpace(update.ReleasePageUrl))
         {
             var openPage = ThemedMessageDialog.Show(
-                "В релизе не найден архив обновления (.zip) или установщик (.exe).\nОткрыть страницу релиза на GitHub в браузере?",
-                "Обновление SW-Specification",
+                Loc.GetString(
+                    "Update.NoAssetPrompt",
+                    Loc.IsRussian
+                        ? "В релизе не найден архив обновления (.zip) или установщик (.exe).\nОткрыть страницу релиза на GitHub в браузере?"
+                        : "No update archive (.zip) or installer (.exe) was found in the release.\nOpen the GitHub release page in your browser?"),
+                title,
                 ThemedMessageButtons.YesNo,
                 ThemedMessageKind.Warning);
             if (openPage == MessageBoxResult.Yes)
@@ -1644,8 +1882,8 @@ public class MainViewModel : ViewModelBase
         }
 
         ThemedMessageDialog.Show(
-            "Не удалось определить прямую ссылку для загрузки пакета обновления.",
-            "Обновление SW-Specification",
+            Loc.GetString("Update.NoDirectUrl", Loc.IsRussian ? "Не удалось определить прямую ссылку для загрузки пакета обновления." : "Could not determine a direct download URL for the update package."),
+            title,
             ThemedMessageButtons.Ok,
             ThemedMessageKind.Warning);
     }
@@ -1714,7 +1952,7 @@ public class MainViewModel : ViewModelBase
                         if (totalBytes.HasValue && totalBytes.Value > 0)
                         {
                             var progress = (int)((totalRead * 100) / totalBytes.Value);
-                            StatusMessage = $"Загрузка обновления {targetVersion}: {progress}%";
+                            StatusMessage = Loc.Format("Update.DownloadingPctFmt", Loc.IsRussian ? "Загрузка обновления {0}: {1}%" : "Downloading update {0}: {1}%", targetVersion, progress);
                         }
                     }
                 }
@@ -1744,7 +1982,7 @@ public class MainViewModel : ViewModelBase
 
         if (isInstallerExe)
         {
-            StatusMessage = "Загружен установщик обновления. Запуск...";
+            StatusMessage = Loc.GetString("Update.LaunchingInstaller", Loc.IsRussian ? "Загружен установщик обновления. Запуск..." : "Update installer downloaded. Launching...");
             Process.Start(new ProcessStartInfo
             {
                 FileName = tempPackagePath,
@@ -1755,7 +1993,7 @@ public class MainViewModel : ViewModelBase
             return;
         }
 
-        StatusMessage = "Пакет обновления загружен. Запуск программы обновления...";
+        StatusMessage = Loc.GetString("Update.LaunchingUpdater", Loc.IsRussian ? "Пакет обновления загружен. Запуск программы обновления..." : "Update package downloaded. Launching updater...");
 
         var curVer = GetCurrentAppVersion();
         var updaterExe = FindUpdaterExecutable();
@@ -1763,10 +2001,14 @@ public class MainViewModel : ViewModelBase
         if (!File.Exists(updaterExe))
         {
             ThemedMessageDialog.Show(
-                $"Пакет обновления успешно загружен:\n{tempPackagePath}\n\n" +
-                $"Программа установки SWSpec.Updater.exe не найдена по пути:\n{updaterExe}\n\n" +
-                "Вы можете обновить приложение вручную, распаковав архив в каталог программы.",
-                "Обновление SW-Specification",
+                Loc.Format(
+                    "Update.UpdaterMissingFmt",
+                    Loc.IsRussian
+                        ? "Пакет обновления успешно загружен:\n{0}\n\nПрограмма установки SWSpec.Updater.exe не найдена по пути:\n{1}\n\nВы можете обновить приложение вручную, распаковав архив в каталог программы."
+                        : "Update package downloaded successfully:\n{0}\n\nUpdater executable SWSpec.Updater.exe was not found at:\n{1}\n\nYou can update the application manually by extracting the archive into the application folder.",
+                    tempPackagePath,
+                    updaterExe),
+                Loc.GetString("Update.UpdaterTitle", Loc.IsRussian ? "Обновление SW-Specification" : "SW-Specification Update"),
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Info);
             return;
@@ -1816,9 +2058,10 @@ public class MainViewModel : ViewModelBase
                     });
                 }
             }
-            catch
+            catch (Exception ex)
             {
                 // Фоновая проверка не должна генерировать необработанных исключений
+                DiagnosticLog.Warn("Update", "Ошибка фоновой проверки обновлений при запуске.", ex);
             }
         });
     }
@@ -1887,8 +2130,9 @@ public class MainViewModel : ViewModelBase
             var stagedExe = Path.Combine(tempDir, "SWSpec.Updater.exe");
             return File.Exists(stagedExe) ? stagedExe : updaterExePath;
         }
-        catch
+        catch (Exception ex)
         {
+            DiagnosticLog.Warn("Update", $"Не удалось скопировать SWSpec.Updater.exe во временную папку ({updaterExePath}).", ex);
             return updaterExePath;
         }
     }

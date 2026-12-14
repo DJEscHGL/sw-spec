@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:vm="clr-namespace:SWSpec.UI.ViewModels"
+             xmlns:svc="clr-namespace:SWSpec.UI.Services"
              xmlns:controls="clr-namespace:SWSpec.UI.Controls"
              mc:Ignorable="d"
              d:DesignHeight="1000" d:DesignWidth="900"
@@ -30,19 +31,20 @@
                 Background="{DynamicResource Brush.WinUI.CardBackground}"
                 BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
                 BorderThickness="0,0,0,1"
-                Padding="8,6">
-            <DockPanel LastChildFill="False">
+                CornerRadius="7,7,0,0"
+                Padding="8,5">
+            <WrapPanel Orientation="Horizontal">
                 <!-- Page Navigation -->
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                <StackPanel Orientation="Horizontal" Margin="0,1,8,1">
                     <Button Style="{StaticResource Style.ToolbarButton}"
                             Command="{Binding FirstPageCommand}"
-                            ToolTip="Первый лист">
+                            ToolTip="{Binding [Viewer.FirstPage], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <TextBlock Text="«" FontWeight="Bold" FontSize="14" VerticalAlignment="Center" />
                     </Button>
 
                     <Button Style="{StaticResource Style.ToolbarButton}"
                             Command="{Binding PrevPageCommand}"
-                            ToolTip="Предыдущий лист (PageUp)">
+                            ToolTip="{Binding [Viewer.PrevPage], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Path Data="{StaticResource Icon.PrevPage}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
                     </Button>
 
@@ -62,13 +64,13 @@
 
                     <Button Style="{StaticResource Style.ToolbarButton}"
                             Command="{Binding NextPageCommand}"
-                            ToolTip="Следующий лист (PageDown)">
+                            ToolTip="{Binding [Viewer.NextPage], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Path Data="{StaticResource Icon.NextPage}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
                     </Button>
 
                     <Button Style="{StaticResource Style.ToolbarButton}"
                             Command="{Binding LastPageCommand}"
-                            ToolTip="Последний лист">
+                            ToolTip="{Binding [Viewer.LastPage], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <TextBlock Text="»" FontWeight="Bold" FontSize="14" VerticalAlignment="Center" />
                     </Button>
 
@@ -82,10 +84,11 @@
                 </StackPanel>
 
                 <!-- Zoom Controls -->
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                <StackPanel Orientation="Horizontal" Margin="0,1">
                     <Button Style="{StaticResource Style.ToolbarButton}"
                             Command="{Binding ZoomOutCommand}"
-                            ToolTip="Уменьшить (Ctrl + -)">
+                            Click="OnManualZoomClick"
+                            ToolTip="{Binding [Viewer.ZoomOut], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Path Data="{StaticResource Icon.ZoomOut}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
                     </Button>
 
@@ -106,31 +109,36 @@
 
                     <Button Style="{StaticResource Style.ToolbarButton}"
                             Command="{Binding ZoomInCommand}"
-                            ToolTip="Увеличить (Ctrl + +)">
+                            Click="OnManualZoomClick"
+                            ToolTip="{Binding [Viewer.ZoomIn], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Path Data="{StaticResource Icon.ZoomIn}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
                     </Button>
 
-                    <Rectangle Width="1" Height="18" Fill="{DynamicResource Brush.Surface.Border}" Margin="8,0" />
+                    <Rectangle Width="1" Height="18" Fill="{DynamicResource Brush.Surface.Border}" Margin="6,0" />
 
                     <Button Style="{StaticResource Style.ToolbarButton}"
                             Command="{Binding ResetZoomCommand}"
-                            ToolTip="Масштаб 1:1">
+                            Click="OnManualZoomClick"
+                            Padding="7,4"
+                            ToolTip="{Binding [Viewer.Zoom100], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <TextBlock Text="100%" FontSize="12" VerticalAlignment="Center" />
                     </Button>
 
                     <Button Style="{StaticResource Style.ToolbarButton}"
                             Click="OnFitToWidthClick"
-                            ToolTip="По ширине окна">
-                        <TextBlock Text="По ширине" FontSize="12" VerticalAlignment="Center" />
+                            Padding="7,4"
+                            ToolTip="{Binding [Viewer.FitWidthTip], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
+                        <TextBlock Text="{Binding [Viewer.FitWidthBtn], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" FontSize="12" VerticalAlignment="Center" />
                     </Button>
 
                     <Button Style="{StaticResource Style.ToolbarButton}"
                             Click="OnFitToPageClick"
-                            ToolTip="Страница целиком">
-                        <TextBlock Text="Вписать" FontSize="12" VerticalAlignment="Center" />
+                            Padding="7,4"
+                            ToolTip="{Binding [Viewer.FitPageTip], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
+                        <TextBlock Text="{Binding [Viewer.FitPageBtn], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" FontSize="12" VerticalAlignment="Center" />
                     </Button>
                 </StackPanel>
-            </DockPanel>
+            </WrapPanel>
         </Border>
 
         <!-- Native DirectX Vector Sheet Preview Area (A4 210x297 mm, zero rasterization 25%..400%) -->

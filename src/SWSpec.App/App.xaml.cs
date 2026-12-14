@@ -9,6 +9,7 @@ using System.Windows;
 using Microsoft.Win32;
 using SWSpec.App.Services;
 using SWSpec.App.Views;
+using SWSpec.Core.Services;
 using SWSpec.SolidWorks;
 using SWSpec.UI.Services;
 using SWSpec.UI.ViewModels;
@@ -72,8 +73,23 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        var appArgs = e.Args ?? Array.Empty<string>();
+        DiagnosticLog.Info("App", $"Запуск SW-Specification v{MainViewModel.GetCurrentAppVersion()}, args=[{string.Join(" ", appArgs)}]");
+
+        AppDomain.CurrentDomain.UnhandledException += (_, domainArgs) =>
+        {
+            DiagnosticLog.Error("AppDomain", $"Критическое необработанное исключение (IsTerminating={domainArgs.IsTerminating}).", domainArgs.ExceptionObject as Exception);
+        };
+
+        TaskScheduler.UnobservedTaskException += (_, taskArgs) =>
+        {
+            DiagnosticLog.Error("TaskScheduler", "Необработанное исключение в фоновой задаче.", taskArgs.Exception);
+            taskArgs.SetObserved();
+        };
+
         DispatcherUnhandledException += (_, args) =>
         {
+            DiagnosticLog.Error("Dispatcher", "Необработанное исключение UI-потока.", args.Exception);
             args.Handled = true;
             try
             {
@@ -83,8 +99,9 @@ public partial class App : Application
                     ThemedMessageButtons.Ok,
                     ThemedMessageKind.Error);
             }
-            catch
+            catch (Exception dialogEx)
             {
+                DiagnosticLog.Error("Dispatcher", "Сбой показа ThemedMessageDialog при обработке исключения.", dialogEx);
                 MessageBox.Show(
                     $"Произошла непредвиденная ошибка:\n{args.Exception.Message}",
                     "SW-Specification",
@@ -94,7 +111,7 @@ public partial class App : Application
         };
 
         ThemeManager.Instance.SetTheme(AppTheme.Dark);
-        var args = e.Args ?? Array.Empty<string>();
+        var args = appArgs;
 
         if (HasFlag(args, "--logs") || HasFlag(args, "/logs") || HasFlag(args, "-logs") || HasFlag(args, "--log"))
         {
@@ -285,7 +302,10 @@ public partial class App : Application
                 return true;
             }, IntPtr.Zero);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Warn("App", "Ошибка перечисления окон (EnumWindows) при поиске запущенного экземпляра.", ex);
+        }
 
         return foundHwnd;
     }
@@ -318,7 +338,10 @@ public partial class App : Application
                 SetForegroundWindow(hWnd);
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Warn("App", "Не удалось активировать уже открытое окно SW-Specification.", ex);
+        }
     }
 
     private static void WriteIpcCommand(string action, string targetPath)
@@ -349,7 +372,10 @@ public partial class App : Application
                 try { if (File.Exists(tmpFile)) File.Delete(tmpFile); } catch { }
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Warn("App", $"Ошибка записи IPC-команды '{action}'.", ex);
+        }
     }
 
     private static void ShowDiagnosticLogs()
@@ -422,6 +448,9 @@ public partial class App : Application
             }
             SHChangeNotify(0x08000000, 0x0000, IntPtr.Zero, IntPtr.Zero);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Warn("App", "Не удалось зарегистрировать ассоциацию файлов .swspec в HKCU.", ex);
+        }
     }
 }

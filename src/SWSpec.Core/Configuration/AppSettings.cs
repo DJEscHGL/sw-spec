@@ -26,6 +26,7 @@ public sealed class GeneralSettings
     public string FontPath { get; set; } = "Fonts/GOST-TypeA.ttf";
     public double FontSize { get; set; } = 12.0;
     public string ActiveProfileName { get; set; } = "default";
+    public bool SplitViewTableAndPreview { get; set; } = false;
 }
 
 /// <summary>

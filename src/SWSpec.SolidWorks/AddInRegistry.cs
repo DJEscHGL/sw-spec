@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using Microsoft.Win32;
+using SWSpec.Core.Services;
 
 namespace SWSpec.SolidWorks;
 
@@ -141,17 +142,22 @@ public static class AddInRegistry
                         progIdKey?.SetValue(string.Empty, "{" + AddInGuid + "}");
                     }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    DiagnosticLog.Warn("AddInRegistry", $"Не удалось записать ключи COM-надстройки в куст {hive}.", ex);
+                }
             }
 
             RegisterHive(RegistryHive.CurrentUser);
             RegisterHive(RegistryHive.LocalMachine);
 
             message = $"Надстройка '{title}' успешно зарегистрирована в SolidWorks.";
+            DiagnosticLog.Info("AddInRegistry", message);
             return true;
         }
         catch (Exception ex)
         {
+            DiagnosticLog.Error("AddInRegistry", "Критическая ошибка регистрации COM-надстройки.", ex);
             message = $"Ошибка регистрации надстройки: {ex.Message}";
             return false;
         }
@@ -187,13 +193,18 @@ public static class AddInRegistry
                 using var baseHklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
                 baseHklm.DeleteSubKeyTree(SwAddInsKeyPath, false);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Warn("AddInRegistry", "Не удалось удалить ветку COM-надстройки из HKLM (возможна нехватка прав администратора).", ex);
+            }
 
             message = "Надстройка SW-Specification успешно разрегистрирована.";
+            DiagnosticLog.Info("AddInRegistry", message);
             return true;
         }
         catch (Exception ex)
         {
+            DiagnosticLog.Error("AddInRegistry", "Ошибка разрегистрации COM-надстройки.", ex);
             message = $"Ошибка разрегистрации: {ex.Message}";
             return false;
         }

@@ -6,6 +6,7 @@ using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 using SolidWorks.Interop.swpublished;
 using SWSpec.AddIn.UI;
+using SWSpec.Core.Services;
 using SWSpec.SolidWorks;
 
 namespace SWSpec.AddIn;
@@ -64,11 +65,13 @@ public class SwAddin : ISwAddin
                 try { _iSwApp.SetAddinCallbackInfo(0, this, _addinCookie); } catch { }
             }
             RegisterMenu(_iSwApp, _addinCookie);
+            DiagnosticLog.Info("SwAddin", "COM-надстройка SWSpec подключена к SolidWorks.", DiagnosticLog.AddInLogFileName);
 
             return true;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            DiagnosticLog.Error("SwAddin", "Ошибка подключения COM-надстройки к SolidWorks.", ex, DiagnosticLog.AddInLogFileName);
             return false;
         }
     }
@@ -101,8 +104,9 @@ public class SwAddin : ISwAddin
 
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            DiagnosticLog.Warn("SwAddin", "Ошибка выгрузки COM-надстройки SolidWorks в DisconnectFromSW.", ex, DiagnosticLog.AddInLogFileName);
             return false;
         }
     }
@@ -120,6 +124,7 @@ public class SwAddin : ISwAddin
         }
         catch (Exception ex)
         {
+            DiagnosticLog.Error("SwAddin", "Ошибка открытия спецификации из меню SolidWorks.", ex, DiagnosticLog.AddInLogFileName);
             MessageBox.Show(
                 $"Ошибка открытия спецификации: {ex.Message}",
                 "SW-Спецификация",
@@ -139,6 +144,7 @@ public class SwAddin : ISwAddin
         }
         catch (Exception ex)
         {
+            DiagnosticLog.Error("SwAddin", "Ошибка синхронизации свойств из меню SolidWorks.", ex, DiagnosticLog.AddInLogFileName);
             MessageBox.Show(
                 $"Ошибка синхронизации: {ex.Message}",
                 "SW-Спецификация",
@@ -175,6 +181,7 @@ public class SwAddin : ISwAddin
         }
         catch (Exception ex)
         {
+            DiagnosticLog.Error("SwAddin", "Ошибка расстановки позиций в чертеже SolidWorks.", ex, DiagnosticLog.AddInLogFileName);
             MessageBox.Show(
                 $"Ошибка расстановки позиций: {ex.Message}",
                 "SW-Спецификация",
@@ -200,6 +207,7 @@ public class SwAddin : ISwAddin
         }
         catch (Exception ex)
         {
+            DiagnosticLog.Error("SwAddin", "Ошибка открытия настроек из меню SolidWorks.", ex, DiagnosticLog.AddInLogFileName);
             MessageBox.Show(
                 $"Ошибка открытия настроек: {ex.Message}",
                 "SW-Спецификация",

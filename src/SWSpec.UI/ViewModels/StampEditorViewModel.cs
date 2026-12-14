@@ -3,6 +3,8 @@ using System.Collections.ObjectModel;
 using System.Windows.Input;
 using SWSpec.Core.Configuration;
 using SWSpec.Core.Models;
+using SWSpec.Core.Services;
+using SWSpec.UI.Services;
 
 namespace SWSpec.UI.ViewModels;
 
@@ -108,10 +110,11 @@ public sealed class StampEditorViewModel : ViewModelBase
             return;
         }
 
+        var loc = LocalizationManager.Instance;
         var profile = _configManager.LoadProfile(SelectedProfileName);
         profile.ApplyTo(_stamp, overwriteExisting: true);
         RaiseAllStampPropertiesChanged();
-        StatusMessage = $"Применен профиль «{profile.ProfileName}»";
+        StatusMessage = loc.Format("StampEditor.StatusProfileAppliedFmt", loc.IsRussian ? "Применен профиль «{0}»" : "Applied profile \"{0}\"", profile.ProfileName);
     }
 
     private void ExecuteSaveAsProfile()
@@ -121,17 +124,18 @@ public sealed class StampEditorViewModel : ViewModelBase
             return;
         }
 
+        var loc = LocalizationManager.Instance;
         var targetName = string.IsNullOrWhiteSpace(NewProfileName) ? SelectedProfileName : NewProfileName.Trim();
         if (string.IsNullOrWhiteSpace(targetName) || string.Equals(targetName, "default", StringComparison.OrdinalIgnoreCase))
         {
-            StatusMessage = "Укажите имя пользовательского профиля (профиль 'default' защищен как White-Label).";
+            StatusMessage = loc.GetString("StampEditor.StatusDefaultProtected", loc.IsRussian ? "Укажите имя пользовательского профиля (профиль 'default' защищен как White-Label)." : "Enter a custom profile name ('default' is protected as White-Label).");
             return;
         }
 
         var profile = new StampProfile
         {
             ProfileName = targetName,
-            Description = $"Пользовательский профиль основной надписи ({targetName})",
+            Description = loc.Format("StampEditor.ProfileCustomDescFmt", loc.IsRussian ? "Пользовательский профиль основной надписи ({0})" : "Custom title block profile ({0})", targetName),
             Stamp = new StampProfileData
             {
                 DevelopedBy   = _stamp.DevelopedBy,
@@ -147,11 +151,19 @@ public sealed class StampEditorViewModel : ViewModelBase
             }
         };
 
-        _configManager.SaveProfile(profile);
-        LoadAvailableProfiles();
-        SelectedProfileName = profile.ProfileName;
-        NewProfileName = string.Empty;
-        StatusMessage = $"Профиль «{profile.ProfileName}» сохранен в config/profiles/";
+        try
+        {
+            _configManager.SaveProfile(profile);
+            LoadAvailableProfiles();
+            SelectedProfileName = profile.ProfileName;
+            NewProfileName = string.Empty;
+            StatusMessage = loc.Format("StampEditor.StatusProfileSavedFmt", loc.IsRussian ? "Профиль «{0}» сохранен." : "Profile \"{0}\" saved.", profile.ProfileName);
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Error("StampEditor", $"Ошибка сохранения профиля основной надписи «{profile.ProfileName}».", ex);
+            StatusMessage = loc.Format("StampEditor.StatusProfileSaveErrFmt", loc.IsRussian ? "Ошибка сохранения профиля «{0}»: {1}" : "Failed to save profile \"{0}\": {1}", profile.ProfileName, ex.Message);
+        }
     }
 
     private void ExecuteClearPersonalFields()
@@ -164,7 +176,8 @@ public sealed class StampEditorViewModel : ViewModelBase
         _stamp.Organization = string.Empty;
         _stamp.Department = string.Empty;
         RaiseAllStampPropertiesChanged();
-        StatusMessage = "Персональные и организационные поля очищены.";
+        var loc = LocalizationManager.Instance;
+        StatusMessage = loc.GetString("StampEditor.StatusNamesCleared", loc.IsRussian ? "Персональные и организационные поля очищены." : "Personal and organization fields cleared.");
     }
 
     private void RaiseAllStampPropertiesChanged()

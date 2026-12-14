@@ -4,6 +4,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:vm="clr-namespace:SWSpec.UI.ViewModels"
+             xmlns:svc="clr-namespace:SWSpec.UI.Services"
              mc:Ignorable="d"
              d:DesignHeight="600" d:DesignWidth="900"
              d:DataContext="{d:DesignInstance Type=vm:TableEditorViewModel}">
@@ -16,54 +17,54 @@
 
             <!-- ContextMenu for Table Rows -->
             <ContextMenu x:Key="RowContextMenu">
-                <MenuItem Header="Вставить строку ниже" Command="{Binding DataContext.InsertRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                <MenuItem Header="{Binding [ContextMenu.InsertRow], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.InsertRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
                     <MenuItem.Icon>
                         <Path Data="{StaticResource Icon.AddRow}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="Дублировать строку (Ctrl+D)" Command="{Binding DataContext.DuplicateRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                <MenuItem Header="Добавить раздел ЕСКД">
-                    <MenuItem Header="Документация" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Documentation" />
-                    <MenuItem Header="Комплексы" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Complexes" />
-                    <MenuItem Header="Сборочные единицы" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="AssemblyUnits" />
-                    <MenuItem Header="Детали" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Parts" />
-                    <MenuItem Header="Стандартные изделия" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="StandardProducts" />
-                    <MenuItem Header="Прочие изделия" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="OtherProducts" />
-                    <MenuItem Header="Материалы" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Materials" />
-                    <MenuItem Header="Комплекты" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Kits" />
+                <MenuItem Header="{Binding [ContextMenu.DuplicateRow], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.DuplicateRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <MenuItem Header="{Binding [ContextMenu.AddSection], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
+                    <MenuItem Header="{Binding [ContextMenu.SecDocumentation], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Documentation" />
+                    <MenuItem Header="{Binding [ContextMenu.SecComplexes], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Complexes" />
+                    <MenuItem Header="{Binding [ContextMenu.SecAssemblyUnits], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="AssemblyUnits" />
+                    <MenuItem Header="{Binding [ContextMenu.SecParts], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Parts" />
+                    <MenuItem Header="{Binding [ContextMenu.SecStandardProducts], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="StandardProducts" />
+                    <MenuItem Header="{Binding [ContextMenu.SecOtherProducts], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="OtherProducts" />
+                    <MenuItem Header="{Binding [ContextMenu.SecMaterials], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Materials" />
+                    <MenuItem Header="{Binding [ContextMenu.SecKits], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Kits" />
                 </MenuItem>
-                <MenuItem Header="Вставить пустую строку" Command="{Binding DataContext.AddBlankRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                <MenuItem Header="Вставить резервную строку" Command="{Binding DataContext.AddReserveRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <MenuItem Header="{Binding [ContextMenu.InsertBlank], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddBlankRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <MenuItem Header="{Binding [ContextMenu.InsertReserve], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddReserveRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                 <Separator />
-                <MenuItem Header="Заблокировать / разблокировать строку (от автоудаления)" Command="{Binding DataContext.ToggleRowLockCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                <MenuItem Header="Фиксировать / разблокировать позицию" Command="{Binding DataContext.TogglePositionLockCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <MenuItem Header="{Binding [ContextMenu.ToggleRowLock], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.ToggleRowLockCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <MenuItem Header="{Binding [ContextMenu.TogglePosLock], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.TogglePositionLockCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                 <Separator />
-                <MenuItem Header="Переместить вверх (Alt+↑)" Command="{Binding DataContext.MoveRowUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                <MenuItem Header="{Binding [ContextMenu.MoveUp], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.MoveRowUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
                     <MenuItem.Icon>
                         <Path Data="{StaticResource Icon.ArrowUp}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="Переместить вниз (Alt+↓)" Command="{Binding DataContext.MoveRowDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                <MenuItem Header="{Binding [ContextMenu.MoveDown], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.MoveRowDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
                     <MenuItem.Icon>
                         <Path Data="{StaticResource Icon.ArrowDown}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
                 </MenuItem>
                 <Separator />
-                <MenuItem Header="Сортировка → Нумерация → Перенос" Command="{Binding DataContext.FormatSpecificationCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                <MenuItem Header="{Binding [ContextMenu.FormatAll], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.FormatSpecificationCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
                     <MenuItem.Icon>
                         <Path Data="{StaticResource Icon.NumberedList}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="Заполнить свойства из имени файла" Command="{Binding DataContext.ApplyFileNameAsPropertiesCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                <MenuItem Header="{Binding [ContextMenu.FileNameAsProp], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.ApplyFileNameAsPropertiesCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
                     <MenuItem.Icon>
                         <Path Data="{StaticResource Icon.Toolbar.FileNameAsProp}" Stroke="{DynamicResource Brush.Text.Primary}" StrokeThickness="1.7" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
                 </MenuItem>
                 <Separator />
-                <MenuItem Header="Отменить (Ctrl+Z)" Command="{Binding DataContext.UndoCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                <MenuItem Header="Повторить (Ctrl+Y)" Command="{Binding DataContext.RedoCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <MenuItem Header="{Binding [ContextMenu.Undo], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.UndoCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <MenuItem Header="{Binding [ContextMenu.Redo], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.RedoCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                 <Separator />
-                <MenuItem Header="Удалить строку" Command="{Binding DataContext.DeleteRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                <MenuItem Header="{Binding [ContextMenu.DeleteRow], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.DeleteRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
                     <MenuItem.Icon>
                         <Path Data="{StaticResource Icon.Trash}" Fill="{DynamicResource Brush.Danger}" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
@@ -81,7 +82,7 @@
         </Grid.RowDefinitions>
 
         <!-- Locked 1:1 Fixed-Width Specification DataGrid (26 Lock + 36 RowNum + 769 GOST = 831 + auto scrollbar) -->
-        <Grid Grid.Row="0" Background="{DynamicResource Brush.Window.Background}">
+        <Grid Grid.Row="0" Background="Transparent" Margin="4,4,4,0">
             <DataGrid x:Name="SpecGrid"
                       ItemsSource="{Binding Rows}"
                       SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
@@ -90,7 +91,7 @@
                       BeginningEdit="OnSpecGridBeginningEdit"
                       Style="{StaticResource Style.SpecificationDataGrid}"
                       HorizontalAlignment="Left"
-                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                      ScrollViewer.HorizontalScrollBarVisibility="Auto"
                       CanUserResizeColumns="False"
                       CanUserReorderColumns="False"
                       CanUserSortColumns="False"
@@ -136,7 +137,7 @@
                             <Path Data="M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z"
                                   Fill="{DynamicResource Brush.Text.Secondary}"
                                   Width="11" Height="11" Stretch="Uniform"
-                                  ToolTip="Блокировка строки от автоудаления" />
+                                  ToolTip="{Binding [Table.LockHeaderTip], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" />
                         </DataGridTemplateColumn.Header>
                         <DataGridTemplateColumn.CellStyle>
                             <Style TargetType="DataGridCell">
@@ -170,11 +171,13 @@
                                         Height="20"
                                         Cursor="Hand"
                                         FocusVisualStyle="{x:Null}"
-                                        ToolTip="Заблокировать / разблокировать строку от автоудаления">
+                                        ToolTip="{Binding [Table.LockRowTip], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                                     <Button.Template>
                                         <ControlTemplate TargetType="Button">
                                             <Border x:Name="LockBtnBorder"
                                                     Background="Transparent"
+                                                    BorderBrush="Transparent"
+                                                    BorderThickness="1.5"
                                                     CornerRadius="4"
                                                     SnapsToDevicePixels="True">
                                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -182,9 +185,11 @@
                                             <ControlTemplate.Triggers>
                                                 <Trigger Property="IsMouseOver" Value="True">
                                                     <Setter TargetName="LockBtnBorder" Property="Background" Value="{DynamicResource Brush.Button.Hover}" />
+                                                    <Setter TargetName="LockBtnBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
                                                 </Trigger>
                                                 <Trigger Property="IsPressed" Value="True">
                                                     <Setter TargetName="LockBtnBorder" Property="Background" Value="{DynamicResource Brush.Table.RowSelected}" />
+                                                    <Setter TargetName="LockBtnBorder" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
                                                 </Trigger>
                                             </ControlTemplate.Triggers>
                                         </ControlTemplate>
@@ -215,7 +220,7 @@
                     </DataGridTemplateColumn>
 
                     <!-- Row Number Column: Стр. (Width=36) -->
-                    <DataGridTextColumn Header="Стр."
+                    <DataGridTextColumn Header="{Binding [Table.ColRowNum], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                                         Binding="{Binding RowNumber}"
                                         IsReadOnly="True"
                                         Width="36">
@@ -258,7 +263,7 @@
                     </DataGridTextColumn>
 
                     <!-- Графа 1: Формат (Width=46) -->
-                    <DataGridTextColumn Header="Формат"
+                    <DataGridTextColumn Header="{Binding [Table.ColFormat], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                                         Binding="{Binding Format, UpdateSourceTrigger=PropertyChanged}"
                                         Width="46">
                         <DataGridTextColumn.ElementStyle>
@@ -270,7 +275,7 @@
                     </DataGridTextColumn>
 
                     <!-- Графа 2: Зона (Width=36) -->
-                    <DataGridTextColumn Header="Зона"
+                    <DataGridTextColumn Header="{Binding [Table.ColZone], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                                         Binding="{Binding Zone, UpdateSourceTrigger=PropertyChanged}"
                                         Width="36">
                         <DataGridTextColumn.ElementStyle>
@@ -282,7 +287,7 @@
                     </DataGridTextColumn>
 
                     <!-- Графа 3: Поз. (Width=38) -->
-                    <DataGridTextColumn Header="Поз."
+                    <DataGridTextColumn Header="{Binding [Table.ColPos], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                                         Binding="{Binding Position, UpdateSourceTrigger=PropertyChanged}"
                                         Width="38">
                         <DataGridTextColumn.ElementStyle>
@@ -295,7 +300,7 @@
                     </DataGridTextColumn>
 
                     <!-- Графа 4: Обозначение (Width=262) -->
-                    <DataGridTextColumn Header="Обозначение"
+                    <DataGridTextColumn Header="{Binding [Table.ColDesignation], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                                         Binding="{Binding Designation, UpdateSourceTrigger=PropertyChanged}"
                                         Width="262">
                         <DataGridTextColumn.ElementStyle>
@@ -307,7 +312,7 @@
                     </DataGridTextColumn>
 
                     <!-- Графа 5: Наименование (Width=266) -->
-                    <DataGridTextColumn Header="Наименование"
+                    <DataGridTextColumn Header="{Binding [Table.ColName], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                                         Binding="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
                                         Width="266">
                         <DataGridTextColumn.ElementStyle>
@@ -327,7 +332,7 @@
                     </DataGridTextColumn>
 
                     <!-- Графа 6: Кол. (Width=38) -->
-                    <DataGridTextColumn Header="Кол."
+                    <DataGridTextColumn Header="{Binding [Table.ColQty], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                                         Binding="{Binding Quantity, UpdateSourceTrigger=PropertyChanged}"
                                         Width="38">
                         <DataGridTextColumn.ElementStyle>
@@ -339,7 +344,7 @@
                     </DataGridTextColumn>
 
                     <!-- Графа 7: Примечание (Width=83, two-line header) -->
-                    <DataGridTextColumn Header="Приме-&#x0a;чание"
+                    <DataGridTextColumn Header="{Binding [Table.ColNoteTwoLine], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                                         Binding="{Binding Note, UpdateSourceTrigger=PropertyChanged}"
                                         Width="83">
                         <DataGridTextColumn.ElementStyle>
@@ -360,7 +365,7 @@
                 BorderThickness="0,1,0,0"
                 CornerRadius="0,0,7,7"
                 Padding="12,6">
-            <TextBlock Text="Двойной клик по ячейке для редактирования"
+            <TextBlock Text="{Binding [Table.FooterHint], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                        Foreground="{DynamicResource Brush.Text.Muted}"
                        FontSize="11"
                        VerticalAlignment="Center" />

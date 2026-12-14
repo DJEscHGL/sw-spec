@@ -8,6 +8,8 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using SWSpec.App.Services;
 using SWSpec.Core.Models;
+using SWSpec.Core.Services;
+using SWSpec.UI.Controls;
 using SWSpec.UI.Services;
 using SWSpec.UI.ViewModels;
 using SWSpec.UI.Views;
@@ -22,6 +24,13 @@ public partial class MainWindow : Window
     private readonly App.StartupAction? _startupAction;
     private readonly DispatcherTimer _ipcTimer;
     private readonly string _ipcFilePath;
+    private readonly SpecificationDataGrid _specDataGridControl;
+    private readonly SpecificationSheetViewer _sheetViewerControl;
+
+    /// <summary>
+    /// Экземпляр табличного редактора спецификации в текущей рабочей области.
+    /// </summary>
+    public SpecificationDataGrid SpecDataGridControl => _specDataGridControl;
 
     public MainWindow() : this(null)
     {
@@ -30,6 +39,8 @@ public partial class MainWindow : Window
     public MainWindow(App.StartupAction? startupAction)
     {
         InitializeComponent();
+        _specDataGridControl = new SpecificationDataGrid();
+        _sheetViewerControl = new SpecificationSheetViewer();
         _startupAction = startupAction;
         _ipcFilePath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -57,10 +68,44 @@ public partial class MainWindow : Window
             vm.EditStampRequested += OnEditStampRequested;
             vm.ScrollToRowRequested += OnScrollToRowRequested;
             vm.SelectConfigurationsRequested += OnSelectConfigurationsRequested;
+            vm.PropertyChanged += OnMainViewModelPropertyChanged;
         }
+
+        UpdateWorkspaceLayout();
 
         _ipcTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         _ipcTimer.Tick += async (_, _) => await PollIpcCommandAsync().ConfigureAwait(true);
+    }
+
+    private void OnMainViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(MainViewModel.IsSplitViewEnabled))
+        {
+            UpdateWorkspaceLayout();
+        }
+    }
+
+    private void UpdateWorkspaceLayout()
+    {
+        var isSplit = (DataContext as MainViewModel)?.IsSplitViewEnabled == true;
+        WorkspaceTabControl.Visibility = isSplit ? Visibility.Collapsed : Visibility.Visible;
+        SplitWorkspaceGrid.Visibility = isSplit ? Visibility.Visible : Visibility.Collapsed;
+
+        // Освобождаем прежний хост перед переносом живого контрола в новый контейнер
+        if (isSplit)
+        {
+            TabEditorHost.Content = null;
+            TabPreviewHost.Content = null;
+            SplitEditorHost.Content = _specDataGridControl;
+            SplitPreviewHost.Content = _sheetViewerControl;
+        }
+        else
+        {
+            SplitEditorHost.Content = null;
+            SplitPreviewHost.Content = null;
+            TabEditorHost.Content = _specDataGridControl;
+            TabPreviewHost.Content = _sheetViewerControl;
+        }
     }
 
     private async void OnWindowLoaded(object sender, RoutedEventArgs e)
@@ -91,8 +136,9 @@ public partial class MainWindow : Window
             raw = File.ReadAllText(_ipcFilePath);
             File.Delete(_ipcFilePath);
         }
-        catch
+        catch (Exception ex)
         {
+            DiagnosticLog.Warn("MainWindow", "Не удалось прочитать файл IPC-команды.", ex);
             return;
         }
 
@@ -120,7 +166,10 @@ public partial class MainWindow : Window
 
             await HandleCommandActionAsync(action, targetPath).ConfigureAwait(true);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Error("MainWindow", "Ошибка обработки входящей IPC-команды.", ex);
+        }
     }
 
     private async Task HandleCommandActionAsync(string action, string targetPath)
@@ -183,6 +232,8 @@ public partial class MainWindow : Window
         {
             vm.ApplyEditedStamp(dialog.ViewModel.GetEditedStamp());
         }
+
+        vm.RefreshStampProfiles();
     }
 
     private void OnScrollToRowRequested(object? sender, SpecificationRowViewModel row)

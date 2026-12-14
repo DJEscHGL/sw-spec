@@ -9,6 +9,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using SWSpec.Core.Configuration;
+using SWSpec.Core.Services;
 
 namespace SWSpec.UI.Services;
 
@@ -110,7 +111,10 @@ public sealed class ThemeManager
             var json = JsonSerializer.Serialize(sample, JsonOptions);
             File.WriteAllText(templatePath, json, new UTF8Encoding(false));
         }
-        catch { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Warn("ThemeManager", $"Не удалось записать шаблон пользовательской темы '{templatePath}'.", ex);
+        }
     }
 
     /// <summary>
@@ -160,9 +164,10 @@ public sealed class ThemeManager
                         result.Add(def);
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
                     // Некорректный JSON пользовательской темы не должен ломать приложение
+                    DiagnosticLog.Warn("ThemeManager", $"Некорректный JSON-файл темы '{file}'.", ex);
                 }
             }
         }
@@ -245,9 +250,10 @@ public sealed class ThemeManager
                 dict[kv.Key] = brush;
                 explicitKeys.Add(kv.Key);
             }
-            catch
+            catch (Exception ex)
             {
                 // Некорректный hex-код цвета пропускаем, остаётся базовый или производный цвет
+                DiagnosticLog.Warn("ThemeManager", $"Некорректный цвет '{kv.Key}={kv.Value}' в теме '{match.Name}'.", ex);
             }
         }
 
@@ -542,7 +548,10 @@ public sealed class ThemeManager
                 return useLight > 0 ? AppTheme.Light : AppTheme.Dark;
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Warn("ThemeManager", "Не удалось определить системную тему Windows из реестра; выбрана тёмная тема по умолчанию.", ex);
+        }
 
         return AppTheme.Dark;
     }

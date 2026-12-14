@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Windows;
 using SWSpec.Core.Configuration;
+using SWSpec.Core.Services;
 using SWSpec.UI.Services;
 using SWSpec.UI.ViewModels;
 
@@ -12,6 +13,9 @@ namespace SWSpec.App.Views;
 public partial class SettingsWindow : Window
 {
     private bool _isInitializing = true;
+    private string? _lastUpdateStatusKey;
+    private string? _lastUpdateStatusFallback;
+    private object? _lastUpdateStatusArg;
 
     public SettingsWindow()
     {
@@ -43,24 +47,48 @@ public partial class SettingsWindow : Window
         RadioLangEn.IsChecked = string.Equals(currentLang, "en-US", StringComparison.OrdinalIgnoreCase);
         RadioLangRu.IsChecked = !RadioLangEn.IsChecked;
 
-        var cfgMgr = OwnerViewModel?.ConfigManager;
+        var vm = OwnerViewModel;
+        bool splitView = vm?.IsSplitViewEnabled ?? false;
+        var cfgMgr = vm?.ConfigManager;
         if (cfgMgr != null)
         {
             try
             {
                 var settings = cfgMgr.LoadSettings();
                 ChkAutoUpdates.IsChecked = settings.Updates.AutoCheckOnStartup;
+                splitView = vm != null ? vm.IsSplitViewEnabled : settings.General.SplitViewTableAndPreview;
             }
-            catch { }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Warn("SettingsWindow", "Не удалось загрузить настройки при открытии окна.", ex);
+            }
         }
 
-        var vm = OwnerViewModel;
+        ChkSplitView.IsChecked = splitView;
+
         if (vm?.IsUpdateBannerVisible == true && vm.AvailableUpdateResult?.IsUpdateAvailable == true)
         {
-            TxtUpdateStatus.Visibility = Visibility.Visible;
-            TxtUpdateStatus.Text = $"Доступна новая версия: v{vm.AvailableUpdateResult.LatestVersion}";
+            SetUpdateStatus("Settings.UpdateAvailableFmt", "Доступна новая версия: v{0}", vm.AvailableUpdateResult.LatestVersion);
             BtnInstallUpdate.Visibility = Visibility.Visible;
         }
+    }
+
+    private void SetUpdateStatus(string key, string fallback, object? arg = null)
+    {
+        _lastUpdateStatusKey = key;
+        _lastUpdateStatusFallback = fallback;
+        _lastUpdateStatusArg = arg;
+        TxtUpdateStatus.Visibility = Visibility.Visible;
+        ApplyUpdateStatusText();
+    }
+
+    private void ApplyUpdateStatusText()
+    {
+        if (string.IsNullOrWhiteSpace(_lastUpdateStatusKey)) return;
+        var loc = LocalizationManager.Instance;
+        TxtUpdateStatus.Text = _lastUpdateStatusArg != null
+            ? loc.Format(_lastUpdateStatusKey, _lastUpdateStatusFallback ?? string.Empty, _lastUpdateStatusArg)
+            : loc.GetString(_lastUpdateStatusKey, _lastUpdateStatusFallback ?? string.Empty);
     }
 
     private void SavePersistentSettings()
@@ -74,6 +102,7 @@ public partial class SettingsWindow : Window
             var settings = cfgMgr.LoadSettings();
             settings.General.Theme = ThemeManager.Instance.CurrentThemeName;
             settings.General.Language = LocalizationManager.Instance.CurrentLanguage;
+            settings.General.SplitViewTableAndPreview = ChkSplitView.IsChecked == true;
             if (!string.IsNullOrWhiteSpace(vm?.SelectedStampProfileName))
             {
                 settings.General.ActiveProfileName = vm.SelectedStampProfileName;
@@ -81,7 +110,10 @@ public partial class SettingsWindow : Window
             settings.Updates.AutoCheckOnStartup = ChkAutoUpdates.IsChecked == true;
             cfgMgr.SaveSettings(settings);
         }
-        catch { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Error("SettingsWindow", "Ошибка сохранения пользовательских настроек.", ex);
+        }
     }
 
     private void ApplyLocalizedText()
@@ -94,15 +126,24 @@ public partial class SettingsWindow : Window
         TxtAppearanceSection.Text = loc.GetString("Settings.AppearanceSection", "Оформление");
         TxtThemeLabel.Text = loc.GetString("Settings.ThemeLabel", "Цветовая тема интерфейса и пользовательские палитры");
         BtnOpenThemesFolder.Content = loc.GetString("Settings.ThemesFolder", "Папка тем");
+        BtnOpenThemesFolder.ToolTip = loc.GetString("Settings.ThemesFolderTip", "Открыть папку пользовательских JSON-тем");
         TxtLanguageLabel.Text = loc.GetString("Settings.LanguageLabel", "Язык интерфейса");
+        TxtLanguageHint.Text = loc.GetString("Settings.LanguageHint", "Локализация заголовков, меню и уведомлений");
         RadioLangRu.Content = loc.GetString("Settings.LangRu", "Русский");
         RadioLangEn.Content = loc.GetString("Settings.LangEn", "English");
+        TxtStampProfileHeader.Text = loc.GetString("Settings.StampProfileHeader", "Шаблон штампа по умолчанию");
+        TxtStampProfileHint.Text = loc.GetString("Settings.StampProfileHint", "Автозаполнение подписантов и организации");
+        BtnEditStampProfile.Content = loc.GetString("Settings.EditStampProfile", "Настроить");
+        TxtSplitViewHeader.Text = loc.GetString("Settings.SplitViewHeader", "Параллельная рабочая область");
+        TxtSplitViewHint.Text = loc.GetString("Settings.SplitViewHint", "Показывать табличный редактор и предпросмотр 1:1 рядом в одном окне");
         TxtUpdatesSection.Text = loc.GetString("Settings.UpdatesSection", "Автоматическая проверка обновлений");
-        TxtCurrentVersion.Text = string.Format(loc.GetString("Settings.CurrentVersionFmt", "Текущая версия: v{0}"), ver);
         TxtAutoUpdatesLabel.Text = loc.GetString("Settings.AutoCheckUpdates", "Проверять обновления при запуске программы");
+        TxtVersionSection.Text = loc.GetString("Settings.VersionSection", "Версия программы");
+        TxtCurrentVersion.Text = string.Format(loc.GetString("Settings.CurrentVersionFmt", "Текущая версия: v{0}"), ver);
         TxtCheckUpdates.Text = loc.GetString("Settings.CheckNow", "Проверить обновления");
         BtnInstallUpdate.Content = loc.GetString("Settings.InstallUpdate", "Установить");
         BtnClose.Content = loc.GetString("Settings.Close", "Закрыть");
+        ApplyUpdateStatusText();
     }
 
     private void OnThemeSelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
@@ -128,7 +169,23 @@ public partial class SettingsWindow : Window
                 UseShellExecute = true
             });
         }
-        catch { }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Error("SettingsWindow", "Не удалось открыть папку пользовательских тем.", ex);
+        }
+    }
+
+    private void OnSplitViewChanged(object sender, RoutedEventArgs e)
+    {
+        if (_isInitializing) return;
+
+        var enabled = ChkSplitView.IsChecked == true;
+        if (OwnerViewModel != null)
+        {
+            OwnerViewModel.IsSplitViewEnabled = enabled;
+        }
+
+        SavePersistentSettings();
     }
 
     private void OnLanguageRadioChecked(object sender, RoutedEventArgs e)
@@ -147,8 +204,7 @@ public partial class SettingsWindow : Window
         if (vm == null) return;
 
         BtnCheckUpdates.IsEnabled = false;
-        TxtUpdateStatus.Visibility = Visibility.Visible;
-        TxtUpdateStatus.Text = "Проверка обновлений...";
+        SetUpdateStatus("Settings.CheckingUpdates", "Проверка обновлений...");
 
         try
         {
@@ -156,17 +212,17 @@ public partial class SettingsWindow : Window
             if (!res.IsSuccess)
             {
                 BtnInstallUpdate.Visibility = Visibility.Collapsed;
-                TxtUpdateStatus.Text = $"Ошибка проверки обновлений: {res.ErrorMessage}";
+                SetUpdateStatus("Settings.UpdateCheckErrorFmt", "Ошибка проверки обновлений: {0}", res.ErrorMessage);
             }
             else if (res.IsUpdateAvailable)
             {
-                TxtUpdateStatus.Text = $"Доступна новая версия: v{res.LatestVersion}";
+                SetUpdateStatus("Settings.UpdateAvailableFmt", "Доступна новая версия: v{0}", res.LatestVersion);
                 BtnInstallUpdate.Visibility = Visibility.Visible;
             }
             else
             {
                 BtnInstallUpdate.Visibility = Visibility.Collapsed;
-                TxtUpdateStatus.Text = $"Установлена актуальная версия (v{vm.CurrentAppVersion})";
+                SetUpdateStatus("Settings.UpToDate", "Установлена актуальная версия (v{0})", vm.CurrentAppVersion);
             }
         }
         finally

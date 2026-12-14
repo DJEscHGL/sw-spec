@@ -14,6 +14,12 @@
   <ItemGroup>
     <Resource Include="Fonts\GOST-TypeA.ttf" />
     <Resource Include="Assets\Icons\SWSpec.ico" />
+    <EmbeddedResource Include="..\..\config\templates\gost_2_106_a4_vector.json"
+                      LogicalName="SWSpec.UI.Assets.Templates.gost_2_106_a4_vector.json" />
+    <EmbeddedResource Include="..\..\config\i18n\ru-RU.json"
+                      LogicalName="SWSpec.UI.Assets.i18n.ru-RU.json" />
+    <EmbeddedResource Include="..\..\config\i18n\en-US.json"
+                      LogicalName="SWSpec.UI.Assets.i18n.en-US.json" />
   </ItemGroup>
 
 </Project>

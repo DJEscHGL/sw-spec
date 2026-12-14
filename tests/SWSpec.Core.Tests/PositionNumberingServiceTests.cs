@@ -163,4 +163,85 @@ public sealed class PositionNumberingServiceTests
             if (File.Exists(tmpPdf)) File.Delete(tmpPdf);
         }
     }
+
+    [Fact]
+    public void PdfVectorDocumentWriter_ShouldCreateCrispVectorPdfWithEmbeddedGostFont()
+    {
+        var fontPath = FindGostFontPath();
+        fontPath.Should().NotBeNull("GOST-TypeA.ttf должен присутствовать в репозитории");
+
+        var ttfBytes = File.ReadAllBytes(fontPath!);
+        var metrics = PdfVectorDocumentWriter.TrueTypeFontMetrics.Parse(ttfBytes);
+        metrics.SupportsAllChars("Сборочный чертёж АБВГ.301182.001 Болт M8 ГОСТ 7798-70").Should().BeTrue();
+        metrics.GetGlyphId('А').Should().NotBe(0);
+        metrics.GetGlyphId('а').Should().NotBe(0);
+
+        var tmpPdf = Path.Combine(Path.GetTempPath(), $"swspec_vec_pdf_test_{Guid.NewGuid():N}.pdf");
+        try
+        {
+            var pages = new[]
+            {
+                new PdfVectorDocumentWriter.VectorPdfPage
+                {
+                    ThinLines = new[]
+                    {
+                        new PdfVectorDocumentWriter.VectorPdfLine(56.1, 78.78, 575.28, 78.78)
+                    },
+                    ThickLines = new[]
+                    {
+                        new PdfVectorDocumentWriter.VectorPdfLine(56.7, 14.2, 575.3, 14.2)
+                    },
+                    Texts = new[]
+                    {
+                        new PdfVectorDocumentWriter.VectorPdfText("Сборочные единицы", 312.0, 72.34, 13.52, -15.0, false),
+                        new PdfVectorDocumentWriter.VectorPdfText("Инв. № подл.", 38.0, 810.0, 9.0, -15.0, true)
+                    }
+                },
+                new PdfVectorDocumentWriter.VectorPdfPage
+                {
+                    ThinLines = new[]
+                    {
+                        new PdfVectorDocumentWriter.VectorPdfLine(56.1, 78.78, 575.28, 78.78)
+                    },
+                    Texts = new[]
+                    {
+                        new PdfVectorDocumentWriter.VectorPdfText("Лист 2", 550.0, 814.92, 11.44, -15.0, false)
+                    }
+                }
+            };
+
+            PdfVectorDocumentWriter.WriteVectorPages(tmpPdf, ttfBytes, pages);
+
+            File.Exists(tmpPdf).Should().BeTrue();
+            var content = System.Text.Encoding.ASCII.GetString(File.ReadAllBytes(tmpPdf));
+            content.Should().StartWith("%PDF-1.4");
+            content.Should().Contain("/Subtype /CIDFontType2");
+            content.Should().Contain("/CIDToGIDMap /Identity");
+            content.Should().Contain("/ToUnicode");
+            content.Should().Contain("/Filter /FlateDecode");
+            content.Should().Contain("/Count 2");
+            content.Should().NotContain("/DCTDecode");
+            content.Should().NotContain("/Subtype /Image");
+            content.TrimEnd().Should().EndWith("%%EOF");
+        }
+        finally
+        {
+            if (File.Exists(tmpPdf)) File.Delete(tmpPdf);
+        }
+    }
+
+    private static string? FindGostFontPath()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            var candidate = Path.Combine(dir.FullName, "src", "SWSpec.UI", "Fonts", "GOST-TypeA.ttf");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+            dir = dir.Parent;
+        }
+        return null;
+    }
 }

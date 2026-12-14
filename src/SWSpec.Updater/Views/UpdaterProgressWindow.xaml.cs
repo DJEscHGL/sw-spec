@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using SWSpec.Core.Services;
 using SWSpec.UI.Services;
 using SWSpec.Updater.Services;
 
@@ -65,10 +66,12 @@ public partial class UpdaterProgressWindow : Window
         }
         catch (OperationCanceledException)
         {
+            DiagnosticLog.Warn("Updater", "Установка обновления отменена пользователем в окне прогресса.", ex: null, logFileName: DiagnosticLog.UpdaterLogFileName);
             Result = UpdateResult.Fail("Установка отменена пользователем.", null, rolledBack: true);
         }
         catch (Exception ex)
         {
+            DiagnosticLog.Error("Updater", "Исключение при выполнении установки обновления в UpdaterProgressWindow.", ex, DiagnosticLog.UpdaterLogFileName);
             Result = UpdateResult.Fail($"Ошибка установки: {ex.Message}", ex);
         }
 

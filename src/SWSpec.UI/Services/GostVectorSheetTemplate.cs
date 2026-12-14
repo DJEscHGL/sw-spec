@@ -1,0 +1,459 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Media;
+using SWSpec.Core.Services;
+using SWSpec.UI.ViewModels;
+
+namespace SWSpec.UI.Services;
+
+/// <summary>
+/// Общая модель векторного бланка спецификации ГОСТ 2.106-96 / ГОСТ 2.104-2006 (Форма 2 и Форма 2а):
+/// используется и для экранного DirectX-просмотра (<c>VectorSheetCanvas</c>), и для векторного экспорта в PDF (<c>NativePdfExporter</c>).
+/// </summary>
+internal sealed class GostVectorSheetTemplate
+{
+    internal const double PtToDipBase = 96.0 / 72.0;
+    internal const double ItalicAngleDeg = -15.0;
+    internal static readonly double OverhangRatio = 0.64 * Math.Tan(15.0 * Math.PI / 180.0);
+
+    internal readonly record struct VecLine(double X1, double Y1, double X2, double Y2);
+    internal readonly record struct VecLabel(string Text, double X, double Y, double Size, bool Rotated);
+    internal readonly record struct PlacedTextRun(string Text, double XPt, double YBasePt, double SizePt, bool Rotated);
+
+    internal sealed class PageTemplate
+    {
+        public List<VecLine> ThinLines { get; } = new();
+        public List<VecLine> ThickLines { get; } = new();
+        public List<VecLabel> Labels { get; } = new();
+    }
+
+    public double PageWidthPt { get; private set; } = PdfVectorDocumentWriter.A4WidthPt;
+    public double PageHeightPt { get; private set; } = PdfVectorDocumentWriter.A4HeightPt;
+    public double RowY0 { get; private set; } = 56.3;
+    public double RowH { get; private set; } = 22.52;
+    public double BaselineOffset { get; private set; } = 16.04;
+    public double UnderlineOffset { get; private set; } = 2.19;
+    public double SzTable { get; private set; } = 13.52;
+    public double SzStampDesig { get; private set; } = 30.15;
+    public double SzStampName { get; private set; } = 24.96;
+    public double SzStampComp { get; private set; } = 15.60;
+    public double SzStampSmall { get; private set; } = 11.44;
+
+    public PageTemplate Page1 { get; } = new();
+    public PageTemplate Page2 { get; } = new();
+
+    public static GostVectorSheetTemplate LoadDefault()
+    {
+        var template = new GostVectorSheetTemplate();
+        string baseDir = AppContext.BaseDirectory;
+        string[] candidates =
+        {
+            Path.Combine(baseDir, "config", "templates", "gost_2_106_a4_vector.json"),
+            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "config", "templates", "gost_2_106_a4_vector.json")),
+            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "..", "config", "templates", "gost_2_106_a4_vector.json"))
+        };
+
+        foreach (string candidate in candidates)
+        {
+            if (File.Exists(candidate) && template.LoadFromFile(candidate))
+            {
+                return template;
+            }
+        }
+
+        // Резервная загрузка встроенного ресурса шаблона ГОСТ 2.106 (гарантирует рамки при запуске из любой папки)
+        using Stream? embedded = typeof(GostVectorSheetTemplate).Assembly
+            .GetManifestResourceStream("SWSpec.UI.Assets.Templates.gost_2_106_a4_vector.json");
+        if (embedded != null)
+        {
+            using var reader = new StreamReader(embedded);
+            template.LoadFromJsonText(reader.ReadToEnd());
+        }
+
+        return template;
+    }
+
+    public bool LoadFromFile(string jsonPath)
+    {
+        try
+        {
+            return LoadFromJsonText(File.ReadAllText(jsonPath));
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Warn("GostVectorSheetTemplate", $"Не удалось прочитать файл шаблона бланка '{jsonPath}'.", ex);
+            return false;
+        }
+    }
+
+    public bool LoadFromJsonText(string jsonText)
+    {
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(jsonText);
+
+            if (doc.RootElement.TryGetProperty("page_width_pt", out JsonElement pw)) PageWidthPt = pw.GetDouble();
+            if (doc.RootElement.TryGetProperty("page_height_pt", out JsonElement ph)) PageHeightPt = ph.GetDouble();
+
+            if (doc.RootElement.TryGetProperty("metrics", out JsonElement m))
+            {
+                if (m.TryGetProperty("row_y0", out JsonElement v)) RowY0 = v.GetDouble();
+                if (m.TryGetProperty("row_h", out v)) RowH = v.GetDouble();
+                if (m.TryGetProperty("baseline_offset", out v)) BaselineOffset = v.GetDouble();
+                if (m.TryGetProperty("underline_offset", out v)) UnderlineOffset = v.GetDouble();
+                if (m.TryGetProperty("sz_table", out v)) SzTable = v.GetDouble();
+                if (m.TryGetProperty("sz_stamp_desig", out v)) SzStampDesig = v.GetDouble();
+                if (m.TryGetProperty("sz_stamp_name", out v)) SzStampName = v.GetDouble();
+                if (m.TryGetProperty("sz_stamp_comp", out v)) SzStampComp = v.GetDouble();
+                if (m.TryGetProperty("sz_stamp_small", out v)) SzStampSmall = v.GetDouble();
+            }
+
+            if (doc.RootElement.TryGetProperty("page1", out JsonElement p1)) ParsePageTemplate(p1, Page1);
+            if (doc.RootElement.TryGetProperty("page2", out JsonElement p2)) ParsePageTemplate(p2, Page2);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Warn("GostVectorSheetTemplate", "Ошибка разбора JSON-шаблона бланка спецификации.", ex);
+            return false;
+        }
+    }
+
+    private static void ParsePageTemplate(JsonElement src, PageTemplate dst)
+    {
+        dst.ThinLines.Clear();
+        dst.ThickLines.Clear();
+        dst.Labels.Clear();
+
+        if (src.TryGetProperty("thin_lines", out JsonElement thin))
+        {
+            foreach (JsonElement seg in thin.EnumerateArray())
+            {
+                dst.ThinLines.Add(new VecLine(seg[0].GetDouble(), seg[1].GetDouble(), seg[2].GetDouble(), seg[3].GetDouble()));
+            }
+        }
+
+        if (src.TryGetProperty("thick_lines", out JsonElement thick))
+        {
+            foreach (JsonElement seg in thick.EnumerateArray())
+            {
+                dst.ThickLines.Add(new VecLine(seg[0].GetDouble(), seg[1].GetDouble(), seg[2].GetDouble(), seg[3].GetDouble()));
+            }
+        }
+
+        if (src.TryGetProperty("labels", out JsonElement labels))
+        {
+            foreach (JsonElement lb in labels.EnumerateArray())
+            {
+                dst.Labels.Add(new VecLabel(
+                    lb.GetProperty("text").GetString() ?? string.Empty,
+                    lb.GetProperty("x").GetDouble(),
+                    lb.GetProperty("y").GetDouble(),
+                    lb.GetProperty("size").GetDouble(),
+                    lb.GetProperty("rotated").GetBoolean()));
+            }
+        }
+    }
+
+    /// <summary>Находит шрифт GOST Type A в ресурсах WPF или на диске.</summary>
+    public static Typeface ResolveGostTypeface()
+    {
+        try
+        {
+            var packUri = new Uri("pack://application:,,,/SWSpec.UI;component/Fonts/");
+            foreach (FontFamily ff in Fonts.GetFontFamilies(packUri))
+            {
+                return new Typeface(ff, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+            }
+        }
+        catch
+        {
+            // Fallback to filesystem search below
+        }
+
+        string[] candidateDirs =
+        {
+            Path.Combine(AppContext.BaseDirectory, "Fonts"),
+            Path.Combine(AppContext.BaseDirectory, "templates", "fonts"),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "templates", "fonts")),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "templates", "fonts"))
+        };
+
+        foreach (string dir in candidateDirs)
+        {
+            if (Directory.Exists(dir))
+            {
+                string norm = dir.Replace('\\', '/');
+                if (!norm.EndsWith('/')) norm += "/";
+                foreach (FontFamily ff in Fonts.GetFontFamilies(new Uri("file:///" + norm)))
+                {
+                    return new Typeface(ff, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+                }
+            }
+        }
+
+        return new Typeface(new FontFamily("GOST type A"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
+    }
+
+    /// <summary>Извлекает исходные байты файла <c>GOST-TypeA.ttf</c> для встраивания в PDF.</summary>
+    public static byte[] LoadGostTrueTypeBytes(Typeface typeface)
+    {
+        if (typeface.TryGetGlyphTypeface(out GlyphTypeface gt))
+        {
+            using Stream s = gt.GetFontStream();
+            using var ms = new MemoryStream();
+            s.CopyTo(ms);
+            if (ms.Length > 0)
+            {
+                return ms.ToArray();
+            }
+        }
+
+        try
+        {
+            var streamInfo = Application.GetResourceStream(new Uri("pack://application:,,,/SWSpec.UI;component/Fonts/GOST-TypeA.ttf"));
+            if (streamInfo != null)
+            {
+                using Stream s = streamInfo.Stream;
+                using var ms = new MemoryStream();
+                s.CopyTo(ms);
+                return ms.ToArray();
+            }
+        }
+        catch
+        {
+            // Fallback to disk below
+        }
+
+        string[] fileCandidates =
+        {
+            Path.Combine(AppContext.BaseDirectory, "Fonts", "GOST-TypeA.ttf"),
+            Path.Combine(AppContext.BaseDirectory, "templates", "fonts", "GOST-TypeA.ttf"),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "templates", "fonts", "GOST-TypeA.ttf")),
+            Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "templates", "fonts", "GOST-TypeA.ttf"))
+        };
+
+        foreach (string path in fileCandidates)
+        {
+            if (File.Exists(path))
+            {
+                return File.ReadAllBytes(path);
+            }
+        }
+
+        throw new FileNotFoundException("Не найден шрифт GOST-TypeA.ttf для векторного экспорта PDF.");
+    }
+
+    public static FormattedText CreateText(string text, Typeface typeface, double sizePt, double scale, double dpiX)
+    {
+        double emSize = Math.Max(1.0, sizePt * scale);
+        return new FormattedText(
+            text,
+            CultureInfo.CurrentUICulture,
+            FlowDirection.LeftToRight,
+            typeface,
+            emSize,
+            Brushes.Black,
+            null,
+            TextFormattingMode.Ideal,
+            dpiX);
+    }
+
+    /// <summary>
+    /// Раскладывает строки таблицы и поля основной надписи для указанного листа с общим расчётом автоужатия шрифта.
+    /// </summary>
+    public void CollectDynamicContent(
+        SheetPreviewViewModel vm,
+        IReadOnlyList<SpecificationRowViewModel> sheetRows,
+        int sheetNumber,
+        int totalSheets,
+        Typeface typeface,
+        double scale,
+        double dpiX,
+        List<PlacedTextRun> textsOut,
+        List<VecLine> underlinesOut)
+    {
+        PageTemplate tmpl = sheetNumber == 1 ? Page1 : Page2;
+        for (int i = 0; i < tmpl.Labels.Count; i++)
+        {
+            VecLabel lb = tmpl.Labels[i];
+            if (!string.IsNullOrEmpty(lb.Text))
+            {
+                textsOut.Add(new PlacedTextRun(lb.Text, lb.X, lb.Y, lb.Size, lb.Rotated));
+            }
+        }
+
+        int maxRows = sheetNumber == 1 ? SheetPreviewViewModel.FirstSheetCapacity : SheetPreviewViewModel.SubsequentSheetCapacity;
+        int count = Math.Min(maxRows, sheetRows.Count);
+        for (int idx = 0; idx < count; idx++)
+        {
+            SpecificationRowViewModel r = sheetRows[idx];
+            if (r.IsBlankRow || r.IsReserveRow) continue;
+
+            double yBase = RowY0 + idx * RowH + BaselineOffset;
+            if (r.IsSectionHeader)
+            {
+                if (!string.IsNullOrEmpty(r.Name))
+                {
+                    var placed = PlaceCentered(r.Name, 308.7, 485.5, yBase, SzTable, 2.0, typeface, scale, dpiX, out double cx, out double tw);
+                    textsOut.Add(placed);
+                    double yUl = yBase + UnderlineOffset;
+                    underlinesOut.Add(new VecLine(cx, yUl, cx + tw, yUl));
+                }
+            }
+            else
+            {
+                if (!string.IsNullOrEmpty(r.Format))
+                    textsOut.Add(PlaceCentered(r.Format, 56.1, 73.0, yBase, SzTable, 1.0, typeface, scale, dpiX, out _, out _));
+                if (!string.IsNullOrEmpty(r.Zone))
+                    textsOut.Add(PlaceCentered(r.Zone, 73.0, 89.8, yBase, SzTable, 1.0, typeface, scale, dpiX, out _, out _));
+                if (!string.IsNullOrEmpty(r.Position))
+                    textsOut.Add(PlaceCentered(r.Position, 89.8, 112.2, yBase, SzTable, 1.0, typeface, scale, dpiX, out _, out _));
+                if (!string.IsNullOrEmpty(r.Designation))
+                    textsOut.Add(PlaceLeft(r.Designation, 112.2, 308.7, yBase, SzTable, 3.1, 2.5, typeface, scale, dpiX));
+                if (!string.IsNullOrEmpty(r.Name))
+                    textsOut.Add(PlaceLeft(r.Name, 308.7, 485.5, yBase, SzTable, 3.1, 2.5, typeface, scale, dpiX));
+                if (!string.IsNullOrEmpty(r.Quantity))
+                    textsOut.Add(PlaceCentered(r.Quantity, 485.5, 513.5, yBase, SzTable, 1.0, typeface, scale, dpiX, out _, out _));
+                if (!string.IsNullOrEmpty(r.Note))
+                    textsOut.Add(PlaceLeft(r.Note, 513.5, 575.3, yBase, SzTable, 2.5, 2.5, typeface, scale, dpiX));
+            }
+        }
+
+        // Основная надпись (Форма 2 / Форма 2а)
+        if (sheetNumber == 1)
+        {
+            if (!string.IsNullOrEmpty(vm.DocumentDesignation))
+                textsOut.Add(PlaceRight(vm.DocumentDesignation, 238.5, 575.3, 741.36, SzStampDesig, 3.0, 3.1, typeface, scale, dpiX));
+            if (!string.IsNullOrEmpty(vm.DocumentName))
+                textsOut.Add(PlaceCentered(vm.DocumentName, 238.5, 434.9, 795.78, SzStampName, 4.0, typeface, scale, dpiX, out _, out _));
+            if (!string.IsNullOrEmpty(vm.Organization))
+                textsOut.Add(PlaceCentered(vm.Organization, 434.9, 575.3, 805.0, SzStampComp, 3.0, typeface, scale, dpiX, out _, out _));
+
+            if (!string.IsNullOrEmpty(vm.Developer))
+                textsOut.Add(PlaceLeft(vm.Developer, 103.8, 168.4, 762.84, SzStampSmall, 3.0, 2.0, typeface, scale, dpiX));
+            if (!string.IsNullOrEmpty(vm.Checker))
+                textsOut.Add(PlaceLeft(vm.Checker, 103.8, 168.4, 776.88, SzStampSmall, 3.0, 2.0, typeface, scale, dpiX));
+            if (!string.IsNullOrEmpty(vm.TechControl))
+                textsOut.Add(PlaceLeft(vm.TechControl, 103.8, 168.4, 790.98, SzStampSmall, 3.0, 2.0, typeface, scale, dpiX));
+            if (!string.IsNullOrEmpty(vm.NormControl))
+                textsOut.Add(PlaceLeft(vm.NormControl, 103.8, 168.4, 805.08, SzStampSmall, 3.0, 2.0, typeface, scale, dpiX));
+            if (!string.IsNullOrEmpty(vm.Approver))
+                textsOut.Add(PlaceLeft(vm.Approver, 103.8, 168.4, 819.12, SzStampSmall, 3.0, 2.0, typeface, scale, dpiX));
+
+            if (!string.IsNullOrEmpty(vm.Letter1))
+                textsOut.Add(PlaceCentered(vm.Letter1, 434.9, 449.0, 776.88, SzStampSmall, 0.5, typeface, scale, dpiX, out _, out _));
+            if (!string.IsNullOrEmpty(vm.Letter2))
+                textsOut.Add(PlaceCentered(vm.Letter2, 449.0, 463.0, 776.88, SzStampSmall, 0.5, typeface, scale, dpiX, out _, out _));
+            if (!string.IsNullOrEmpty(vm.Letter3))
+                textsOut.Add(PlaceCentered(vm.Letter3, 463.0, 477.0, 776.88, SzStampSmall, 0.5, typeface, scale, dpiX, out _, out _));
+
+            textsOut.Add(PlaceCentered("1", 477.0, 519.2, 776.88, SzStampSmall, 1.0, typeface, scale, dpiX, out _, out _));
+            textsOut.Add(PlaceCentered(totalSheets.ToString(CultureInfo.InvariantCulture), 519.2, 575.3, 776.88, SzStampSmall, 1.0, typeface, scale, dpiX, out _, out _));
+        }
+        else
+        {
+            if (!string.IsNullOrEmpty(vm.DocumentDesignation))
+                textsOut.Add(PlaceRight(vm.DocumentDesignation, 238.5, 547.2, 811.74, SzStampDesig, 3.0, 3.0, typeface, scale, dpiX));
+            textsOut.Add(PlaceCentered(sheetNumber.ToString(CultureInfo.InvariantCulture), 547.2, 575.3, 814.92, SzStampSmall, 1.0, typeface, scale, dpiX, out _, out _));
+        }
+    }
+
+    private static PlacedTextRun PlaceCentered(
+        string text,
+        double colLeft,
+        double colRight,
+        double yBasePt,
+        double sizePt,
+        double pad,
+        Typeface typeface,
+        double scale,
+        double dpiX,
+        out double outXPt,
+        out double outWidthPt)
+    {
+        double colW = colRight - colLeft;
+        double avail = colW - 2.0 * pad;
+        double sz = sizePt;
+
+        FormattedText ft = CreateText(text, typeface, sz, scale, dpiX);
+        double tLenPt = ft.WidthIncludingTrailingWhitespace / scale;
+        double totalVisualW = tLenPt + sz * OverhangRatio;
+
+        if (totalVisualW > avail && totalVisualW > 0.001)
+        {
+            sz = Math.Max(7.5, sz * (avail / totalVisualW));
+            ft = CreateText(text, typeface, sz, scale, dpiX);
+            tLenPt = ft.WidthIncludingTrailingWhitespace / scale;
+        }
+
+        double cx = (colLeft + colRight - tLenPt) * 0.5;
+        if (colW < 25.0)
+        {
+            cx = Math.Max(colLeft + 1.0, cx - (sz * OverhangRatio) * 0.4);
+        }
+
+        outXPt = cx;
+        outWidthPt = tLenPt;
+        return new PlacedTextRun(text, cx, yBasePt, sz, Rotated: false);
+    }
+
+    private static PlacedTextRun PlaceLeft(
+        string text,
+        double colLeft,
+        double colRight,
+        double yBasePt,
+        double sizePt,
+        double padLeft,
+        double padRight,
+        Typeface typeface,
+        double scale,
+        double dpiX)
+    {
+        double avail = (colRight - colLeft) - padLeft - padRight;
+        double sz = sizePt;
+
+        FormattedText ft = CreateText(text, typeface, sz, scale, dpiX);
+        double tLenPt = ft.WidthIncludingTrailingWhitespace / scale;
+        if ((tLenPt + sz * OverhangRatio) > avail && tLenPt > 0.001)
+        {
+            sz = Math.Max(7.5, sz * (avail / (tLenPt + sz * OverhangRatio)));
+        }
+
+        return new PlacedTextRun(text, colLeft + padLeft, yBasePt, sz, Rotated: false);
+    }
+
+    private static PlacedTextRun PlaceRight(
+        string text,
+        double colLeft,
+        double colRight,
+        double yBasePt,
+        double sizePt,
+        double padLeft,
+        double padRight,
+        Typeface typeface,
+        double scale,
+        double dpiX)
+    {
+        double avail = (colRight - colLeft) - padLeft - padRight;
+        double sz = sizePt;
+
+        FormattedText ft = CreateText(text, typeface, sz, scale, dpiX);
+        double tLenPt = ft.WidthIncludingTrailingWhitespace / scale;
+        double overhang = sz * OverhangRatio;
+        if ((tLenPt + overhang) > avail && tLenPt > 0.001)
+        {
+            sz = Math.Max(7.5, sz * (avail / (tLenPt + overhang)));
+            ft = CreateText(text, typeface, sz, scale, dpiX);
+            tLenPt = ft.WidthIncludingTrailingWhitespace / scale;
+            overhang = sz * OverhangRatio;
+        }
+
+        double xPt = colRight - padRight - tLenPt - (overhang * 0.75);
+        return new PlacedTextRun(text, xPt, yBasePt, sz, Rotated: false);
+    }
+}

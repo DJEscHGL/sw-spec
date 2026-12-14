@@ -2,6 +2,7 @@
 using System.Diagnostics;
 using System.Windows.Input;
 using SWSpec.Core.Services;
+using SWSpec.UI.Services;
 
 namespace SWSpec.UI.ViewModels;
 
@@ -19,17 +20,19 @@ public sealed class UpdateAvailableViewModel : ViewModelBase
         ArgumentNullException.ThrowIfNull(updateResult);
         _updateResult = updateResult;
 
+        var loc = LocalizationManager.Instance;
+        var isRu = loc.IsRussian;
         NewVersion = updateResult.LatestVersion;
         CurrentVersion = updateResult.CurrentVersion;
         ReleaseTitle = string.IsNullOrWhiteSpace(updateResult.ReleaseTitle)
-            ? $"Обновление {updateResult.LatestVersion}"
+            ? loc.Format("Update.FallbackTitleFmt", isRu ? "Обновление {0}" : "Update {0}", updateResult.LatestVersion)
             : updateResult.ReleaseTitle;
         ReleaseNotes = string.IsNullOrWhiteSpace(updateResult.ReleaseNotes)
-            ? "Информация об изменениях в данном выпуске отсутствует."
+            ? loc.GetString("Update.NoNotes", isRu ? "Информация об изменениях в данном выпуске отсутствует." : "No release notes provided for this version.")
             : updateResult.ReleaseNotes;
         ReleaseDateText = updateResult.PublishedAt.HasValue
             ? updateResult.PublishedAt.Value.ToLocalTime().ToString("dd.MM.yyyy")
-            : "Не указана";
+            : loc.GetString("Update.NotSpecified", isRu ? "Не указана" : "Not specified");
         UpdateSizeText = FormatBytes(updateResult.DownloadSizeBytes);
         DownloadUrl = updateResult.DownloadUrl;
         ReleasePageUrl = updateResult.ReleasePageUrl;
@@ -71,23 +74,25 @@ public sealed class UpdateAvailableViewModel : ViewModelBase
 
     private static string FormatBytes(long? bytes)
     {
+        var loc = LocalizationManager.Instance;
+        var isRu = loc.IsRussian;
         if (!bytes.HasValue || bytes.Value <= 0)
         {
-            return "Не указан";
+            return loc.GetString("Update.NotSpecifiedMasc", isRu ? "Не указан" : "Not specified");
         }
 
         double value = bytes.Value;
         if (value >= 1024 * 1024)
         {
-            return $"{value / (1024 * 1024):0.##} МБ";
+            return $"{value / (1024 * 1024):0.##} {loc.GetString("Update.SizeUnitMB", isRu ? "МБ" : "MB")}";
         }
 
         if (value >= 1024)
         {
-            return $"{value / 1024:0.#} КБ";
+            return $"{value / 1024:0.#} {loc.GetString("Update.SizeUnitKB", isRu ? "КБ" : "KB")}";
         }
 
-        return $"{bytes.Value} Б";
+        return $"{bytes.Value} {loc.GetString("Update.SizeUnitB", isRu ? "Б" : "B")}";
     }
 
     /// <summary>

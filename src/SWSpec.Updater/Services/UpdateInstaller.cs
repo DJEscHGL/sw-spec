@@ -6,6 +6,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using SWSpec.Core.Services;
 
 namespace SWSpec.Updater.Services;
 
@@ -316,15 +317,18 @@ public sealed class UpdateInstaller
         }
         catch (Exception ex)
         {
+            DiagnosticLog.Error("UpdateInstaller", "Сбой установки обновления; выполняется откат.", ex, DiagnosticLog.UpdaterLogFileName);
             Report(progress, UpdateStep.RollingBack, "Ошибка установки. Выполняется откат изменений...", ex.Message, null);
             try
             {
                 RollbackFromBackup(backupDir, targetDir, newFilesCreated);
+                DiagnosticLog.Info("UpdateInstaller", "Откат файлов из резервной копии выполнен успешно.", DiagnosticLog.UpdaterLogFileName);
                 Report(progress, UpdateStep.RolledBack, "Откат завершен", $"Предыдущая версия восстановлена: {ex.Message}", 0);
                 return UpdateResult.Fail($"Ошибка при копировании файлов: {ex.Message}. Предыдущее состояние успешно восстановлено из резервной копии.", ex, backupDir, rolledBack: true);
             }
             catch (Exception rollbackEx)
             {
+                DiagnosticLog.Error("UpdateInstaller", "Критическая ошибка при откате обновления.", rollbackEx, DiagnosticLog.UpdaterLogFileName);
                 var combined = new AggregateException("Произошла ошибка при установке файлов обновления и сбой при откате.", ex, rollbackEx);
                 Report(progress, UpdateStep.Failed, "Критическая ошибка при откате", combined.Message, 0);
                 return UpdateResult.Fail(combined.Message, combined, backupDir, rolledBack: false);
@@ -811,6 +815,11 @@ public sealed class UpdateInstaller
         string detail,
         double? percent)
     {
+        if (step != UpdateStep.ExtractingFiles || percent == null || percent <= 0 || percent >= 100)
+        {
+            DiagnosticLog.Info("UpdateInstaller", $"[{step}] {status} {detail}".Trim(), DiagnosticLog.UpdaterLogFileName);
+        }
+
         progress?.Report(new UpdateProgressReport
         {
             Step = step,

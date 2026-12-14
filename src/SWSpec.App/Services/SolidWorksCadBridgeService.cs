@@ -45,6 +45,7 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
         }
         catch (Exception ex)
         {
+            DiagnosticLog.Error("CadBridge", "Ошибка чтения метаданных сборки SolidWorks.", ex);
             return new CadMetadataResponse(false, "COM_ERROR", ex.Message, string.Empty, string.Empty, string.Empty, Array.Empty<string>());
         }
     }
@@ -139,14 +140,17 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
         try
         {
             NativePdfExporter.Export(document, outputPdfPath);
+            DiagnosticLog.Info("PdfExporter", $"Векторный PDF сформирован: {outputPdfPath}");
             return (true, null);
         }
         catch (IOException ex)
         {
+            DiagnosticLog.Error("PdfExporter", $"Ошибка записи PDF '{outputPdfPath}' (файл занят или недоступен).", ex);
             return (false, $"Не удалось записать файл PDF (возможно, он открыт в другой программе): {ex.Message}");
         }
         catch (Exception ex)
         {
+            DiagnosticLog.Error("PdfExporter", $"Неожиданная ошибка экспорта PDF '{outputPdfPath}'.", ex);
             return (false, $"Ошибка экспорта PDF: {ex.Message}");
         }
     }
@@ -184,6 +188,7 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
             }
             catch (Exception ex)
             {
+                DiagnosticLog.Error("CadBridge", "Ошибка записи свойств SolidWorks из имени файла.", ex);
                 return new CadFileNameAsPropResponse(
                     false,
                     $"Ошибка записи свойств: {ex.Message}",
@@ -231,6 +236,7 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
             }
             catch (Exception ex)
             {
+                DiagnosticLog.Error("CadBridge", "Ошибка формирования производственной таблицы (Excel).", ex);
                 return new CadBuyTableResponse(false, $"Ошибка формирования производственной таблицы: {ex.Message}", string.Empty, 0);
             }
         });
@@ -278,6 +284,7 @@ public sealed class SolidWorksCadBridgeService : ICadBridgeService
             }
             catch (Exception ex)
             {
+                DiagnosticLog.Error("CadBridge", $"Ошибка формирования Excel-ведомости (productionOnly={productionOnly}).", ex);
                 return new CadBuyTableResponse(false, $"Ошибка формирования Excel-ведомости: {ex.Message}", string.Empty, 0);
             }
         });

@@ -18,14 +18,20 @@ public partial class BuyTableDialog : Window
         SourceInitialized += (_, _) =>
             ThemeManager.ApplyTitleBarTheme(this, ThemeManager.Instance.CurrentTheme != AppTheme.Light);
 
+        var loc = LocalizationManager.Instance;
         if (!string.IsNullOrWhiteSpace(windowTitle))
         {
             Title = windowTitle;
-            TxtHeaderTitle.Text = $"Параметры: {windowTitle}";
+            TxtHeaderTitle.Text = loc.Format(
+                "BuyTable.ParamsFmt",
+                loc.IsRussian ? "Параметры: {0}" : "Parameters: {0}",
+                windowTitle);
         }
 
         TxtProjectName.Text = initial.ProjectName;
-        TxtNote.Text = string.IsNullOrWhiteSpace(initial.Note) ? "Заявка №" : initial.Note;
+        TxtNote.Text = string.IsNullOrWhiteSpace(initial.Note)
+            ? loc.GetString("BuyTable.NoteDefault", loc.IsRussian ? "Заявка №" : "Req. No.")
+            : initial.Note;
         TxtDate.Text = string.IsNullOrWhiteSpace(initial.DateText)
             ? DateTime.Today.ToString("dd.MM.yyyy")
             : initial.DateText;

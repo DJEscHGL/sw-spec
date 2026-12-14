@@ -4,6 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="clr-namespace:SWSpec.UI.ViewModels;assembly=SWSpec.UI"
+        xmlns:svc="clr-namespace:SWSpec.UI.Services;assembly=SWSpec.UI"
         xmlns:controls="clr-namespace:SWSpec.UI.Controls;assembly=SWSpec.UI"
         mc:Ignorable="d"
         Title="{Binding WindowTitle}"
@@ -68,7 +69,7 @@
                     <!-- File Operations -->
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding NewCommand}"
-                            ToolTip="Создать новую спецификацию (Ctrl+N)">
+                            ToolTip="{Binding [Tooltips.New], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M6,3 H14.5 L19,7.5 V20 A1.5,1.5 0 0,1 17.5,21.5 H6 A1.5,1.5 0 0,1 4.5,20 V4.5 A1.5,1.5 0 0,1 6,3 Z"
@@ -83,7 +84,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding OpenCommand}"
-                            ToolTip="Открыть файл спецификации (Ctrl+O)">
+                            ToolTip="{Binding [Tooltips.Open], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M3,6.5 A1.5,1.5 0 0,1 4.5,5 H9.5 L11.5,7.5 H19.5 A1.5,1.5 0 0,1 21,9 V18.5 A1.5,1.5 0 0,1 19.5,20 H4.5 A1.5,1.5 0 0,1 3,18.5 Z"
@@ -96,7 +97,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding SaveCommand}"
-                            ToolTip="Сохранить спецификацию (.swspec) (Ctrl+S / Ctrl+Shift+S)">
+                            ToolTip="{Binding [Tooltips.Save], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M4.5,3.5 H16.5 L20.5,7.5 V19.5 A1.5,1.5 0 0,1 19,21 H4.5 A1.5,1.5 0 0,1 3,19.5 V5 A1.5,1.5 0 0,1 4.5,3.5 Z"
@@ -111,7 +112,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding ExportPdfCommand}"
-                            ToolTip="Экспорт в PDF">
+                            ToolTip="{Binding [Tooltips.Pdf], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M6,3 H14.5 L19,7.5 V20 A1.5,1.5 0 0,1 17.5,21.5 H6 A1.5,1.5 0 0,1 4.5,20 V4.5 A1.5,1.5 0 0,1 6,3 Z"
@@ -126,7 +127,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding EditStampCommand}"
-                            ToolTip="Основная надпись (Штамп)">
+                            ToolTip="{Binding [Tooltips.Stamp], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                 <Rectangle Canvas.Left="4" Canvas.Top="3" Width="16" Height="18" RadiusX="1.5" RadiusY="1.5"
@@ -146,7 +147,7 @@
                     <!-- SolidWorks: Чтение сборки, оформление и обновление выносок -->
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding ReadAssemblyCommand}"
-                            ToolTip="Прочитать из сборки SolidWorks">
+                            ToolTip="{Binding [Tooltips.ReadSw], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M12,2.5 L20.5,7 L12,11.5 L3.5,7 Z"
@@ -165,7 +166,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding TableEditor.FormatSpecificationCommand}"
-                            ToolTip="Оформить спецификацию: сортировка → нумерация → перенос строк">
+                            ToolTip="{Binding [Tooltips.FormatAll], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M4,7 H12 M4,12 H10 M4,17 H8"
@@ -180,7 +181,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding UpdateDrawingCommand}"
-                            ToolTip="Обновить позиционные выноски на чертеже">
+                            ToolTip="{Binding [Tooltips.RefreshDrw], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M20,11 A8,8 0 0,0 6.2,6.2 M4,4 V8.5 H8.5"
@@ -195,7 +196,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding ApplyFileNameAsPropertiesCommand}"
-                            ToolTip="Заполнить свойства SolidWorks из имени файла">
+                            ToolTip="{Binding [Tooltips.FileNameAsProp], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <!-- Документ / карточка детали -->
@@ -217,7 +218,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding GenerateBuyTableCommand}"
-                            ToolTip="Сформировать ведомость покупных изделий (Excel)">
+                            ToolTip="{Binding [Tooltips.BuyTable], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                 <!-- Корзина покупных изделий -->
@@ -236,7 +237,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding GenerateProductionTableCommand}"
-                            ToolTip="Сформировать ведомость заказных изделий (Excel)">
+                            ToolTip="{Binding [Tooltips.ProductionTable], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                 <!-- Шестерёнка / заказная деталь -->
@@ -257,7 +258,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding GenerateRoutingMatrixCommand}"
-                            ToolTip="Сформировать производственную таблицу (Excel)">
+                            ToolTip="{Binding [Tooltips.RoutingMatrix], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24" UseLayoutRounding="True" SnapsToDevicePixels="True">
                                 <!-- Таблица маршрутов -->
@@ -281,7 +282,7 @@
                     <!-- Единая строка редактирования таблицы -->
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding TableEditor.InsertRowCommand}"
-                            ToolTip="Добавить строку">
+                            ToolTip="{Binding [Tooltips.AddRow], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Ellipse Canvas.Left="3" Canvas.Top="3" Width="18" Height="18"
@@ -294,7 +295,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding TableEditor.DeleteRowCommand}"
-                            ToolTip="Удалить выбранную строку">
+                            ToolTip="{Binding [Tooltips.DeleteRow], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M6.5,6.5 L7.5,20 A1.2,1.2 0 0,0 8.7,21 H15.3 A1.2,1.2 0 0,0 16.5,20 L17.5,6.5 Z"
@@ -307,7 +308,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding TableEditor.MoveRowUpCommand}"
-                            ToolTip="Переместить строку вверх (Alt+↑)">
+                            ToolTip="{Binding [Tooltips.MoveUp], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="{StaticResource Icon.Toolbar.MoveUp}"
@@ -319,7 +320,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding TableEditor.MoveRowDownCommand}"
-                            ToolTip="Переместить строку вниз (Alt+↓)">
+                            ToolTip="{Binding [Tooltips.MoveDown], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="{StaticResource Icon.Toolbar.MoveDown}"
@@ -333,7 +334,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding TableEditor.UndoCommand}"
-                            ToolTip="Отменить (Ctrl+Z)">
+                            ToolTip="{Binding [Tooltips.Undo], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="{StaticResource Icon.Toolbar.Undo}"
@@ -345,7 +346,7 @@
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Command="{Binding TableEditor.RedoCommand}"
-                            ToolTip="Повторить (Ctrl+Y)">
+                            ToolTip="{Binding [Tooltips.Redo], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="{StaticResource Icon.Toolbar.Redo}"
@@ -360,7 +361,7 @@
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                     <Button Style="{StaticResource Style.IconToolbarButton}"
                             Click="OnOpenSettingsClick"
-                            ToolTip="Настройки">
+                            ToolTip="{Binding [Tooltips.Settings], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                         <Viewbox Width="24" Height="24">
                             <Canvas Width="24" Height="24">
                                 <Path Data="{StaticResource Icon.Toolbar.Settings}"
@@ -384,13 +385,13 @@
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                         <Button Style="{StaticResource Style.AccentButton}"
                                 Command="{Binding InstallUpdateCommand}"
-                                Content="Посмотреть и обновить..."
+                                Content="{Binding [Update.ViewAndInstall], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                                 Height="26"
                                 Padding="12,0"
                                 Margin="0,0,8,0" />
                         <Button Style="{StaticResource Style.IconToolbarButton}"
                                 Command="{Binding DismissUpdateBannerCommand}"
-                                ToolTip="Закрыть уведомление"
+                                ToolTip="{Binding [Tooltips.DismissBanner], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                                 Width="26" Height="26"
                                 Padding="0">
                             <Path Data="{StaticResource Icon.Close}"
@@ -404,7 +405,7 @@
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="✨" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Center" />
                         <TextBlock VerticalAlignment="Center" FontSize="12.5" Foreground="{DynamicResource Brush.Text.Primary}">
-                            <Run Text="Доступно обновление " />
+                            <Run Text="{Binding [Update.BannerPrefix], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" />
                             <Run Text="{Binding AvailableUpdateVersion, FallbackValue='1.0.0-alpha'}" FontWeight="Bold" Foreground="{DynamicResource Brush.Accent}" />
                         </TextBlock>
                     </StackPanel>
@@ -440,7 +441,7 @@
                         Padding="12,10"
                         Margin="0,0,0,8">
                     <StackPanel>
-                        <TextBlock Text="ИСПОЛНЕНИЕ / КОНФИГУРАЦИЯ"
+                        <TextBlock Text="{Binding [Main.ConfigHeader], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                                    FontSize="10"
                                    FontWeight="Bold"
                                    Foreground="{DynamicResource Brush.Text.Muted}"
@@ -459,7 +460,7 @@
                                     Style="{StaticResource Style.IconToolbarButton}"
                                     Width="30" Height="32"
                                     Margin="6,0,0,0"
-                                    ToolTip="Выбрать конфигурации (исполнения)...">
+                                    ToolTip="{Binding [Tooltips.SelectConfigs], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                                 <Viewbox Width="14" Height="14">
                                     <Canvas Width="24" Height="24">
                                         <Path Style="{StaticResource Style.ToolbarIconPath}"
@@ -482,17 +483,24 @@
                                 BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
                                 BorderThickness="0,0,0,1">
                             <DockPanel LastChildFill="True">
-                                <TextBlock Text="РАЗДЕЛЫ СПЕЦИФИКАЦИИ"
+                                <TextBlock Text="{Binding [Main.SectionsHeader], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                                            FontSize="10"
                                            FontWeight="Bold"
                                            Foreground="{DynamicResource Brush.Text.Muted}"
                                            VerticalAlignment="Center" />
-                                <TextBlock DockPanel.Dock="Right"
-                                           Text="{Binding DocumentTree.LineCount, StringFormat='Строк: {0}'}"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource Brush.Text.Secondary}"
-                                           HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" />
+                                <StackPanel DockPanel.Dock="Right"
+                                            Orientation="Horizontal"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding [Main.RowsCountPrefix], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                                               FontSize="11"
+                                               Foreground="{DynamicResource Brush.Text.Secondary}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Text="{Binding DocumentTree.LineCount}"
+                                               FontSize="11"
+                                               Foreground="{DynamicResource Brush.Text.Secondary}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
                             </DockPanel>
                         </Border>
 
@@ -648,16 +656,16 @@
                         Style="{StaticResource Style.WinUI.Card}"
                         Padding="12,10"
                         Cursor="Hand"
-                        ToolTip="Нажмите для редактирования основной надписи (штампа)"
+                        ToolTip="{Binding [Main.DocumentCardTip], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                         MouseLeftButtonUp="OnDocumentCardClick">
                     <StackPanel>
                         <DockPanel Margin="0,0,0,4">
                             <TextBlock DockPanel.Dock="Right"
-                                       Text="Штамп ✎"
+                                       Text="{Binding [Main.EditStampLink], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                                        FontSize="11"
                                        FontWeight="SemiBold"
                                        Foreground="{DynamicResource Brush.Accent}" />
-                            <TextBlock Text="ДОКУМЕНТ"
+                            <TextBlock Text="{Binding [Main.DocumentHeader], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                                        FontSize="10"
                                        FontWeight="Bold"
                                        Foreground="{DynamicResource Brush.Text.Muted}" />
@@ -669,7 +677,7 @@
                                     <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding SheetPreview.DocumentDesignation}" Value="">
-                                            <Setter Property="Text" Value="Новый документ" />
+                                            <Setter Property="Text" Value="{Binding [Main.NewDocumentTitle], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" />
                                             <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
                                         </DataTrigger>
                                     </Style.Triggers>
@@ -696,45 +704,128 @@
                           Background="Transparent"
                           Cursor="SizeWE" />
 
-            <!-- Central Work Area (Tabs: 1. Table Editor; 2. 1:1 Vector Sheet Preview) -->
-            <TabControl Grid.Column="2"
-                        SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}"
-                        Style="{StaticResource Style.ModernTabControl}">
+            <!-- Central Work Area: Tabbed Mode or Side-by-Side Split Workspace -->
+            <Grid Grid.Column="2">
+                <!-- Mode A: Tabbed Workspace -->
+                <TabControl x:Name="WorkspaceTabControl"
+                            SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}"
+                            Style="{StaticResource Style.ModernTabControl}">
 
-                <!-- Tab 1: Table Editor (Specification DataGrid) -->
-                <TabItem Style="{StaticResource Style.ModernTabItem}">
-                    <TabItem.Header>
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="{StaticResource Icon.NumberedList}"
-                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"
-                                  Width="14" Height="14"
-                                  Stretch="Uniform"
-                                  Margin="0,0,6,0" />
-                            <TextBlock Text="Табличный редактор" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </TabItem.Header>
+                    <!-- Tab 1: Table Editor (Specification DataGrid) -->
+                    <TabItem Style="{StaticResource Style.ModernTabItem}">
+                        <TabItem.Header>
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="{StaticResource Icon.NumberedList}"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"
+                                      Width="14" Height="14"
+                                      Stretch="Uniform"
+                                      Margin="0,0,6,0" />
+                                <TextBlock Text="{Binding [Tabs.Editor], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </TabItem.Header>
 
-                    <!-- Embedded Specification DataGrid Control -->
-                    <controls:SpecificationDataGrid x:Name="SpecDataGridControl" DataContext="{Binding TableEditor}" />
-                </TabItem>
+                        <ContentControl x:Name="TabEditorHost" DataContext="{Binding TableEditor}" />
+                    </TabItem>
 
-                <!-- Tab 2: Vector Sheet 1:1 Preview -->
-                <TabItem Style="{StaticResource Style.ModernTabItem}">
-                    <TabItem.Header>
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="{StaticResource Icon.FileNew}"
-                                  Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"
-                                  Width="14" Height="14"
-                                  Stretch="Uniform"
-                                  Margin="0,0,6,0" />
-                            <TextBlock Text="Бланк спецификации 1:1" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </TabItem.Header>
+                    <!-- Tab 2: Vector Sheet 1:1 Preview -->
+                    <TabItem Style="{StaticResource Style.ModernTabItem}">
+                        <TabItem.Header>
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="{StaticResource Icon.FileNew}"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=TabItem}}"
+                                      Width="14" Height="14"
+                                      Stretch="Uniform"
+                                      Margin="0,0,6,0" />
+                                <TextBlock Text="{Binding [Tabs.Sheet], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </TabItem.Header>
 
-                    <!-- Embedded Specification Sheet Viewer Control -->
-                    <controls:SpecificationSheetViewer DataContext="{Binding SheetPreview}" />
-                </TabItem>
-            </TabControl>
+                        <ContentControl x:Name="TabPreviewHost" DataContext="{Binding SheetPreview}" />
+                    </TabItem>
+                </TabControl>
+
+                <!-- Mode B: Parallel Side-by-Side Workspace (Table Editor + 1:1 Preview) -->
+                <Grid x:Name="SplitWorkspaceGrid" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.28*" MinWidth="440" />
+                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="*" MinWidth="360" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left Pane: Table Editor -->
+                    <Border Grid.Column="0" Style="{StaticResource Style.WinUI.Card}" Padding="0">
+                        <DockPanel>
+                            <Border DockPanel.Dock="Top"
+                                    Padding="12,8"
+                                    BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
+                                    BorderThickness="0,0,0,1">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="{StaticResource Icon.NumberedList}"
+                                          Fill="{DynamicResource Brush.Text.Primary}"
+                                          Width="14" Height="14"
+                                          Stretch="Uniform"
+                                          Margin="0,0,7,0" />
+                                    <TextBlock Text="{Binding [Main.SplitEditorTitle], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Brush.Text.Primary}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+                            <ContentControl x:Name="SplitEditorHost" DataContext="{Binding TableEditor}" />
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Draggable Splitter -->
+                    <GridSplitter Grid.Column="1"
+                                  Width="8"
+                                  HorizontalAlignment="Stretch"
+                                  VerticalAlignment="Stretch"
+                                  Background="Transparent"
+                                  ShowsPreview="False"
+                                  ResizeBehavior="PreviousAndNext"
+                                  Cursor="SizeWE">
+                        <GridSplitter.Template>
+                            <ControlTemplate TargetType="GridSplitter">
+                                <Border Background="Transparent">
+                                    <Border Width="3"
+                                            Height="42"
+                                            CornerRadius="1.5"
+                                            Background="{DynamicResource Brush.WinUI.ControlStroke}"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center" />
+                                </Border>
+                            </ControlTemplate>
+                        </GridSplitter.Template>
+                    </GridSplitter>
+
+                    <!-- Right Pane: 1:1 Specification Preview -->
+                    <Border Grid.Column="2" Style="{StaticResource Style.WinUI.Card}" Padding="0">
+                        <DockPanel>
+                            <Border DockPanel.Dock="Top"
+                                    Padding="12,8"
+                                    BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
+                                    BorderThickness="0,0,0,1">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="{StaticResource Icon.FileNew}"
+                                          Fill="{DynamicResource Brush.Text.Primary}"
+                                          Width="14" Height="14"
+                                          Stretch="Uniform"
+                                          Margin="0,0,7,0" />
+                                    <TextBlock Text="{Binding [Main.SplitPreviewTitle], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                                               FontSize="12.5"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Brush.Text.Primary}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Border>
+                            <ContentControl x:Name="SplitPreviewHost" DataContext="{Binding SheetPreview}" />
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Grid>
         </Grid>
 
         <!-- 3.5 CAD Operation Progress Bar -->
@@ -801,7 +892,8 @@
                     <Rectangle Width="1" Height="14" Fill="{DynamicResource Brush.StatusBar.Foreground}" Opacity="0.25" Margin="0,0,12,0" />
 
                     <!-- Active Configuration -->
-                    <TextBlock Text="Конфигурация: " Foreground="{DynamicResource Brush.StatusBar.Foreground}" Opacity="0.7" FontSize="11" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding [Main.ConfigPrefix], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                               Foreground="{DynamicResource Brush.StatusBar.Foreground}" Opacity="0.7" FontSize="11" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding ActiveConfiguration}"
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource Brush.StatusBar.Foreground}"
@@ -812,13 +904,14 @@
                     <Rectangle Width="1" Height="14" Fill="{DynamicResource Brush.StatusBar.Foreground}" Opacity="0.25" Margin="0,0,12,0" />
 
                     <!-- Total Line Count & Sheets Count -->
-                    <TextBlock Text="Строк: " Foreground="{DynamicResource Brush.StatusBar.Foreground}" Opacity="0.7" FontSize="11" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding [Main.RowsCountPrefix], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                               Foreground="{DynamicResource Brush.StatusBar.Foreground}" Opacity="0.7" FontSize="11" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding DocumentTree.TotalLineCount}"
                                FontWeight="SemiBold"
                                Foreground="{DynamicResource Brush.StatusBar.Foreground}"
                                FontSize="11"
                                VerticalAlignment="Center" />
-                    <TextBlock Text="{Binding SheetPreview.TotalPages, StringFormat=' ({0} листа)'}"
+                    <TextBlock Text="{Binding SheetPreview.SheetsSuffixText}"
                                Foreground="{DynamicResource Brush.StatusBar.Foreground}"
                                Opacity="0.85"
                                FontSize="11"

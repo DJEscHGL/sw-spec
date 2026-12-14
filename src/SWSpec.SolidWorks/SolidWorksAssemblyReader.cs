@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using SolidWorks.Interop.sldworks;
 using SolidWorks.Interop.swconst;
 using SWSpec.Core.Models;
+using SWSpec.Core.Services;
 
 namespace SWSpec.SolidWorks;
 
@@ -106,11 +107,13 @@ public sealed class SolidWorksAssemblyReader
         }
         catch (COMException ex)
         {
+            DiagnosticLog.Error("SolidWorksAssemblyReader", $"Ошибка COM при чтении сборки '{preferredPath ?? "<active>"}'.", ex);
             errorMessage = $"Ошибка COM при чтении сборки SolidWorks: {ex.Message}";
             return null;
         }
         catch (Exception ex)
         {
+            DiagnosticLog.Error("SolidWorksAssemblyReader", $"Не удалось считать сборку '{preferredPath ?? "<active>"}'.", ex);
             errorMessage = $"Не удалось считать сборку SolidWorks: {ex.Message}";
             return null;
         }
@@ -207,11 +210,13 @@ public sealed class SolidWorksAssemblyReader
         }
         catch (COMException ex)
         {
+            DiagnosticLog.Error("SolidWorksAssemblyReader", $"Ошибка COM при чтении сборки '{preferredPath ?? "<active>"}'.", ex);
             errorMessage = $"Ошибка COM при чтении сборки SolidWorks: {ex.Message}";
             return null;
         }
         catch (Exception ex)
         {
+            DiagnosticLog.Error("SolidWorksAssemblyReader", $"Не удалось считать сборку '{preferredPath ?? "<active>"}'.", ex);
             errorMessage = $"Не удалось считать сборку SolidWorks: {ex.Message}";
             return null;
         }

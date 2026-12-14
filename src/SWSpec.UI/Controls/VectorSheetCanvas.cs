@@ -2,11 +2,9 @@
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.ComponentModel;
-using System.Globalization;
-using System.IO;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
+using SWSpec.UI.Services;
 using SWSpec.UI.ViewModels;
 
 namespace SWSpec.UI.Controls;
@@ -14,40 +12,12 @@ namespace SWSpec.UI.Controls;
 /// <summary>
 /// Нативный DirectX/WPF векторный элемент управления для отображения листа спецификации
 /// ГОСТ 2.106-96 / ГОСТ 2.104-2006 (Форма 2 и Форма 2а) без растрового масштабирования.
-/// Обеспечивает идеальную чёткость линий (привязка к целым физическим пикселям) и векторных
-/// шрифтов GOST-TypeA.ttf на любом масштабе от 25% до 400% (аналогично EMF/GDI32 просмотру).
+/// Обеспечивает чёткость линий и векторных шрифтов GOST-TypeA.ttf на любом масштабе от 25% до 400%.
 /// </summary>
 public sealed class VectorSheetCanvas : FrameworkElement
 {
-    private const double PtToDipBase = 96.0 / 72.0;
-    private const double ItalicAngleDeg = -15.0;
-    private static readonly double OverhangRatio = 0.64 * Math.Tan(15.0 * Math.PI / 180.0);
-
-    private readonly record struct VecLine(double X1, double Y1, double X2, double Y2);
-    private readonly record struct VecLabel(string Text, double X, double Y, double Size, bool Rotated);
-
-    private sealed class PageTemplate
-    {
-        public List<VecLine> ThinLines { get; } = new();
-        public List<VecLine> ThickLines { get; } = new();
-        public List<VecLabel> Labels { get; } = new();
-    }
-
-    private double _pageWidthPt = 595.22;
-    private double _pageHeightPt = 842.0;
-    private double _rowY0 = 56.3;
-    private double _rowH = 22.52;
-    private double _baselineOffset = 16.04;
-    private double _underlineOffset = 2.19;
-    private double _szTable = 13.52;
-    private double _szStampDesig = 30.15;
-    private double _szStampName = 24.96;
-    private double _szStampComp = 15.60;
-    private double _szStampSmall = 11.44;
-
-    private readonly PageTemplate _page1 = new();
-    private readonly PageTemplate _page2 = new();
-    private Typeface _gostTypeface;
+    private readonly GostVectorSheetTemplate _template;
+    private readonly Typeface _gostTypeface;
     private SheetPreviewViewModel? _vm;
 
     public static readonly DependencyProperty ZoomProperty = DependencyProperty.Register(
@@ -79,8 +49,8 @@ public sealed class VectorSheetCanvas : FrameworkElement
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
         TextOptions.SetTextRenderingMode(this, TextRenderingMode.ClearType);
 
-        _gostTypeface = ResolveGostTypeface();
-        LoadDefaultTemplate();
+        _gostTypeface = GostVectorSheetTemplate.ResolveGostTypeface();
+        _template = GostVectorSheetTemplate.LoadDefault();
         DataContextChanged += OnDataContextChanged;
     }
 
@@ -89,146 +59,22 @@ public sealed class VectorSheetCanvas : FrameworkElement
     /// </summary>
     public bool IsPointInStamp(Point pt)
     {
-        double scale = PtToDipBase * Zoom;
+        double scale = GostVectorSheetTemplate.PtToDipBase * Zoom;
         if (scale <= 0.001) return false;
         double yPt = pt.Y / scale;
         int sheetNum = _vm?.CurrentPage ?? 1;
         return sheetNum == 1 ? yPt >= 709.0 : yPt >= 779.0;
     }
 
-    private static Typeface ResolveGostTypeface()
-    {
-        try
-        {
-            var packUri = new Uri("pack://application:,,,/SWSpec.UI;component/Fonts/");
-            foreach (FontFamily ff in Fonts.GetFontFamilies(packUri))
-            {
-                return new Typeface(ff, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-            }
-        }
-        catch
-        {
-            // Fallback to filesystem search below
-        }
-
-        string[] fontDirs =
-        {
-            Path.Combine(AppContext.BaseDirectory, "Fonts"),
-            Path.Combine(AppContext.BaseDirectory, "templates", "fonts")
-        };
-
-        foreach (string dir in fontDirs)
-        {
-            if (Directory.Exists(dir))
-            {
-                try
-                {
-                    string norm = dir.Replace('\\', '/');
-                    if (!norm.EndsWith('/')) norm += "/";
-                    foreach (FontFamily ff in Fonts.GetFontFamilies(new Uri("file:///" + norm)))
-                    {
-                        return new Typeface(ff, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-                    }
-                }
-                catch
-                {
-                    // Continue fallback
-                }
-            }
-        }
-
-        return new Typeface(new FontFamily("GOST type A, Consolas, Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-    }
-
-    private void LoadDefaultTemplate()
-    {
-        string baseDir = AppContext.BaseDirectory;
-        string[] candidates =
-        {
-            Path.Combine(baseDir, "config", "templates", "gost_2_106_a4_vector.json"),
-            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "config", "templates", "gost_2_106_a4_vector.json")),
-            Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "..", "..", "config", "templates", "gost_2_106_a4_vector.json"))
-        };
-
-        foreach (string candidate in candidates)
-        {
-            if (File.Exists(candidate) && LoadTemplateFromFile(candidate))
-            {
-                return;
-            }
-        }
-    }
-
     public bool LoadTemplateFromFile(string jsonPath)
     {
-        try
+        bool ok = _template.LoadFromFile(jsonPath);
+        if (ok)
         {
-            using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(jsonPath));
-            JsonElement root = doc.RootElement;
-
-            if (root.TryGetProperty("page_width_pt", out JsonElement pw)) _pageWidthPt = pw.GetDouble();
-            if (root.TryGetProperty("page_height_pt", out JsonElement ph)) _pageHeightPt = ph.GetDouble();
-
-            if (root.TryGetProperty("metrics", out JsonElement m))
-            {
-                if (m.TryGetProperty("row_y0", out JsonElement v)) _rowY0 = v.GetDouble();
-                if (m.TryGetProperty("row_h", out v)) _rowH = v.GetDouble();
-                if (m.TryGetProperty("baseline_offset", out v)) _baselineOffset = v.GetDouble();
-                if (m.TryGetProperty("underline_offset", out v)) _underlineOffset = v.GetDouble();
-                if (m.TryGetProperty("sz_table", out v)) _szTable = v.GetDouble();
-                if (m.TryGetProperty("sz_stamp_desig", out v)) _szStampDesig = v.GetDouble();
-                if (m.TryGetProperty("sz_stamp_name", out v)) _szStampName = v.GetDouble();
-                if (m.TryGetProperty("sz_stamp_comp", out v)) _szStampComp = v.GetDouble();
-                if (m.TryGetProperty("sz_stamp_small", out v)) _szStampSmall = v.GetDouble();
-            }
-
-            if (root.TryGetProperty("page1", out JsonElement p1)) ParsePageTemplate(p1, _page1);
-            if (root.TryGetProperty("page2", out JsonElement p2)) ParsePageTemplate(p2, _page2);
-
             InvalidateMeasure();
             InvalidateVisual();
-            return true;
         }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static void ParsePageTemplate(JsonElement src, PageTemplate dst)
-    {
-        dst.ThinLines.Clear();
-        dst.ThickLines.Clear();
-        dst.Labels.Clear();
-
-        if (src.TryGetProperty("thin_lines", out JsonElement thin))
-        {
-            foreach (JsonElement seg in thin.EnumerateArray())
-            {
-                dst.ThinLines.Add(new VecLine(seg[0].GetDouble(), seg[1].GetDouble(), seg[2].GetDouble(), seg[3].GetDouble()));
-            }
-        }
-
-        if (src.TryGetProperty("thick_lines", out JsonElement thick))
-        {
-            foreach (JsonElement seg in thick.EnumerateArray())
-            {
-                dst.ThickLines.Add(new VecLine(seg[0].GetDouble(), seg[1].GetDouble(), seg[2].GetDouble(), seg[3].GetDouble()));
-            }
-        }
-
-        if (src.TryGetProperty("labels", out JsonElement labels))
-        {
-            foreach (JsonElement lb in labels.EnumerateArray())
-            {
-                dst.Labels.Add(new VecLabel(
-                    lb.GetProperty("text").GetString() ?? string.Empty,
-                    lb.GetProperty("x").GetDouble(),
-                    lb.GetProperty("y").GetDouble(),
-                    lb.GetProperty("size").GetDouble(),
-                    lb.GetProperty("rotated").GetBoolean()));
-            }
-        }
+        return ok;
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -263,15 +109,12 @@ public sealed class VectorSheetCanvas : FrameworkElement
         }
     }
 
-    private void OnSheetRowsChanged(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        InvalidateVisual();
-    }
+    private void OnSheetRowsChanged(object? sender, NotifyCollectionChangedEventArgs e) => InvalidateVisual();
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        double scale = PtToDipBase * Zoom;
-        return new Size(Math.Round(_pageWidthPt * scale), Math.Round(_pageHeightPt * scale));
+        double scale = GostVectorSheetTemplate.PtToDipBase * Zoom;
+        return new Size(Math.Round(_template.PageWidthPt * scale), Math.Round(_template.PageHeightPt * scale));
     }
 
     private static double SnapCoord(double dip, double dpi, double pxWidth)
@@ -280,11 +123,18 @@ public sealed class VectorSheetCanvas : FrameworkElement
         return odd ? (Math.Floor(dip * dpi) + 0.5) / dpi : Math.Round(dip * dpi) / dpi;
     }
 
-    private static void DrawLines(DrawingContext dc, List<VecLine> lines, Pen pen, double pxWidth, double scale, double dpiX, double dpiY)
+    private static void DrawLines(
+        DrawingContext dc,
+        List<GostVectorSheetTemplate.VecLine> lines,
+        Pen pen,
+        double pxWidth,
+        double scale,
+        double dpiX,
+        double dpiY)
     {
         for (int i = 0; i < lines.Count; i++)
         {
-            VecLine ln = lines[i];
+            var ln = lines[i];
             bool isHoriz = Math.Abs(ln.Y1 - ln.Y2) <= 0.15;
             bool isVert = Math.Abs(ln.X1 - ln.X2) <= 0.15;
             double x1 = ln.X1 * scale;
@@ -313,25 +163,19 @@ public sealed class VectorSheetCanvas : FrameworkElement
         }
     }
 
-    private FormattedText CreateText(string text, double sizePt, double scale, double dpiX)
-    {
-        double emSize = Math.Max(1.0, sizePt * scale);
-        return new FormattedText(
-            text,
-            CultureInfo.CurrentUICulture,
-            FlowDirection.LeftToRight,
-            _gostTypeface,
-            emSize,
-            Brushes.Black,
-            null,
-            TextFormattingMode.Ideal,
-            dpiX);
-    }
-
-    private void DrawItalicText(DrawingContext dc, string text, double xPt, double yBasePt, double sizePt, bool rotated, double scale, double dpiX)
+    private void DrawItalicText(
+        DrawingContext dc,
+        string text,
+        double xPt,
+        double yBasePt,
+        double sizePt,
+        bool rotated,
+        double scale,
+        double dpiX)
     {
         if (string.IsNullOrEmpty(text)) return;
-        FormattedText ft = CreateText(text, sizePt, scale, dpiX);
+
+        FormattedText ft = GostVectorSheetTemplate.CreateText(text, _gostTypeface, sizePt, scale, dpiX);
         double ox = xPt * scale;
         double oy = yBasePt * scale;
 
@@ -340,7 +184,7 @@ public sealed class VectorSheetCanvas : FrameworkElement
             dc.PushTransform(new RotateTransform(-90.0, ox, oy));
         }
 
-        dc.PushTransform(new SkewTransform(ItalicAngleDeg, 0.0, ox, oy));
+        dc.PushTransform(new SkewTransform(GostVectorSheetTemplate.ItalicAngleDeg, 0.0, ox, oy));
         dc.DrawText(ft, new Point(ox, oy - ft.Baseline));
         dc.Pop();
 
@@ -348,89 +192,6 @@ public sealed class VectorSheetCanvas : FrameworkElement
         {
             dc.Pop();
         }
-    }
-
-    private void DrawCentered(DrawingContext dc, string text, double colLeft, double colRight, double yBasePt, double sizePt, double pad, double scale, double dpiX, out double outXPt, out double outWidthPt)
-    {
-        outXPt = colLeft;
-        outWidthPt = 0.0;
-        if (string.IsNullOrEmpty(text)) return;
-
-        double colW = colRight - colLeft;
-        double avail = colW - 2.0 * pad;
-        double sz = sizePt;
-
-        FormattedText ft = CreateText(text, sz, scale, dpiX);
-        double tLenPt = ft.WidthIncludingTrailingWhitespace / scale;
-        double totalVisualW = tLenPt + sz * OverhangRatio;
-
-        if (totalVisualW > avail && totalVisualW > 0.001)
-        {
-            sz = Math.Max(7.5, sz * (avail / totalVisualW));
-            ft = CreateText(text, sz, scale, dpiX);
-            tLenPt = ft.WidthIncludingTrailingWhitespace / scale;
-        }
-
-        double cx = (colLeft + colRight - tLenPt) * 0.5;
-        if (colW < 25.0)
-        {
-            cx = Math.Max(colLeft + 1.0, cx - (sz * OverhangRatio) * 0.4);
-        }
-
-        double ox = cx * scale;
-        double oy = yBasePt * scale;
-        dc.PushTransform(new SkewTransform(ItalicAngleDeg, 0.0, ox, oy));
-        dc.DrawText(ft, new Point(ox, oy - ft.Baseline));
-        dc.Pop();
-
-        outXPt = cx;
-        outWidthPt = tLenPt;
-    }
-
-    private void DrawLeft(DrawingContext dc, string text, double colLeft, double colRight, double yBasePt, double sizePt, double padLeft, double padRight, double scale, double dpiX)
-    {
-        if (string.IsNullOrEmpty(text)) return;
-        double avail = (colRight - colLeft) - padLeft - padRight;
-        double sz = sizePt;
-
-        FormattedText ft = CreateText(text, sz, scale, dpiX);
-        double tLenPt = ft.WidthIncludingTrailingWhitespace / scale;
-        if ((tLenPt + sz * OverhangRatio) > avail && tLenPt > 0.001)
-        {
-            sz = Math.Max(7.5, sz * (avail / (tLenPt + sz * OverhangRatio)));
-            ft = CreateText(text, sz, scale, dpiX);
-        }
-
-        double ox = (colLeft + padLeft) * scale;
-        double oy = yBasePt * scale;
-        dc.PushTransform(new SkewTransform(ItalicAngleDeg, 0.0, ox, oy));
-        dc.DrawText(ft, new Point(ox, oy - ft.Baseline));
-        dc.Pop();
-    }
-
-    private void DrawRight(DrawingContext dc, string text, double colLeft, double colRight, double yBasePt, double sizePt, double padLeft, double padRight, double scale, double dpiX)
-    {
-        if (string.IsNullOrEmpty(text)) return;
-        double avail = (colRight - colLeft) - padLeft - padRight;
-        double sz = sizePt;
-
-        FormattedText ft = CreateText(text, sz, scale, dpiX);
-        double tLenPt = ft.WidthIncludingTrailingWhitespace / scale;
-        double overhang = sz * OverhangRatio;
-        if ((tLenPt + overhang) > avail && tLenPt > 0.001)
-        {
-            sz = Math.Max(7.5, sz * (avail / (tLenPt + overhang)));
-            ft = CreateText(text, sz, scale, dpiX);
-            tLenPt = ft.WidthIncludingTrailingWhitespace / scale;
-            overhang = sz * OverhangRatio;
-        }
-
-        double xPt = colRight - padRight - tLenPt - (overhang * 0.75);
-        double ox = xPt * scale;
-        double oy = yBasePt * scale;
-        dc.PushTransform(new SkewTransform(ItalicAngleDeg, 0.0, ox, oy));
-        dc.DrawText(ft, new Point(ox, oy - ft.Baseline));
-        dc.Pop();
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -441,9 +202,9 @@ public sealed class VectorSheetCanvas : FrameworkElement
         double dpiX = dpi.DpiScaleX > 0.1 ? dpi.DpiScaleX : 1.0;
         double dpiY = dpi.DpiScaleY > 0.1 ? dpi.DpiScaleY : 1.0;
 
-        double scale = PtToDipBase * Zoom;
-        double sheetW = Math.Round(_pageWidthPt * scale);
-        double sheetH = Math.Round(_pageHeightPt * scale);
+        double scale = GostVectorSheetTemplate.PtToDipBase * Zoom;
+        double sheetW = Math.Round(_template.PageWidthPt * scale);
+        double sheetH = Math.Round(_template.PageHeightPt * scale);
 
         dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, sheetW, sheetH));
 
@@ -460,94 +221,38 @@ public sealed class VectorSheetCanvas : FrameworkElement
 
         int sheetNumber = _vm?.CurrentPage ?? 1;
         int totalSheets = _vm?.TotalPages ?? 1;
-        PageTemplate tmpl = sheetNumber == 1 ? _page1 : _page2;
+        var tmpl = sheetNumber == 1 ? _template.Page1 : _template.Page2;
 
         // 1. Векторная сетка и рамки бланка
         DrawLines(dc, tmpl.ThinLines, thinPen, thinPx, scale, dpiX, dpiY);
         DrawLines(dc, tmpl.ThickLines, thickPen, thickPx, scale, dpiX, dpiY);
 
-        // 2. Статические надписи бланка ГОСТ 2.104 / 2.106
-        for (int i = 0; i < tmpl.Labels.Count; i++)
+        if (_vm is null)
         {
-            VecLabel lb = tmpl.Labels[i];
-            DrawItalicText(dc, lb.Text, lb.X, lb.Y, lb.Size, lb.Rotated, scale, dpiX);
-        }
-
-        if (_vm is null) return;
-
-        // 3. Строки спецификации на текущем листе
-        int maxRows = sheetNumber == 1 ? SheetPreviewViewModel.FirstSheetCapacity : SheetPreviewViewModel.SubsequentSheetCapacity;
-        int count = Math.Min(maxRows, _vm.SheetRows.Count);
-        for (int idx = 0; idx < count; idx++)
-        {
-            SpecificationRowViewModel r = _vm.SheetRows[idx];
-            if (r.IsBlankRow || r.IsReserveRow) continue;
-
-            double yBase = _rowY0 + idx * _rowH + _baselineOffset;
-            if (r.IsSectionHeader)
+            for (int i = 0; i < tmpl.Labels.Count; i++)
             {
-                if (!string.IsNullOrEmpty(r.Name))
-                {
-                    DrawCentered(dc, r.Name, 308.7, 485.5, yBase, _szTable, 2.0, scale, dpiX, out double cx, out double tw);
-                    double yUl = SnapCoord((yBase + _underlineOffset) * scale, dpiY, ulPx);
-                    dc.DrawLine(ulPen, new Point(cx * scale, yUl), new Point((cx + tw) * scale, yUl));
-                }
+                var lb = tmpl.Labels[i];
+                DrawItalicText(dc, lb.Text, lb.X, lb.Y, lb.Size, lb.Rotated, scale, dpiX);
             }
-            else
-            {
-                if (!string.IsNullOrEmpty(r.Format))
-                    DrawCentered(dc, r.Format, 56.1, 73.0, yBase, _szTable, 1.0, scale, dpiX, out _, out _);
-                if (!string.IsNullOrEmpty(r.Zone))
-                    DrawCentered(dc, r.Zone, 73.0, 89.8, yBase, _szTable, 1.0, scale, dpiX, out _, out _);
-                if (!string.IsNullOrEmpty(r.Position))
-                    DrawCentered(dc, r.Position, 89.8, 112.2, yBase, _szTable, 1.0, scale, dpiX, out _, out _);
-                if (!string.IsNullOrEmpty(r.Designation))
-                    DrawLeft(dc, r.Designation, 112.2, 308.7, yBase, _szTable, 3.1, 2.5, scale, dpiX);
-                if (!string.IsNullOrEmpty(r.Name))
-                    DrawLeft(dc, r.Name, 308.7, 485.5, yBase, _szTable, 3.1, 2.5, scale, dpiX);
-                if (!string.IsNullOrEmpty(r.Quantity))
-                    DrawCentered(dc, r.Quantity, 485.5, 513.5, yBase, _szTable, 1.0, scale, dpiX, out _, out _);
-                if (!string.IsNullOrEmpty(r.Note))
-                    DrawLeft(dc, r.Note, 513.5, 575.3, yBase, _szTable, 2.5, 2.5, scale, dpiX);
-            }
+            return;
         }
 
-        // 4. Основная надпись (Форма 2 / Форма 2а)
-        if (sheetNumber == 1)
+        // 2. Общий расчёт позиций текста и подчёркиваний заголовков разделов
+        var texts = new List<GostVectorSheetTemplate.PlacedTextRun>(128);
+        var underlines = new List<GostVectorSheetTemplate.VecLine>(8);
+        _template.CollectDynamicContent(_vm, _vm.SheetRows, sheetNumber, totalSheets, _gostTypeface, scale, dpiX, texts, underlines);
+
+        for (int i = 0; i < underlines.Count; i++)
         {
-            if (!string.IsNullOrEmpty(_vm.DocumentDesignation))
-                DrawRight(dc, _vm.DocumentDesignation, 238.5, 575.3, 741.36, _szStampDesig, 3.0, 3.1, scale, dpiX);
-            if (!string.IsNullOrEmpty(_vm.DocumentName))
-                DrawCentered(dc, _vm.DocumentName, 238.5, 434.9, 795.78, _szStampName, 4.0, scale, dpiX, out _, out _);
-            if (!string.IsNullOrEmpty(_vm.Organization))
-                DrawCentered(dc, _vm.Organization, 434.9, 575.3, 805.0, _szStampComp, 3.0, scale, dpiX, out _, out _);
-
-            if (!string.IsNullOrEmpty(_vm.Developer))
-                DrawLeft(dc, _vm.Developer, 103.8, 168.4, 762.84, _szStampSmall, 3.0, 2.0, scale, dpiX);
-            if (!string.IsNullOrEmpty(_vm.Checker))
-                DrawLeft(dc, _vm.Checker, 103.8, 168.4, 776.88, _szStampSmall, 3.0, 2.0, scale, dpiX);
-            if (!string.IsNullOrEmpty(_vm.TechControl))
-                DrawLeft(dc, _vm.TechControl, 103.8, 168.4, 790.98, _szStampSmall, 3.0, 2.0, scale, dpiX);
-            if (!string.IsNullOrEmpty(_vm.NormControl))
-                DrawLeft(dc, _vm.NormControl, 103.8, 168.4, 805.08, _szStampSmall, 3.0, 2.0, scale, dpiX);
-            if (!string.IsNullOrEmpty(_vm.Approver))
-                DrawLeft(dc, _vm.Approver, 103.8, 168.4, 819.12, _szStampSmall, 3.0, 2.0, scale, dpiX);
-
-            if (!string.IsNullOrEmpty(_vm.Letter1))
-                DrawCentered(dc, _vm.Letter1, 434.9, 449.0, 776.88, _szStampSmall, 0.5, scale, dpiX, out _, out _);
-            if (!string.IsNullOrEmpty(_vm.Letter2))
-                DrawCentered(dc, _vm.Letter2, 449.0, 463.0, 776.88, _szStampSmall, 0.5, scale, dpiX, out _, out _);
-            if (!string.IsNullOrEmpty(_vm.Letter3))
-                DrawCentered(dc, _vm.Letter3, 463.0, 477.0, 776.88, _szStampSmall, 0.5, scale, dpiX, out _, out _);
-
-            DrawCentered(dc, "1", 477.0, 519.2, 776.88, _szStampSmall, 1.0, scale, dpiX, out _, out _);
-            DrawCentered(dc, totalSheets.ToString(CultureInfo.InvariantCulture), 519.2, 575.3, 776.88, _szStampSmall, 1.0, scale, dpiX, out _, out _);
+            var ul = underlines[i];
+            double yUl = SnapCoord(ul.Y1 * scale, dpiY, ulPx);
+            dc.DrawLine(ulPen, new Point(ul.X1 * scale, yUl), new Point(ul.X2 * scale, yUl));
         }
-        else
+
+        for (int i = 0; i < texts.Count; i++)
         {
-            if (!string.IsNullOrEmpty(_vm.DocumentDesignation))
-                DrawRight(dc, _vm.DocumentDesignation, 238.5, 547.2, 811.74, _szStampDesig, 3.0, 3.0, scale, dpiX);
-            DrawCentered(dc, sheetNumber.ToString(CultureInfo.InvariantCulture), 547.2, 575.3, 814.92, _szStampSmall, 1.0, scale, dpiX, out _, out _);
+            var run = texts[i];
+            DrawItalicText(dc, run.Text, run.XPt, run.YBasePt, run.SizePt, run.Rotated, scale, dpiX);
         }
     }
 }

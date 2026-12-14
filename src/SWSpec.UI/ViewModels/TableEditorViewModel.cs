@@ -8,6 +8,7 @@ using SWSpec.Core.Configuration;
 using SWSpec.Core.Enums;
 using SWSpec.Core.Models;
 using SWSpec.Core.Services;
+using SWSpec.UI.Services;
 
 namespace SWSpec.UI.ViewModels;
 
@@ -420,16 +421,42 @@ public class TableEditorViewModel : ViewModelBase
     {
         get
         {
-            if (SelectedRow == null) return "Строка не выбрана";
-            if (SelectedRow.IsSectionHeader) return $"Раздел: {SelectedRow.Name}";
-            if (SelectedRow.IsReserveRow) return $"Резервная строка ({SelectedRow.Section})";
-            if (SelectedRow.IsBlankRow) return "Пустая строка";
-            if (SelectedRow.IsContinuationRow) return $"Продолжение: {SelectedRow.Name}";
-            var posText = string.IsNullOrWhiteSpace(SelectedRow.Position) ? "б/н" : $"Поз. {SelectedRow.Position}";
-            var lockMark = SelectedRow.IsPositionLocked ? " [фикс.]" : string.Empty;
+            var loc = LocalizationManager.Instance;
+            var isRu = loc.IsRussian;
+            if (SelectedRow == null)
+            {
+                return loc.GetString("Table.SelectedNone", isRu ? "Строка не выбрана" : "No row selected");
+            }
+            if (SelectedRow.IsSectionHeader)
+            {
+                return loc.Format("Table.SelectedSectionFmt", isRu ? "Раздел: {0}" : "Section: {0}", SelectedRow.Name);
+            }
+            if (SelectedRow.IsReserveRow)
+            {
+                return loc.Format("Table.SelectedReserveFmt", isRu ? "Резервная строка ({0})" : "Reserve row ({0})", SelectedRow.Section);
+            }
+            if (SelectedRow.IsBlankRow)
+            {
+                return loc.GetString("Table.SelectedBlank", isRu ? "Пустая строка" : "Blank row");
+            }
+            if (SelectedRow.IsContinuationRow)
+            {
+                return loc.Format("Table.SelectedContFmt", isRu ? "Продолжение: {0}" : "Continuation: {0}", SelectedRow.Name);
+            }
+            var posText = string.IsNullOrWhiteSpace(SelectedRow.Position)
+                ? loc.GetString("Table.NoPosShort", isRu ? "б/н" : "n/n")
+                : loc.Format("Table.PosFmt", isRu ? "Поз. {0}" : "Pos. {0}", SelectedRow.Position);
+            var lockMark = SelectedRow.IsPositionLocked
+                ? loc.GetString("Table.PosLockedSuffix", isRu ? " [фикс.]" : " [locked]")
+                : string.Empty;
             return $"{posText}{lockMark} — {SelectedRow.Name}";
         }
     }
+
+    /// <summary>
+    /// Уведомляет UI об обновлении локализованной информации о выбранной строке.
+    /// </summary>
+    public void RefreshLanguage() => OnPropertyChanged(nameof(SelectedPositionInfo));
 
     public int TotalRowsCount => Rows.Count;
 

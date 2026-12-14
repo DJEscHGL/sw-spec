@@ -207,6 +207,7 @@ public sealed class CadPipeClient
         }
         catch (Exception ex)
         {
+            DiagnosticLog.Error("CadPipeClient", $"Ошибка чтения transfer-файла '{filePath}'.", ex);
             return new CadSnapshotResult
             {
                 Ok = false,
@@ -496,6 +497,7 @@ public sealed class CadPipeClient
         }
         catch (Exception ex)
         {
+            DiagnosticLog.Error("CadPipeClient", "Ошибка разбора JSON-снимка от SolidWorks Add-In.", ex);
             return new CadSnapshotResult
             {
                 Ok = false,

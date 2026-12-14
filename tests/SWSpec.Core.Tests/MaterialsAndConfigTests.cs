@@ -259,6 +259,120 @@ public sealed class MaterialsAndConfigTests
         result.ErrorMessage.Should().Contain("404").And.Contain("приватный");
     }
 
+    [Fact]
+    public void ConfigManager_DualDirectory_ShouldIsolateUserWritesFromBundledDefaults()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"swspec_cfg_test_{Guid.NewGuid():N}");
+        var bundledDir = Path.Combine(root, "bundled_config");
+        var userDir = Path.Combine(root, "user_config");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(bundledDir, "profiles"));
+            var bundledManager = new ConfigManager(bundledDir, Path.Combine(root, "templates"), bundledDir);
+            bundledManager.SaveProfile(new StampProfile
+            {
+                ProfileName = "default",
+                Description = "White-Label",
+                Stamp = new StampProfileData()
+            });
+            bundledManager.SaveSettings(new AppSettings
+            {
+                General = new GeneralSettings { Theme = "One Dark Pro", ActiveProfileName = "default" }
+            });
+
+            var dualManager = new ConfigManager(bundledDir, Path.Combine(root, "templates"), userDir);
+
+            // Настройки по умолчанию читаются из bundled, но сохраняются в userDir
+            dualManager.LoadSettings().General.Theme.Should().Be("One Dark Pro");
+            dualManager.SaveProfile(new StampProfile
+            {
+                ProfileName = "Основной",
+                Stamp = new StampProfileData { DevelopedBy = "Инженер", Organization = "КБ" }
+            });
+
+            var updatedSettings = dualManager.LoadSettings();
+            updatedSettings.General.Theme = "Dracula";
+            updatedSettings.General.ActiveProfileName = "Основной";
+            dualManager.SaveSettings(updatedSettings);
+
+            File.Exists(Path.Combine(userDir, "profiles", "Основной.json")).Should().BeTrue();
+            File.Exists(Path.Combine(bundledDir, "profiles", "Основной.json")).Should().BeFalse();
+
+            dualManager.ListProfileNames().Should().ContainInOrder("default", "Основной");
+            dualManager.LoadProfile("default").IsBlankWhiteLabel().Should().BeTrue();
+            dualManager.LoadProfile("Основной").Stamp.DevelopedBy.Should().Be("Инженер");
+            dualManager.LoadSettings().General.Theme.Should().Be("Dracula");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void DiagnosticLog_WriteEntry_ShouldPersistStructuredErrorAndExceptionStackTrace()
+    {
+        var logDir = Path.Combine(Path.GetTempPath(), $"swspec_log_test_{Guid.NewGuid():N}");
+        try
+        {
+            var ex = new InvalidOperationException("Тестовый сбой COM");
+            DiagnosticLog.WriteEntry(logDir, "app.log", "ERROR", "TestSuite", "Сбой чтения сборки", ex);
+
+            var logPath = Path.Combine(logDir, "app.log");
+            File.Exists(logPath).Should().BeTrue();
+            var content = File.ReadAllText(logPath, Encoding.UTF8);
+            content.Should().Contain("[ERROR]");
+            content.Should().Contain("[TestSuite]");
+            content.Should().Contain("Сбой чтения сборки");
+            content.Should().Contain("InvalidOperationException: Тестовый сбой COM");
+        }
+        finally
+        {
+            if (Directory.Exists(logDir))
+            {
+                Directory.Delete(logDir, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public void ConfigManager_SplitViewSettingAndSectionTitles_ShouldRoundtripAndLocalize()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"swspec_split_test_{Guid.NewGuid():N}");
+        var configDir = Path.Combine(root, "config");
+        var userDir = Path.Combine(root, "user");
+        try
+        {
+            Directory.CreateDirectory(configDir);
+            var cfgManager = new ConfigManager(configDir, Path.Combine(root, "templates"), userDir);
+            var settings = cfgManager.LoadSettings();
+            settings.General.SplitViewTableAndPreview.Should().BeFalse();
+
+            settings.General.SplitViewTableAndPreview = true;
+            settings.General.Language = "en-US";
+            cfgManager.SaveSettings(settings);
+
+            var reloaded = cfgManager.LoadSettings();
+            reloaded.General.SplitViewTableAndPreview.Should().BeTrue();
+            reloaded.General.Language.Should().Be("en-US");
+
+            SectionType.Documentation.GetTitle("en-US").Should().Be("Documentation");
+            SectionType.AssemblyUnits.GetTitle("en-US").Should().Be("Sub-assemblies");
+            SectionType.StandardProducts.GetTitle("en-US").Should().Be("Standard components");
+            SectionType.Parts.GetTitle("ru-RU").Should().Be("Детали");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
     private sealed class StubHttpMessageHandler : HttpMessageHandler
     {
         private readonly HttpStatusCode _statusCode;

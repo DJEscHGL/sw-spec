@@ -2,9 +2,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:SWSpec.UI.ViewModels;assembly=SWSpec.UI"
-        Title="Основная надпись (Штамп)"
+        xmlns:svc="clr-namespace:SWSpec.UI.Services;assembly=SWSpec.UI"
+        Title="{Binding [StampEditor.Title], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
         Width="660"
-        Height="640"
+        Height="690"
         MinWidth="600"
         MinHeight="560"
         ResizeMode="CanResizeWithGrip"
@@ -47,7 +48,7 @@
                 Padding="14,12"
                 Margin="0,0,0,12">
             <StackPanel>
-                <TextBlock Text="ПРОФИЛЬ ОСНОВНОЙ НАДПИСИ (WHITE-LABEL)"
+                <TextBlock Text="{Binding [StampEditor.ProfileSection], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                            FontSize="10.5"
                            FontWeight="Bold"
                            Foreground="{DynamicResource Brush.Text.Muted}"
@@ -65,7 +66,7 @@
                               Style="{StaticResource Style.ThemedComboBox}"
                               Margin="0,0,8,0" />
                     <Button Grid.Column="1"
-                            Content="Применить"
+                            Content="{Binding [StampEditor.ApplyProfile], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                             Command="{Binding ApplyProfileCommand}"
                             Style="{StaticResource Style.SecondaryButton}"
                             Padding="12,5"
@@ -73,10 +74,10 @@
                     <TextBox Grid.Column="2"
                              Text="{Binding NewProfileName, UpdateSourceTrigger=PropertyChanged}"
                              Style="{StaticResource FieldInput}"
-                             ToolTip="Имя нового профиля для сохранения в config/profiles/"
+                             ToolTip="{Binding [StampEditor.NewProfileTip], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                              Margin="0,0,8,0" />
                     <Button Grid.Column="3"
-                            Content="Сохранить профиль"
+                            Content="{Binding [StampEditor.SaveProfile], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                             Command="{Binding SaveAsProfileCommand}"
                             Style="{StaticResource Style.SecondaryButton}"
                             Padding="10,5" />
@@ -108,19 +109,19 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Обозначение (гр. 1):" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding [StampEditor.Designation], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Style="{StaticResource FieldLabel}" />
                         <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding Designation, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" />
 
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Наименование (гр. 2):" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding [StampEditor.Name], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Style="{StaticResource FieldLabel}" />
                         <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" />
 
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Организация (гр. 9):" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="{Binding [StampEditor.Company], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Style="{StaticResource FieldLabel}" />
                         <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Organization, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" />
 
-                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Подразделение:" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="{Binding [StampEditor.Department], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Style="{StaticResource FieldLabel}" />
                         <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding Department, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" />
 
-                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Литеры (гр. 4):" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="{Binding [StampEditor.Letters], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Style="{StaticResource FieldLabel}" />
                         <StackPanel Grid.Row="4" Grid.Column="1" Orientation="Horizontal">
                             <TextBox Width="52" Text="{Binding Letter1, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" Margin="0,3,8,3" />
                             <TextBox Width="52" Text="{Binding Letter2, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" Margin="0,3,8,3" />
@@ -147,25 +148,25 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Разраб.:" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding [StampEditor.Developer], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Style="{StaticResource FieldLabel}" />
                         <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding DevelopedBy, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" Margin="0,3,8,3" />
-                        <TextBox Grid.Row="0" Grid.Column="2" Text="{Binding DevelopedDate, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" ToolTip="Дата" />
+                        <TextBox Grid.Row="0" Grid.Column="2" Text="{Binding DevelopedDate, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" ToolTip="{Binding [StampEditor.DateTip], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" />
 
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Пров.:" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding [StampEditor.Checker], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Style="{StaticResource FieldLabel}" />
                         <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding CheckedBy, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" Margin="0,3,8,3" />
-                        <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding CheckedDate, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" ToolTip="Дата" />
+                        <TextBox Grid.Row="1" Grid.Column="2" Text="{Binding CheckedDate, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" ToolTip="{Binding [StampEditor.DateTip], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" />
 
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Т.контр.:" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="{Binding [StampEditor.TechChecker], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Style="{StaticResource FieldLabel}" />
                         <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding TechControlBy, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" Margin="0,3,8,3" />
-                        <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding TechControlDate, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" ToolTip="Дата" />
+                        <TextBox Grid.Row="2" Grid.Column="2" Text="{Binding TechControlDate, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" ToolTip="{Binding [StampEditor.DateTip], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" />
 
-                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Н.контр.:" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="{Binding [StampEditor.NormChecker], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Style="{StaticResource FieldLabel}" />
                         <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding NormControlBy, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" Margin="0,3,8,3" />
-                        <TextBox Grid.Row="3" Grid.Column="2" Text="{Binding NormControlDate, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" ToolTip="Дата" />
+                        <TextBox Grid.Row="3" Grid.Column="2" Text="{Binding NormControlDate, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" ToolTip="{Binding [StampEditor.DateTip], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" />
 
-                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Утв.:" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="{Binding [StampEditor.Approver], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Style="{StaticResource FieldLabel}" />
                         <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding ApprovedBy, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" Margin="0,3,8,3" />
-                        <TextBox Grid.Row="4" Grid.Column="2" Text="{Binding ApprovedDate, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" ToolTip="Дата" />
+                        <TextBox Grid.Row="4" Grid.Column="2" Text="{Binding ApprovedDate, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" ToolTip="{Binding [StampEditor.DateTip], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" />
                     </Grid>
                 </Border>
 
@@ -185,19 +186,19 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Перв. примен. (гр. 25):" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding [StampEditor.PrimaryApp], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Style="{StaticResource FieldLabel}" />
                         <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding PrimaryApplication, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" />
 
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Справ. № (гр. 24):" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding [StampEditor.RefNum], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Style="{StaticResource FieldLabel}" />
                         <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ReferenceNumber, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" />
 
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Инв. № подл. (гр. 19):" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="{Binding [StampEditor.InvOrig], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Style="{StaticResource FieldLabel}" />
                         <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding OriginalInventoryNumber, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" />
 
-                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Взам. инв. № (гр. 21):" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="{Binding [StampEditor.InvRepl], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Style="{StaticResource FieldLabel}" />
                         <TextBox Grid.Row="3" Grid.Column="1" Text="{Binding ReplacedInventoryNumber, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" />
 
-                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Инв. № дубл. (гр. 22):" Style="{StaticResource FieldLabel}" />
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="{Binding [StampEditor.InvDup], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Style="{StaticResource FieldLabel}" />
                         <TextBox Grid.Row="4" Grid.Column="1" Text="{Binding DuplicateInventoryNumber, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" />
                     </Grid>
                 </Border>
@@ -207,17 +208,17 @@
         <!-- Кнопки действий -->
         <DockPanel Grid.Row="2" Margin="0,12,0,0" LastChildFill="False">
             <Button DockPanel.Dock="Left"
-                    Content="Очистить фамилии"
+                    Content="{Binding [StampEditor.ClearNames], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                     Command="{Binding ClearPersonalFieldsCommand}"
                     Style="{StaticResource Style.SecondaryButton}"
                     Padding="12,6" />
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <Button Content="Отмена"
+                <Button Content="{Binding [StampEditor.Cancel], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                         IsCancel="True"
                         Style="{StaticResource Style.SecondaryButton}"
                         Padding="16,6"
                         Margin="0,0,8,0" />
-                <Button Content="Применить"
+                <Button Content="{Binding [StampEditor.Apply], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                         IsDefault="True"
                         Click="OnApplyClick"
                         Style="{StaticResource Style.AccentButton}"

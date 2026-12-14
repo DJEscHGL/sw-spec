@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
+using SWSpec.Core.Services;
 using SWSpec.UI.Services;
 using SWSpec.Updater.Services;
 using SWSpec.Updater.Views;
@@ -18,6 +19,12 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        DiagnosticLog.Info("Updater", $"Запуск SWSpec.Updater, args=[{string.Join(" ", e.Args ?? Array.Empty<string>())}]", DiagnosticLog.UpdaterLogFileName);
+        DispatcherUnhandledException += (_, exArgs) =>
+        {
+            DiagnosticLog.Error("Updater", "Необработанное исключение UI-потока Updater.", exArgs.Exception, DiagnosticLog.UpdaterLogFileName);
+        };
 
         var options = CommandLineOptions.Parse(e.Args);
 
