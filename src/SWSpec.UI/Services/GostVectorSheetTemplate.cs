@@ -330,9 +330,9 @@ internal sealed class GostVectorSheetTemplate
             if (!string.IsNullOrEmpty(vm.DocumentDesignation))
                 textsOut.Add(PlaceRight(vm.DocumentDesignation, 238.5, 575.3, 741.36, SzStampDesig, 3.0, 3.1, typeface, scale, dpiX));
             if (!string.IsNullOrEmpty(vm.DocumentName))
-                PlaceCenteredMultiline(vm.DocumentName, 238.5, 434.94, 751.68, 822.06, 795.78, SzStampName, 7.0, 3, typeface, scale, dpiX, textsOut);
+                PlaceCenteredMultiline(vm.DocumentName, 238.5, 434.94, 751.68, 822.06, 795.78, SzStampName, 19.0, 7.0, 3, typeface, scale, dpiX, textsOut);
             if (!string.IsNullOrEmpty(vm.Organization))
-                PlaceCenteredMultiline(vm.Organization, 434.94, 575.28, 779.88, 822.06, 805.0, SzStampComp, 6.0, 2, typeface, scale, dpiX, textsOut);
+                PlaceCenteredMultiline(vm.Organization, 434.94, 575.28, 779.88, 822.06, 805.0, SzStampComp, 10.0, 6.0, 2, typeface, scale, dpiX, textsOut);
 
             if (!string.IsNullOrEmpty(vm.Developer))
                 textsOut.Add(PlaceLeft(vm.Developer, 103.8, 168.4, 762.84, SzStampSmall, 3.0, 2.0, typeface, scale, dpiX));
@@ -413,6 +413,7 @@ internal sealed class GostVectorSheetTemplate
         double yBottomPt,
         double singleLineBaseYPt,
         double fontSizePt,
+        double minSingleLineFontSizePt,
         double minFontSizePt,
         int maxLines,
         Typeface typeface,
@@ -426,16 +427,25 @@ internal sealed class GostVectorSheetTemplate
 
         double maxWidthPt = Math.Max(10.0, (xRightPt - xLeftPt) - 8.0);
         double cellHeightPt = Math.Max(fontSizePt, yBottomPt - yTopPt);
-        double cx = (xLeftPt + xRightPt) / 2.0;
 
-        // Проверяем, помещается ли текст в 1 строку (если нет явных переносов строк).
+        // Проверяем, помещается ли текст в 1 строку (допустимо небольшое уменьшение кегля до minSingleLineFontSizePt).
         if (!normalized.Contains('\n'))
         {
-            double singleW = MeasureStampTextWidthPt(normalized, typeface, fontSizePt, scale, dpiX);
-            if (singleW <= maxWidthPt)
+            double singleSz = fontSizePt;
+            while (singleSz >= minSingleLineFontSizePt)
             {
-                textsOut.Add(PlaceCentered(normalized, xLeftPt, xRightPt, singleLineBaseYPt, fontSizePt, minFontSizePt, typeface, scale, dpiX, out _, out _));
-                return;
+                double singleW = MeasureStampTextWidthPt(normalized, typeface, singleSz, scale, dpiX);
+                if (singleW <= maxWidthPt)
+                {
+                    double baselineShift = (fontSizePt - singleSz) * 0.35;
+                    textsOut.Add(PlaceCentered(normalized, xLeftPt, xRightPt, singleLineBaseYPt - baselineShift, singleSz, minFontSizePt, typeface, scale, dpiX, out _, out _));
+                    return;
+                }
+
+                if (singleSz <= minSingleLineFontSizePt)
+                    break;
+
+                singleSz = Math.Max(minSingleLineFontSizePt, singleSz - 0.5);
             }
         }
 
