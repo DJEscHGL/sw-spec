@@ -181,6 +181,7 @@ public sealed class SolidWorksAssemblyReader
 
                 var components = ReadConfigurationComponentsViaCom((IAssemblyDoc)assemblyModel, trimmed, progress);
                 var header = _propertyReader.ReadRootAssemblyHeader(assemblyModel, trimmed);
+                var (cfgDesig, cfgName) = FileNamePropertyParser.ResolveRootAssemblyIdentity(header.Designation, header.Name, primary.FilePath);
                 var format = !string.IsNullOrWhiteSpace(header.Format) ? header.Format : primary.Format;
 
                 byConfig[trimmed] = new SwAssemblySnapshot
@@ -189,8 +190,8 @@ public sealed class SolidWorksAssemblyReader
                     ActiveConfiguration = trimmed,
                     Configurations = primary.Configurations,
                     SolidWorksVersion = primary.SolidWorksVersion,
-                    Designation = !string.IsNullOrWhiteSpace(header.Designation) ? header.Designation : primary.Designation,
-                    Name = !string.IsNullOrWhiteSpace(header.Name) ? header.Name : primary.Name,
+                    Designation = !string.IsNullOrWhiteSpace(cfgDesig) ? cfgDesig : primary.Designation,
+                    Name = !string.IsNullOrWhiteSpace(cfgName) ? cfgName : primary.Name,
                     Format = format,
                     Components = components
                 };
@@ -243,6 +244,12 @@ public sealed class SolidWorksAssemblyReader
         var activeConfig = GetActiveConfigurationName(assemblyModel);
         var allConfigs = GetAllConfigurationNames(assemblyModel, activeConfig);
         var header = _propertyReader.ReadRootAssemblyHeader(assemblyModel, activeConfig);
+        var docTitle = string.Empty;
+        try { docTitle = assemblyModel.GetTitle() ?? string.Empty; } catch { }
+        var (resolvedDesig, resolvedName) = FileNamePropertyParser.ResolveRootAssemblyIdentity(
+            header.Designation,
+            header.Name,
+            !string.IsNullOrWhiteSpace(rootPath) ? rootPath : docTitle);
         var effectiveFormat = !string.IsNullOrWhiteSpace(header.Format)
             ? header.Format
             : ResolveDrawingFormatForAssembly(rootPath);
@@ -257,8 +264,8 @@ public sealed class SolidWorksAssemblyReader
             SolidWorksVersion = !string.IsNullOrWhiteSpace(solidWorksVersion)
                 ? solidWorksVersion.Trim()
                 : _connector.SolidWorksVersion,
-            Designation = header.Designation,
-            Name = header.Name,
+            Designation = resolvedDesig,
+            Name = resolvedName,
             Format = effectiveFormat,
             Components = components
         };

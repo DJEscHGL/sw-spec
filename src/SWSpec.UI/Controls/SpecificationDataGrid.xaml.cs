@@ -1,5 +1,8 @@
 ﻿using System.Linq;
+using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
 using SWSpec.UI.ViewModels;
 
 namespace SWSpec.UI.Controls;
@@ -22,6 +25,44 @@ public partial class SpecificationDataGrid : UserControl
         if (row == null) return;
         SpecGrid.SelectedItem = row;
         SpecGrid.ScrollIntoView(row);
+    }
+
+    /// <summary>
+    /// Выделяет строку под курсором перед открытием контекстного меню (если она ещё не выделена).
+    /// </summary>
+    private void OnSpecGridPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        var row = FindVisualParent<DataGridRow>(e.OriginalSource as DependencyObject);
+        if (row != null && !row.IsSelected)
+        {
+            SpecGrid.SelectedItem = row.Item;
+            row.IsSelected = true;
+            row.Focus();
+        }
+    }
+
+    /// <summary>
+    /// Привязывает <see cref="ContextMenu.DataContext"/> к <see cref="TableEditorViewModel"/> перед открытием меню.
+    /// </summary>
+    private void OnSpecGridContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (SpecGrid.ContextMenu != null)
+        {
+            SpecGrid.ContextMenu.DataContext = DataContext;
+        }
+    }
+
+    private static T? FindVisualParent<T>(DependencyObject? child) where T : DependencyObject
+    {
+        while (child != null)
+        {
+            if (child is T matched)
+            {
+                return matched;
+            }
+            child = VisualTreeHelper.GetParent(child);
+        }
+        return null;
     }
 
     /// <summary>

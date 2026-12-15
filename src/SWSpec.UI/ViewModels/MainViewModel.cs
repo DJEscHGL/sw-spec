@@ -751,7 +751,9 @@ public class MainViewModel : ViewModelBase
     private string BuildDefaultDocumentFileBaseName()
     {
         var desig = (SheetPreview.DocumentDesignation ?? string.Empty).Trim();
-        var name = (SheetPreview.DocumentName ?? string.Empty).Trim();
+        // Многострочное наименование штампа склеиваем в одну строку для имени файла
+        var name = string.Join(" ", (SheetPreview.DocumentName ?? string.Empty)
+            .Split(new[] { '\r', '\n', ' ' }, StringSplitOptions.RemoveEmptyEntries));
         var baseName = (!string.IsNullOrEmpty(desig) && !string.IsNullOrEmpty(name))
             ? $"сп_{desig}_{name}"
             : (!string.IsNullOrEmpty(desig) ? $"сп_{desig}" : (!string.IsNullOrEmpty(name) ? $"сп_{name}" : "сп_Спецификация"));

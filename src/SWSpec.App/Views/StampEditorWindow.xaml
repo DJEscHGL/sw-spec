@@ -113,7 +113,13 @@
                         <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding Designation, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" />
 
                         <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding [StampEditor.Name], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Style="{StaticResource FieldLabel}" />
-                        <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" />
+                        <TextBox Grid.Row="1" Grid.Column="1"
+                                 Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
+                                 AcceptsReturn="True"
+                                 TextWrapping="Wrap"
+                                 MaxHeight="72"
+                                 VerticalScrollBarVisibility="Auto"
+                                 Style="{StaticResource FieldInput}" />
 
                         <TextBlock Grid.Row="2" Grid.Column="0" Text="{Binding [StampEditor.Company], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Style="{StaticResource FieldLabel}" />
                         <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding Organization, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource FieldInput}" />

@@ -105,7 +105,7 @@ public sealed class SwTemplatePropertyReader
 
         var format = ReadWithPriority(configManager, globalManager, PropertyFormat);
         var designation = ReadWithPriority(configManager, globalManager, PropertyDesignation);
-        var name = ReadWithPriority(configManager, globalManager, PropertyName);
+        var name = ReadCompositeName(configManager, globalManager, multiline: false);
         var note = ReadWithPriority(configManager, globalManager, PropertyNote);
         var sectionRaw = ReadWithPriority(configManager, globalManager, PropertySection);
 
@@ -146,9 +146,49 @@ public sealed class SwTemplatePropertyReader
         return new SwRootAssemblyHeader
         {
             Designation = ReadWithPriority(configManager, globalManager, PropertyDesignation),
-            Name = ReadWithPriority(configManager, globalManager, PropertyName),
+            Name = ReadCompositeName(configManager, globalManager, multiline: true),
             Format = ReadWithPriority(configManager, globalManager, PropertyFormat)
         };
+    }
+
+    private static readonly string[] NameLine1Candidates = ["Наименование", "Наименование 1", "Наименование1", "Наименование_1", "Name"];
+    private static readonly string[] NameLine2Candidates = ["Наименование 2", "Наименование2", "Наименование_2", "Наименование строка 2", "Name 2", "Name2"];
+    private static readonly string[] NameLine3Candidates = ["Наименование 3", "Наименование3", "Наименование_3", "Наименование строка 3", "Name 3", "Name3"];
+
+    /// <summary>
+    /// Считывает полное наименование: основное свойство и, при наличии, дополнительные строки
+    /// («Наименование 2», «Наименование 3»). Для штампа строки разделяются переносом, для таблицы — пробелом.
+    /// </summary>
+    private static string ReadCompositeName(
+        ICustomPropertyManager? configManager,
+        ICustomPropertyManager? globalManager,
+        bool multiline)
+    {
+        var part1 = ReadFirstNonEmpty(configManager, globalManager, NameLine1Candidates);
+        var part2 = ReadFirstNonEmpty(configManager, globalManager, NameLine2Candidates);
+        var part3 = ReadFirstNonEmpty(configManager, globalManager, NameLine3Candidates);
+
+        var parts = new System.Collections.Generic.List<string>(3);
+        if (part1.Length > 0) parts.Add(part1);
+        if (part2.Length > 0 && !part1.Contains(part2, StringComparison.OrdinalIgnoreCase)) parts.Add(part2);
+        if (part3.Length > 0 && !part1.Contains(part3, StringComparison.OrdinalIgnoreCase)) parts.Add(part3);
+        if (parts.Count == 0) return string.Empty;
+
+        var normalized = SWSpec.Core.Services.FileNamePropertyParser.NormalizeMultilineProperty(string.Join("\n", parts));
+        return multiline ? normalized : normalized.Replace('\n', ' ');
+    }
+
+    private static string ReadFirstNonEmpty(
+        ICustomPropertyManager? configManager,
+        ICustomPropertyManager? globalManager,
+        string[] candidateNames)
+    {
+        foreach (var prop in candidateNames)
+        {
+            var val = ReadWithPriority(configManager, globalManager, prop);
+            if (!string.IsNullOrWhiteSpace(val)) return val;
+        }
+        return string.Empty;
     }
 
     /// <summary>

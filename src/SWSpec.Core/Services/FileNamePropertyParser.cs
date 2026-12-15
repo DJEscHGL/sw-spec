@@ -94,4 +94,83 @@ public static class FileNamePropertyParser
 
         return baseDesignation.Trim() + conf;
     }
+
+    /// <summary>
+    /// Нормализует многострочное текстовое свойство SolidWorks: приводит переносы к <c>\n</c>,
+    /// обрезает пробелы в каждой строке и убирает пустые строки, сохраняя все слова.
+    /// </summary>
+    public static string NormalizeMultilineProperty(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        var lines = value.Replace("\r\n", "\n").Replace('\r', '\n')
+            .Split('\n')
+            .Select(l => string.Join(" ", l.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries)))
+            .Where(l => l.Length > 0);
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>
+    /// Проверяет, похож ли токен на конструкторское обозначение (содержит цифру, точку или дефис).
+    /// </summary>
+    public static bool LooksLikeDesignation(string? token) =>
+        !string.IsNullOrWhiteSpace(token) &&
+        token.Trim().Any(ch => char.IsDigit(ch) || ch == '.' || ch == '-');
+
+    /// <summary>
+    /// Определяет «Обозначение» и «Наименование» корневой сборки для штампа.
+    /// Пустые свойства дополняются из имени файла: сначала по «_», затем по пробелу —
+    /// только если первое слово похоже на обозначение; иначе многословное имя сохраняется целиком.
+    /// </summary>
+    public static (string Designation, string Name) ResolveRootAssemblyIdentity(
+        string? propDesignation,
+        string? propName,
+        string? filePathOrTitle)
+    {
+        var desig = (propDesignation ?? string.Empty).Trim();
+        var name = NormalizeMultilineProperty(propName);
+
+        if ((desig.Length > 0 && name.Length > 0) || string.IsNullOrWhiteSpace(filePathOrTitle))
+        {
+            return (desig, name);
+        }
+
+        var stem = Path.GetFileNameWithoutExtension(filePathOrTitle.Trim())?.Trim() ?? string.Empty;
+        if (stem.Length == 0)
+        {
+            return (desig, name);
+        }
+
+        string fileDesig = string.Empty;
+        string fileName = string.Empty;
+
+        var uIdx = stem.IndexOf('_');
+        var spaceIdx = stem.IndexOf(' ');
+        if (uIdx > 0 && uIdx < stem.Length - 1)
+        {
+            fileDesig = stem[..uIdx].Trim();
+            fileName = stem[(uIdx + 1)..].Trim();
+        }
+        else if (spaceIdx > 0 && spaceIdx < stem.Length - 1 && LooksLikeDesignation(stem[..spaceIdx]))
+        {
+            fileDesig = stem[..spaceIdx].Trim();
+            fileName = stem[(spaceIdx + 1)..].Trim();
+        }
+        else if (spaceIdx < 0 && LooksLikeDesignation(stem))
+        {
+            fileDesig = stem;
+        }
+        else
+        {
+            // Многословное название без кода обозначения (например «Каркас нижний») сохраняется целиком
+            fileName = stem;
+        }
+
+        if (desig.Length == 0) desig = fileDesig;
+        if (name.Length == 0) name = fileName;
+        return (desig, name);
+    }
 }

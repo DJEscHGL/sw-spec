@@ -41,4 +41,35 @@ public sealed class FileNamePropertyParserTests
 
         actual.Should().Be(expected);
     }
+
+    [Theory]
+    [InlineData("", "", "Каркас нижний.SLDASM", "", "Каркас нижний")]
+    [InlineData("", "", "АБВГ.123456.001_Каркас нижний.SLDASM", "АБВГ.123456.001", "Каркас нижний")]
+    [InlineData("", "", "АБВГ.123456.001 Каркас нижний.SLDASM", "АБВГ.123456.001", "Каркас нижний")]
+    [InlineData("АБВГ.001", "Каркас нижний", "Каркас нижний.SLDASM", "АБВГ.001", "Каркас нижний")]
+    [InlineData("", "Каркас\r\nнижний", "АБВГ.001.SLDASM", "АБВГ.001", "Каркас\nнижний")]
+    public void ResolveRootAssemblyIdentity_ShouldPreserveMultiWordNamesFromPropertiesAndFileNames(
+        string propDesig,
+        string propName,
+        string filePathOrTitle,
+        string expectedDesig,
+        string expectedName)
+    {
+        var (desig, name) = FileNamePropertyParser.ResolveRootAssemblyIdentity(propDesig, propName, filePathOrTitle);
+
+        desig.Should().Be(expectedDesig);
+        name.Should().Be(expectedName);
+    }
+
+    [Theory]
+    [InlineData("Каркас   нижний", "Каркас нижний")]
+    [InlineData("Каркас\r\n  нижний  ", "Каркас\nнижний")]
+    [InlineData("Рама\nсварная\nнижняя", "Рама\nсварная\nнижняя")]
+    [InlineData(null, "")]
+    public void NormalizeMultilineProperty_ShouldPreserveAllWordsAndLines(string? input, string expected)
+    {
+        var actual = FileNamePropertyParser.NormalizeMultilineProperty(input);
+
+        actual.Should().Be(expected);
+    }
 }

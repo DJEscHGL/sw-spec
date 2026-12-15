@@ -15,56 +15,56 @@
                 <ResourceDictionary Source="pack://application:,,,/SWSpec.UI;component/Styles/Styles.xaml" />
             </ResourceDictionary.MergedDictionaries>
 
-            <!-- ContextMenu for Table Rows -->
-            <ContextMenu x:Key="RowContextMenu">
-                <MenuItem Header="{Binding [ContextMenu.InsertRow], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.InsertRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+            <!-- ContextMenu for Table Rows (binds via PlacementTarget.DataContext -> TableEditorViewModel) -->
+            <ContextMenu x:Key="RowContextMenu"
+                         DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                <MenuItem Header="{Binding [ContextMenu.InsertRow], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          Command="{Binding InsertRowCommand}">
                     <MenuItem.Icon>
-                        <Path Data="{StaticResource Icon.AddRow}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
+                        <Path Data="{StaticResource Icon.AddRow}" Fill="{DynamicResource Brush.Icon.Success}" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="{Binding [ContextMenu.DuplicateRow], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.DuplicateRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                <MenuItem Header="{Binding [ContextMenu.InsertBlank], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          Command="{Binding AddBlankRowCommand}">
+                    <MenuItem.Icon>
+                        <Path Data="M4,8 H20 M4,16 H20" Stroke="{DynamicResource Brush.Text.Secondary}" StrokeThickness="1.8" StrokeDashArray="2,2" Width="14" Height="14" Stretch="Uniform" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="{Binding [ContextMenu.InsertReserve], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          Command="{Binding AddReserveRowCommand}">
+                    <MenuItem.Icon>
+                        <Path Data="M4,12 H20 M16,8 L20,12 L16,16" Stroke="{DynamicResource Brush.Text.Secondary}" StrokeThickness="1.6" Width="14" Height="14" Stretch="Uniform" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="{Binding [ContextMenu.DuplicateRow], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          Command="{Binding DuplicateRowCommand}" />
                 <MenuItem Header="{Binding [ContextMenu.AddSection], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
-                    <MenuItem Header="{Binding [ContextMenu.SecDocumentation], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Documentation" />
-                    <MenuItem Header="{Binding [ContextMenu.SecComplexes], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Complexes" />
-                    <MenuItem Header="{Binding [ContextMenu.SecAssemblyUnits], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="AssemblyUnits" />
-                    <MenuItem Header="{Binding [ContextMenu.SecParts], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Parts" />
-                    <MenuItem Header="{Binding [ContextMenu.SecStandardProducts], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="StandardProducts" />
-                    <MenuItem Header="{Binding [ContextMenu.SecOtherProducts], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="OtherProducts" />
-                    <MenuItem Header="{Binding [ContextMenu.SecMaterials], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Materials" />
-                    <MenuItem Header="{Binding [ContextMenu.SecKits], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddSectionHeaderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="Kits" />
-                </MenuItem>
-                <MenuItem Header="{Binding [ContextMenu.InsertBlank], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddBlankRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                <MenuItem Header="{Binding [ContextMenu.InsertReserve], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.AddReserveRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                <Separator />
-                <MenuItem Header="{Binding [ContextMenu.ToggleRowLock], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.ToggleRowLockCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                <MenuItem Header="{Binding [ContextMenu.TogglePosLock], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.TogglePositionLockCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                <Separator />
-                <MenuItem Header="{Binding [ContextMenu.MoveUp], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.MoveRowUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
-                    <MenuItem.Icon>
-                        <Path Data="{StaticResource Icon.ArrowUp}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="{Binding [ContextMenu.MoveDown], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.MoveRowDownCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
-                    <MenuItem.Icon>
-                        <Path Data="{StaticResource Icon.ArrowDown}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
-                    </MenuItem.Icon>
+                    <MenuItem Header="{Binding [ContextMenu.SecDocumentation], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding AddSectionHeaderCommand}" CommandParameter="Documentation" />
+                    <MenuItem Header="{Binding [ContextMenu.SecComplexes], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding AddSectionHeaderCommand}" CommandParameter="Complexes" />
+                    <MenuItem Header="{Binding [ContextMenu.SecAssemblyUnits], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding AddSectionHeaderCommand}" CommandParameter="AssemblyUnits" />
+                    <MenuItem Header="{Binding [ContextMenu.SecParts], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding AddSectionHeaderCommand}" CommandParameter="Parts" />
+                    <MenuItem Header="{Binding [ContextMenu.SecStandardProducts], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding AddSectionHeaderCommand}" CommandParameter="StandardProducts" />
+                    <MenuItem Header="{Binding [ContextMenu.SecOtherProducts], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding AddSectionHeaderCommand}" CommandParameter="OtherProducts" />
+                    <MenuItem Header="{Binding [ContextMenu.SecMaterials], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding AddSectionHeaderCommand}" CommandParameter="Materials" />
+                    <MenuItem Header="{Binding [ContextMenu.SecKits], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding AddSectionHeaderCommand}" CommandParameter="Kits" />
                 </MenuItem>
                 <Separator />
-                <MenuItem Header="{Binding [ContextMenu.FormatAll], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.FormatSpecificationCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                <MenuItem Header="{Binding [ContextMenu.ToggleRowLock], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          Command="{Binding ToggleRowLockCommand}">
                     <MenuItem.Icon>
-                        <Path Data="{StaticResource Icon.NumberedList}" Fill="{DynamicResource Brush.Text.Primary}" Width="14" Height="14" Stretch="Uniform" />
+                        <Path Data="M12,17A2,2 0 0,0 14,15C14,13.89 13.1,13 12,13A2,2 0 0,0 10,15A2,2 0 0,0 12,17M18,8A2,2 0 0,1 20,10V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V10C4,8.89 4.9,8 6,8H7V6A5,5 0 0,1 12,1A5,5 0 0,1 17,6V8H18M12,3A3,3 0 0,0 9,6V8H15V6A3,3 0 0,0 12,3Z"
+                              Fill="{DynamicResource Brush.Icon.Warning}" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="{Binding [ContextMenu.FileNameAsProp], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.ApplyFileNameAsPropertiesCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                <MenuItem Header="{Binding [ContextMenu.FileNameAsProp], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          Command="{Binding ApplyFileNameAsPropertiesCommand}">
                     <MenuItem.Icon>
                         <Path Data="{StaticResource Icon.Toolbar.FileNameAsProp}" Stroke="{DynamicResource Brush.Text.Primary}" StrokeThickness="1.7" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
                 </MenuItem>
                 <Separator />
-                <MenuItem Header="{Binding [ContextMenu.Undo], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.UndoCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                <MenuItem Header="{Binding [ContextMenu.Redo], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.RedoCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                <Separator />
-                <MenuItem Header="{Binding [ContextMenu.DeleteRow], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding DataContext.DeleteRowCommand, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                <MenuItem Header="{Binding [ContextMenu.DeleteRow], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          Command="{Binding DeleteRowCommand}">
                     <MenuItem.Icon>
                         <Path Data="{StaticResource Icon.Trash}" Fill="{DynamicResource Brush.Danger}" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
@@ -89,6 +89,8 @@
                       SelectedIndex="{Binding SelectedIndex, Mode=TwoWay}"
                       SelectionChanged="OnSpecGridSelectionChanged"
                       BeginningEdit="OnSpecGridBeginningEdit"
+                      PreviewMouseRightButtonDown="OnSpecGridPreviewMouseRightButtonDown"
+                      ContextMenuOpening="OnSpecGridContextMenuOpening"
                       Style="{StaticResource Style.SpecificationDataGrid}"
                       HorizontalAlignment="Left"
                       ScrollViewer.HorizontalScrollBarVisibility="Auto"

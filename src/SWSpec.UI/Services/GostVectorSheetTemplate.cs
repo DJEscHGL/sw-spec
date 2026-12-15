@@ -330,9 +330,9 @@ internal sealed class GostVectorSheetTemplate
             if (!string.IsNullOrEmpty(vm.DocumentDesignation))
                 textsOut.Add(PlaceRight(vm.DocumentDesignation, 238.5, 575.3, 741.36, SzStampDesig, 3.0, 3.1, typeface, scale, dpiX));
             if (!string.IsNullOrEmpty(vm.DocumentName))
-                textsOut.Add(PlaceCentered(vm.DocumentName, 238.5, 434.9, 795.78, SzStampName, 4.0, typeface, scale, dpiX, out _, out _));
+                PlaceCenteredMultiline(vm.DocumentName, 238.5, 434.94, 751.68, 822.06, 795.78, SzStampName, 7.0, 3, typeface, scale, dpiX, textsOut);
             if (!string.IsNullOrEmpty(vm.Organization))
-                textsOut.Add(PlaceCentered(vm.Organization, 434.9, 575.3, 805.0, SzStampComp, 3.0, typeface, scale, dpiX, out _, out _));
+                PlaceCenteredMultiline(vm.Organization, 434.94, 575.28, 779.88, 822.06, 805.0, SzStampComp, 6.0, 2, typeface, scale, dpiX, textsOut);
 
             if (!string.IsNullOrEmpty(vm.Developer))
                 textsOut.Add(PlaceLeft(vm.Developer, 103.8, 168.4, 762.84, SzStampSmall, 3.0, 2.0, typeface, scale, dpiX));
@@ -400,6 +400,228 @@ internal sealed class GostVectorSheetTemplate
         outXPt = cx;
         outWidthPt = tLenPt;
         return new PlacedTextRun(text, cx, yBasePt, sz, Rotated: false);
+    }
+
+    /// <summary>
+    /// Размещает многострочный текст по центру ячейки основной надписи с переносом по словам и масштабированием шрифта.
+    /// </summary>
+    internal static void PlaceCenteredMultiline(
+        string text,
+        double xLeftPt,
+        double xRightPt,
+        double yTopPt,
+        double yBottomPt,
+        double singleLineBaseYPt,
+        double fontSizePt,
+        double minFontSizePt,
+        int maxLines,
+        Typeface typeface,
+        double scale,
+        double dpiX,
+        System.Collections.Generic.List<PlacedTextRun> textsOut)
+    {
+        var normalized = SWSpec.Core.Services.FileNamePropertyParser.NormalizeMultilineProperty(text);
+        if (string.IsNullOrEmpty(normalized))
+            return;
+
+        double maxWidthPt = Math.Max(10.0, (xRightPt - xLeftPt) - 8.0);
+        double cellHeightPt = Math.Max(fontSizePt, yBottomPt - yTopPt);
+        double cx = (xLeftPt + xRightPt) / 2.0;
+
+        // Проверяем, помещается ли текст в 1 строку (если нет явных переносов строк).
+        if (!normalized.Contains('\n'))
+        {
+            double singleW = MeasureStampTextWidthPt(normalized, typeface, fontSizePt, scale, dpiX);
+            if (singleW <= maxWidthPt)
+            {
+                textsOut.Add(PlaceCentered(normalized, xLeftPt, xRightPt, singleLineBaseYPt, fontSizePt, minFontSizePt, typeface, scale, dpiX, out _, out _));
+                return;
+            }
+        }
+
+        double sz = fontSizePt;
+        System.Collections.Generic.List<string> lines = SplitIntoStampLines(normalized, maxWidthPt, maxLines, typeface, sz, scale, dpiX);
+
+        // Подбираем размер шрифта, чтобы все строки поместились по ширине и высоте ячейки.
+        while (sz > minFontSizePt)
+        {
+            lines = SplitIntoStampLines(normalized, maxWidthPt, maxLines, typeface, sz, scale, dpiX);
+            double lineStepPt = sz * 1.18;
+            double totalHeightPt = lines.Count * sz + Math.Max(0, lines.Count - 1) * (lineStepPt - sz);
+            double maxLineW = MeasureMaxLineWidthPt(lines, typeface, sz, scale, dpiX);
+            if (maxLineW <= maxWidthPt && totalHeightPt <= cellHeightPt - 4.0)
+                break;
+
+            sz = Math.Max(minFontSizePt, sz - 0.5);
+            if (sz <= minFontSizePt)
+            {
+                lines = SplitIntoStampLines(normalized, maxWidthPt, maxLines, typeface, sz, scale, dpiX);
+                break;
+            }
+        }
+
+        if (lines.Count == 1)
+        {
+            textsOut.Add(PlaceCentered(lines[0], xLeftPt, xRightPt, singleLineBaseYPt, sz, minFontSizePt, typeface, scale, dpiX, out _, out _));
+            return;
+        }
+
+        double stepPt = sz * 1.18;
+        // Центрируем блок строк вертикально внутри ячейки (базовая линия ~0.78 от высоты строки).
+        double blockHeightPt = (lines.Count - 1) * stepPt + sz * 0.78;
+        double firstBaseYPt = yTopPt + (cellHeightPt - blockHeightPt) / 2.0 + sz * 0.78;
+
+        for (int i = 0; i < lines.Count; i++)
+        {
+            double yBase = firstBaseYPt + i * stepPt;
+            textsOut.Add(PlaceCentered(lines[i], xLeftPt, xRightPt, yBase, sz, minFontSizePt, typeface, scale, dpiX, out _, out _));
+        }
+    }
+
+    private static double MeasureStampTextWidthPt(string text, Typeface typeface, double fontSizePt, double scale, double dpiX)
+    {
+        if (string.IsNullOrEmpty(text))
+            return 0.0;
+
+        var ft = CreateText(text, typeface, fontSizePt, scale, dpiX);
+        return (ft.WidthIncludingTrailingWhitespace / scale) + fontSizePt * OverhangRatio;
+    }
+
+    private static double MeasureMaxLineWidthPt(
+        System.Collections.Generic.List<string> lines,
+        Typeface typeface,
+        double fontSizePt,
+        double scale,
+        double dpiX)
+    {
+        double max = 0.0;
+        for (int i = 0; i < lines.Count; i++)
+        {
+            double w = MeasureStampTextWidthPt(lines[i], typeface, fontSizePt, scale, dpiX);
+            if (w > max) max = w;
+        }
+        return max;
+    }
+
+    private static System.Collections.Generic.List<string> SplitIntoStampLines(
+        string normalized,
+        double maxWidthPt,
+        int maxLines,
+        Typeface typeface,
+        double fontSizePt,
+        double scale,
+        double dpiX)
+    {
+        var result = new System.Collections.Generic.List<string>();
+        var rawLines = normalized.Split('\n');
+
+        for (int r = 0; r < rawLines.Length; r++)
+        {
+            string segment = rawLines[r].Trim();
+            if (string.IsNullOrEmpty(segment))
+                continue;
+
+            if (MeasureStampTextWidthPt(segment, typeface, fontSizePt, scale, dpiX) <= maxWidthPt)
+            {
+                result.Add(segment);
+                continue;
+            }
+
+            if (rawLines.Length == 1 && maxLines >= 2)
+            {
+                var twoLine = FindBalancedTwoLineSplit(segment, maxWidthPt, typeface, fontSizePt, scale, dpiX);
+                if (twoLine != null)
+                {
+                    result.AddRange(twoLine);
+                    continue;
+                }
+            }
+
+            var wrapped = GreedyWordWrap(segment, maxWidthPt, typeface, fontSizePt, scale, dpiX);
+            result.AddRange(wrapped);
+        }
+
+        if (result.Count == 0)
+            result.Add(normalized.Replace("\n", " "));
+
+        // Если строк больше maxLines, склеиваем хвост в последнюю строку, чтобы не потерять слова.
+        if (maxLines > 0 && result.Count > maxLines)
+        {
+            while (result.Count > maxLines)
+            {
+                result[result.Count - 2] = result[result.Count - 2] + " " + result[result.Count - 1];
+                result.RemoveAt(result.Count - 1);
+            }
+        }
+
+        return result;
+    }
+
+    private static System.Collections.Generic.List<string>? FindBalancedTwoLineSplit(
+        string text,
+        double maxWidthPt,
+        Typeface typeface,
+        double fontSizePt,
+        double scale,
+        double dpiX)
+    {
+        var words = text.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 2)
+            return null;
+
+        double bestDiff = double.MaxValue;
+        System.Collections.Generic.List<string>? best = null;
+
+        for (int split = 1; split < words.Length; split++)
+        {
+            string line1 = string.Join(" ", words, 0, split);
+            string line2 = string.Join(" ", words, split, words.Length - split);
+            double w1 = MeasureStampTextWidthPt(line1, typeface, fontSizePt, scale, dpiX);
+            double w2 = MeasureStampTextWidthPt(line2, typeface, fontSizePt, scale, dpiX);
+
+            if (w1 <= maxWidthPt && w2 <= maxWidthPt)
+            {
+                double diff = Math.Abs(w1 - w2);
+                if (diff < bestDiff)
+                {
+                    bestDiff = diff;
+                    best = new System.Collections.Generic.List<string> { line1, line2 };
+                }
+            }
+        }
+
+        return best;
+    }
+
+    private static System.Collections.Generic.List<string> GreedyWordWrap(
+        string text,
+        double maxWidthPt,
+        Typeface typeface,
+        double fontSizePt,
+        double scale,
+        double dpiX)
+    {
+        var words = text.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
+        var lines = new System.Collections.Generic.List<string>();
+        if (words.Length == 0)
+            return lines;
+
+        string current = words[0];
+        for (int i = 1; i < words.Length; i++)
+        {
+            string candidate = current + " " + words[i];
+            if (MeasureStampTextWidthPt(candidate, typeface, fontSizePt, scale, dpiX) <= maxWidthPt)
+            {
+                current = candidate;
+            }
+            else
+            {
+                lines.Add(current);
+                current = words[i];
+            }
+        }
+        lines.Add(current);
+        return lines;
     }
 
     private static PlacedTextRun PlaceLeft(

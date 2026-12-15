@@ -398,7 +398,7 @@
     "AddSection": "Add ESKD section",
     "InsertBlank": "Insert blank row",
     "InsertReserve": "Insert reserve row",
-    "ToggleRowLock": "Lock / unlock row (anti-auto-delete)",
+    "ToggleRowLock": "Lock / unlock row",
     "TogglePosLock": "Pin / unpin position number",
     "MoveUp": "Move up (Alt+Up)",
     "MoveDown": "Move down (Alt+Down)",

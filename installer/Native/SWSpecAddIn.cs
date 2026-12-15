@@ -2816,6 +2816,70 @@ namespace SWSpec.AddIn
             return "";
         }
 
+        private static string ReadFirstPropVal(ModelDoc2 doc, string cfgName, string[] propNames)
+        {
+            if (doc == null || propNames == null) return "";
+            for (int i = 0; i < propNames.Length; i++)
+            {
+                string val = GetPropVal(doc, cfgName, propNames[i]);
+                if (!string.IsNullOrEmpty(val)) return val;
+            }
+            return "";
+        }
+
+        private static string NormalizeMultilineProperty(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return "";
+            string normalized = value.Replace("\r\n", "\n").Replace("\r", "\n");
+            string[] rawLines = normalized.Split(new char[] { '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            List<string> cleanLines = new List<string>();
+            for (int i = 0; i < rawLines.Length; i++)
+            {
+                string[] words = rawLines[i].Split(new char[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                if (words.Length > 0)
+                {
+                    cleanLines.Add(string.Join(" ", words));
+                }
+            }
+            return string.Join("\n", cleanLines.ToArray());
+        }
+
+        private static string ReadCompositeName(ModelDoc2 doc, string cfgName, bool multiline)
+        {
+            string line1 = ReadFirstPropVal(doc, cfgName, new string[] { "Наименование", "Наименование 1", "Name", "Description" });
+            string line2 = ReadFirstPropVal(doc, cfgName, new string[] { "Наименование 2", "Наименование2", "Наименование_2", "Name 2" });
+            string line3 = ReadFirstPropVal(doc, cfgName, new string[] { "Наименование 3", "Наименование3", "Наименование_3", "Name 3" });
+
+            List<string> parts = new List<string>();
+            string n1 = NormalizeMultilineProperty(line1);
+            if (!string.IsNullOrEmpty(n1)) parts.Add(n1);
+            string n2 = NormalizeMultilineProperty(line2);
+            if (!string.IsNullOrEmpty(n2)) parts.Add(n2);
+            string n3 = NormalizeMultilineProperty(line3);
+            if (!string.IsNullOrEmpty(n3)) parts.Add(n3);
+
+            if (parts.Count == 0) return "";
+            string joined = string.Join("\n", parts.ToArray());
+            if (!multiline)
+            {
+                return NormalizeMultilineProperty(joined).Replace("\n", " ").Trim();
+            }
+            return NormalizeMultilineProperty(joined);
+        }
+
+        private static bool LooksLikeDesignation(string token)
+        {
+            if (string.IsNullOrWhiteSpace(token)) return false;
+            string t = token.Trim();
+            for (int i = 0; i < t.Length; i++)
+            {
+                char ch = t[i];
+                if (char.IsDigit(ch) || ch == '.' || ch == '-')
+                    return true;
+            }
+            return false;
+        }
+
         private sealed class RootHeaderInfo
         {
             public string Designation = "";
@@ -2899,25 +2963,45 @@ namespace SWSpec.AddIn
         {
             RootHeaderInfo info = new RootHeaderInfo();
 
-            string rootName = GetPropVal(doc, cfgName, "Наименование");
-            if (string.IsNullOrEmpty(rootName)) rootName = GetPropVal(doc, cfgName, "Name");
+            string rootName = ReadCompositeName(doc, cfgName, true);
 
-            string rootDesig = GetPropVal(doc, cfgName, "Обозначение");
-            if (string.IsNullOrEmpty(rootDesig)) rootDesig = GetPropVal(doc, cfgName, "Designation");
-            if (string.IsNullOrEmpty(rootDesig))
+            string rootDesig = ReadFirstPropVal(doc, cfgName, new string[] { "Обозначение", "Designation" });
+            if (string.IsNullOrEmpty(rootDesig) || string.IsNullOrEmpty(rootName))
             {
                 string baseName = !string.IsNullOrEmpty(asmPath) ? Path.GetFileNameWithoutExtension(asmPath) : docTitle;
                 if (!string.IsNullOrEmpty(baseName))
                 {
-                    int spaceIdx = baseName.IndexOf(' ');
-                    if (spaceIdx > 0 && spaceIdx < baseName.Length - 1)
+                    baseName = baseName.Trim();
+                    int underIdx = baseName.IndexOf('_');
+                    if (underIdx > 0 && underIdx < baseName.Length - 1)
                     {
-                        rootDesig = baseName.Substring(0, spaceIdx).Trim();
-                        if (string.IsNullOrEmpty(rootName)) rootName = baseName.Substring(spaceIdx + 1).Trim();
+                        if (string.IsNullOrEmpty(rootDesig)) rootDesig = baseName.Substring(0, underIdx).Trim();
+                        if (string.IsNullOrEmpty(rootName)) rootName = baseName.Substring(underIdx + 1).Trim();
                     }
                     else
                     {
-                        rootDesig = baseName;
+                        int spaceIdx = baseName.IndexOf(' ');
+                        if (spaceIdx > 0 && spaceIdx < baseName.Length - 1)
+                        {
+                            string firstToken = baseName.Substring(0, spaceIdx).Trim();
+                            if (LooksLikeDesignation(firstToken))
+                            {
+                                if (string.IsNullOrEmpty(rootDesig)) rootDesig = firstToken;
+                                if (string.IsNullOrEmpty(rootName)) rootName = baseName.Substring(spaceIdx + 1).Trim();
+                            }
+                            else
+                            {
+                                if (string.IsNullOrEmpty(rootName)) rootName = baseName;
+                            }
+                        }
+                        else if (LooksLikeDesignation(baseName))
+                        {
+                            if (string.IsNullOrEmpty(rootDesig)) rootDesig = baseName;
+                        }
+                        else
+                        {
+                            if (string.IsNullOrEmpty(rootName)) rootName = baseName;
+                        }
                     }
                 }
             }
@@ -3012,8 +3096,7 @@ namespace SWSpec.AddIn
                 p.Designation = GetPropVal(cModel, cCfg, "Обозначение");
                 if (string.IsNullOrEmpty(p.Designation)) p.Designation = GetPropVal(cModel, cCfg, "Designation");
 
-                p.Name = GetPropVal(cModel, cCfg, "Наименование");
-                if (string.IsNullOrEmpty(p.Name)) p.Name = GetPropVal(cModel, cCfg, "Name");
+                p.Name = ReadCompositeName(cModel, cCfg, false);
 
                 p.Note = GetPropVal(cModel, cCfg, "Примечание");
                 if (string.IsNullOrEmpty(p.Note)) p.Note = GetPropVal(cModel, cCfg, "Note");
