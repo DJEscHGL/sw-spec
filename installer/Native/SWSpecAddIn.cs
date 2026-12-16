@@ -2786,6 +2786,36 @@ namespace SWSpec.AddIn
             return payload;
         }
 
+        private static string ReadSinglePropFromManager(CustomPropertyManager cpm, string propName)
+        {
+            if (cpm == null) return "";
+            string val = "", res = "";
+            bool wasResolved = false;
+            try
+            {
+                int status = cpm.Get5(propName, false, out val, out res, out wasResolved);
+                if (status == (int)swCustomInfoGetResult_e.swCustomInfoGetResult_NotPresent)
+                {
+                    return "";
+                }
+            }
+            catch
+            {
+                try { cpm.Get4(propName, false, out val, out res); } catch { }
+            }
+
+            if (!string.IsNullOrWhiteSpace(res)) return res.Trim();
+            if (!string.IsNullOrWhiteSpace(val))
+            {
+                string trimmed = val.Trim();
+                if (!trimmed.StartsWith("$PRP", StringComparison.OrdinalIgnoreCase))
+                {
+                    return trimmed;
+                }
+            }
+            return "";
+        }
+
         private static string GetPropVal(ModelDoc2 doc, string configName, string propName)
         {
             if (doc == null || string.IsNullOrEmpty(propName)) return "";
@@ -2795,25 +2825,25 @@ namespace SWSpec.AddIn
                 if (!string.IsNullOrEmpty(configName))
                 {
                     try { cpm = doc.Extension.get_CustomPropertyManager(configName); } catch { }
-                    if (cpm != null)
-                    {
-                        string val = "", res = "";
-                        try { cpm.Get4(propName, false, out val, out res); } catch { }
-                        if (!string.IsNullOrEmpty(res)) return res.Trim();
-                        if (!string.IsNullOrEmpty(val)) return val.Trim();
-                    }
+                    string cfgVal = ReadSinglePropFromManager(cpm, propName);
+                    if (!string.IsNullOrEmpty(cfgVal)) return cfgVal;
                 }
                 try { cpm = doc.Extension.get_CustomPropertyManager(""); } catch { }
-                if (cpm != null)
-                {
-                    string val = "", res = "";
-                    try { cpm.Get4(propName, false, out val, out res); } catch { }
-                    if (!string.IsNullOrEmpty(res)) return res.Trim();
-                    if (!string.IsNullOrEmpty(val)) return val.Trim();
-                }
+                return ReadSinglePropFromManager(cpm, propName);
             }
             catch { }
             return "";
+        }
+
+        private static string NormalizeSectionKey(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "";
+            string t = raw.Trim().Replace('\t', ' ').Replace('\u00A0', ' ').Replace('Ё', 'Е').Replace('ё', 'е');
+            while (t.IndexOf("  ", StringComparison.Ordinal) >= 0)
+            {
+                t = t.Replace("  ", " ");
+            }
+            return t.ToLowerInvariant();
         }
 
         private static string ReadFirstPropVal(ModelDoc2 doc, string cfgName, string[] propNames)
@@ -3169,11 +3199,21 @@ namespace SWSpec.AddIn
                 if (isExcl) continue;
 
                 string cPath = "";
-                try { cPath = comp.GetPathName() ?? ""; } catch { }
+                try { cPath = NormalizeFsPath(comp.GetPathName() ?? ""); } catch { }
                 string cCfg = "";
-                try { cCfg = comp.ReferencedConfiguration ?? ""; } catch { }
+                try { cCfg = (comp.ReferencedConfiguration ?? "").Trim(); } catch { }
                 string cName2 = "";
                 try { cName2 = comp.Name2 ?? ""; } catch { }
+
+                ModelDoc2 preModel = null;
+                if (string.IsNullOrEmpty(cCfg))
+                {
+                    try { preModel = comp.GetModelDoc2() as ModelDoc2; } catch { }
+                    if (preModel != null && preModel.ConfigurationManager != null && preModel.ConfigurationManager.ActiveConfiguration != null)
+                    {
+                        cCfg = (preModel.ConfigurationManager.ActiveConfiguration.Name ?? "").Trim();
+                    }
+                }
 
                 string cFileNoExt = !string.IsNullOrEmpty(cPath) ? Path.GetFileNameWithoutExtension(cPath) : cName2;
                 string identity = !string.IsNullOrEmpty(cPath) ? cPath : cFileNoExt;
@@ -4050,7 +4090,7 @@ namespace SWSpec.AddIn
 
             if (docType == (int)swDocumentTypes_e.swDocASSEMBLY)
             {
-                if (meta.Section == "прочие изделия") return;
+                if (meta.Section == "прочие изделия" || meta.Section == "стандартные изделия" || meta.Section == "материалы" || meta.Section == "комплекты") return;
                 if (meta.Section == "сборочные единицы" && meta.IsWelded)
                 {
                     IncrementBuyCount(counts, meta.DisplayName);
@@ -4066,7 +4106,7 @@ namespace SWSpec.AddIn
             BuyMetaCache cached;
             if (cache.TryGetValue(pathKey, out cached)) return cached;
 
-            string sec = (GetPropVal(model, cfgName, "Раздел") ?? "").Trim().ToLowerInvariant();
+            string sec = NormalizeSectionKey(ReadFirstPropVal(model, cfgName, new string[] { "Раздел", "Section" }));
             string disp = BuildBuyDisplayName(comp, model, cfgName, allowTb);
             bool weld = checkWeld && string.Equals((GetPropVal(model, cfgName, "Сварка") ?? "").Trim(), "Выбран", StringComparison.OrdinalIgnoreCase);
 
@@ -4311,6 +4351,10 @@ namespace SWSpec.AddIn
 
         private static bool ShouldIncludeRoutingComp(IComponent2 comp, ModelDoc2 model, string cfgName, Dictionary<string, bool> filterCache)
         {
+            bool isCompEnv = false;
+            try { isCompEnv = comp != null && comp.IsEnvelope(); } catch { }
+            if (isCompEnv) return false;
+
             string key = (SafeGetModelPath(model) ?? model.GetTitle() ?? "") + "||" + cfgName;
             bool cached;
             if (filterCache.TryGetValue(key, out cached)) return cached;
@@ -4322,10 +4366,16 @@ namespace SWSpec.AddIn
             }
             catch { }
 
+            if (include && IsRoutingChecked(GetPropVal(model, cfgName, "Envelope")))
+            {
+                include = false;
+            }
+
             if (include)
             {
-                string sec = (GetPropVal(model, cfgName, "Раздел") ?? "").Trim().ToLowerInvariant();
-                if (sec == "стандартные изделия" || sec == "прочие изделия" || sec == "материалы" || sec == "комплекты")
+                // В производственную таблицу («Шахматка») включаются только «Детали» и «Сборочные единицы».
+                string sec = NormalizeSectionKey(ReadFirstPropVal(model, cfgName, new string[] { "Раздел", "Section" }));
+                if (sec != "детали" && sec != "сборочные единицы" && sec != "сборочные еденицы" && sec != "parts" && sec != "assembly units")
                 {
                     include = false;
                 }

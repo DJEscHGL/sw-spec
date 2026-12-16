@@ -114,11 +114,12 @@ public sealed class AssemblyMergeService
             }
         }
 
-        // Проход B: Обновляем строки на месте или удаляем отсутствующие в 3D-сборке детали.
+        // Проход B: Обновляем строки на месте (или переносим при смене раздела) или удаляем отсутствующие в 3D-сборке детали.
         var afterUpdates = new List<SpecificationRow>(working.Count + incomingItems.Count);
+        var movedSectionRows = new List<SpecificationRow>();
         foreach (var row in working)
         {
-            if (row.Kind != RowKind.Component || !row.IsSolidWorksLinked)
+            if (row.Kind != RowKind.Component || !IsCadBoundRow(row))
             {
                 // Заголовки разделов, пустые, резервные и чисто ручные (не-CAD) строки сохраняются
                 afterUpdates.Add(row);
@@ -136,8 +137,23 @@ public sealed class AssemblyMergeService
             if (matchIdx >= 0)
             {
                 consumedIncoming.Add(matchIdx);
-                ApplyIncomingToRow(row, incomingItems[matchIdx]);
-                afterUpdates.Add(row);
+                var incoming = incomingItems[matchIdx];
+                var sectionChanged = row.Section != incoming.Section;
+                ApplyIncomingToRow(row, incoming);
+
+                if (sectionChanged)
+                {
+                    if (!row.IsPositionLocked)
+                    {
+                        row.Position = string.Empty;
+                        row.PositionNumber = null;
+                    }
+                    movedSectionRows.Add(row);
+                }
+                else
+                {
+                    afterUpdates.Add(row);
+                }
                 updatedCount++;
             }
             else
@@ -145,6 +161,12 @@ public sealed class AssemblyMergeService
                 // Деталь удалена из CAD
                 removedCount++;
             }
+        }
+
+        // Вставляем строки, у которых изменился «Раздел» в SolidWorks, под заголовок нового раздела
+        foreach (var moved in movedSectionRows)
+        {
+            InsertRowIntoSection(afterUpdates, moved);
         }
 
         // Проход C: Вставляем новые (не сматченные) входящие компоненты в их разделы по порядку ГОСТ 2.106 (1..8).
@@ -334,7 +356,7 @@ public sealed class AssemblyMergeService
             if (row.Kind == RowKind.WrappedContinuation &&
                 working.Count > 0 &&
                 working[^1].Kind == RowKind.Component &&
-                working[^1].IsSolidWorksLinked &&
+                IsCadBoundRow(working[^1]) &&
                 !working[^1].IsRowLocked)
             {
                 var parent = working[^1];
@@ -468,18 +490,30 @@ public sealed class AssemblyMergeService
             }
         }
 
-        // 2. Совпадение по (CadFilePath, CadConfiguration) для CAD-привязанных строк
+        // 2. Совпадение по (CadFilePath, CadConfiguration) с нормализацией пути, затем по одному CadFilePath
         if (!string.IsNullOrWhiteSpace(row.CadFilePath))
         {
-            var rowPath = row.CadFilePath.Trim();
+            var rowPath = NormalizePathForCompare(row.CadFilePath);
             var rowCfg = (row.CadConfiguration ?? string.Empty).Trim();
             for (int i = 0; i < incoming.Count; i++)
             {
                 if (consumed.Contains(i)) continue;
                 var inc = incoming[i];
                 if (!string.IsNullOrWhiteSpace(inc.CadFilePath) &&
-                    string.Equals(rowPath, inc.CadFilePath, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(rowPath, NormalizePathForCompare(inc.CadFilePath), StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(rowCfg, inc.CadConfiguration, StringComparison.OrdinalIgnoreCase))
+                {
+                    return i;
+                }
+            }
+
+            // Fallback: совпадает файл, но конфигурация изменилась или ранее была пустой
+            for (int i = 0; i < incoming.Count; i++)
+            {
+                if (consumed.Contains(i)) continue;
+                var inc = incoming[i];
+                if (!string.IsNullOrWhiteSpace(inc.CadFilePath) &&
+                    string.Equals(rowPath, NormalizePathForCompare(inc.CadFilePath), StringComparison.OrdinalIgnoreCase))
                 {
                     return i;
                 }
@@ -502,6 +536,32 @@ public sealed class AssemblyMergeService
         }
 
         return -1;
+    }
+
+    private static bool IsCadBoundRow(SpecificationRow row) =>
+        row.IsSolidWorksLinked || !string.IsNullOrWhiteSpace(row.CadFilePath);
+
+    private static string NormalizePathForCompare(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = path.Trim().Replace('/', '\\');
+        try
+        {
+            if (System.IO.Path.IsPathRooted(trimmed))
+            {
+                trimmed = System.IO.Path.GetFullPath(trimmed);
+            }
+        }
+        catch
+        {
+            // Сохраняем нормализованную строку при нестандартном формате пути.
+        }
+
+        return trimmed.TrimEnd('\\');
     }
 
     private static void ApplyIncomingToRow(SpecificationRow row, IncomingRowSpec spec)

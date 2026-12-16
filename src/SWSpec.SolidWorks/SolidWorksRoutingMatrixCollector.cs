@@ -246,8 +246,13 @@ public sealed class SolidWorksRoutingMatrixCollector
 
     private static bool IsAllowedSection(IModelDoc2 model, string cfgName)
     {
-        var sec = NormalizeText(GetPropertyByApply(model, cfgName, "Раздел", configFirst: true));
-        return sec is "детали" or "сборочные единицы" or "сборочные еденицы";
+        var rawSec = GetPropertyByApply(model, cfgName, "Раздел", configFirst: true);
+        if (string.IsNullOrWhiteSpace(rawSec))
+        {
+            rawSec = GetPropertyByApply(model, cfgName, "Section", configFirst: true);
+        }
+        var sec = NormalizeText(rawSec);
+        return sec is "детали" or "сборочные единицы" or "сборочные еденицы" or "parts" or "assembly units";
     }
 
     private static string BuildDisplayName(IModelDoc2 model, string cfgName)

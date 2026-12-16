@@ -523,4 +523,70 @@ public sealed class AssemblyMergeServiceTests
             r.Name == "Шайба С.6 ГОСТ 11371-78" &&
             r.Quantity == "2");
     }
+
+    [Fact]
+    public void SmartMerge_WhenComponentPropertiesAndSectionChangeInSolidWorks_ShouldUpdateAndMoveToNewSection()
+    {
+        var oldDocRow = SpecificationRow.CreateSectionHeader(SectionType.Parts);
+        var oldPartRow = SpecificationRow.CreateComponent(
+            SectionType.Parts,
+            format: "А4",
+            position: "1",
+            designation: "АБВГ.001.001",
+            name: "Кронштейн старый",
+            quantity: "2");
+        oldPartRow.CadFilePath = @"C:\CAD\Part1.SLDPRT";
+        oldPartRow.CadConfiguration = "00";
+        oldPartRow.IsSolidWorksLinked = false; // Проверяем обновление даже при отсутствии флага IsSolidWorksLinked
+
+        var existingRows = new[] { oldDocRow, oldPartRow };
+
+        var updatedSnapshot = new SwAssemblySnapshot
+        {
+            FilePath = @"C:\CAD\Unit.SLDASM",
+            ActiveConfiguration = "00",
+            Designation = "АБВГ.001.000",
+            Name = "Сборка обновленная",
+            Format = "А3",
+            Components = new[]
+            {
+                new SwComponentSnapshot
+                {
+                    FilePath = @"c:/CAD/Part1.SLDPRT",
+                    FileNameWithoutExt = "Part1",
+                    Configuration = "01",
+                    Format = "А3",
+                    Designation = "АБВГ.001.099",
+                    Name = "Блок покупной новый",
+                    Note = "Прим. обновлено",
+                    SectionRaw = "Прочие изделия",
+                    Quantity = 4
+                }
+            }
+        };
+
+        var svc = new AssemblyMergeService();
+        var stamp = new StampData();
+        var (merged, res) = svc.MergeFlatRows(existingRows, stamp, updatedSnapshot);
+
+        res.UpdatedCount.Should().Be(1);
+        res.AddedCount.Should().Be(1); // Авто-строка СБ в Документации
+        stamp.Designation.Should().Be("АБВГ.001.000");
+        stamp.Name.Should().Be("Сборка обновленная");
+
+        var updatedRow = merged.Single(r => r.Kind == RowKind.Component && r.Section != SectionType.Documentation);
+        updatedRow.Section.Should().Be(SectionType.OtherProducts);
+        updatedRow.Format.Should().Be("А3");
+        updatedRow.Designation.Should().Be("АБВГ.001.099");
+        updatedRow.Name.Should().Be("Блок покупной новый");
+        updatedRow.Note.Should().Be("Прим. обновлено");
+        updatedRow.Quantity.Should().Be("4");
+        updatedRow.CadConfiguration.Should().Be("01");
+        updatedRow.IsSolidWorksLinked.Should().BeTrue();
+
+        var otherIdx = merged.FindIndex(r => r.Kind == RowKind.SectionHeader && r.Section == SectionType.OtherProducts);
+        var updatedIdx = merged.IndexOf(updatedRow);
+        otherIdx.Should().BeGreaterThanOrEqualTo(0);
+        updatedIdx.Should().BeGreaterThan(otherIdx);
+    }
 }
