@@ -40,6 +40,168 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="pack://application:,,,/SWSpec.UI;component/Styles/Styles.xaml" />
             </ResourceDictionary.MergedDictionaries>
+
+            <!-- WinUI 3 карточка превью детали/сборки при наведении на элемент дерева -->
+            <ToolTip x:Key="TreeComponentPreviewToolTip"
+                     x:Shared="False"
+                     MaxWidth="248"
+                     Padding="10">
+                <StackPanel Width="216">
+                    <Border Width="216"
+                            Height="146"
+                            CornerRadius="6"
+                            Background="{DynamicResource Brush.WinUI.ControlFill}"
+                            BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
+                            BorderThickness="1"
+                            ClipToBounds="True">
+                        <Grid>
+                            <Image Source="{Binding PreviewImage}"
+                                   Stretch="Uniform"
+                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                   Margin="4">
+                                <Image.Style>
+                                    <Style TargetType="Image">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasPreviewImage}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Image.Style>
+                            </Image>
+                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="10">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasPreviewImage}" Value="True">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <Viewbox Width="34" Height="34" HorizontalAlignment="Center" Margin="0,0,0,6">
+                                    <Canvas Width="24" Height="24">
+                                        <Path Data="M12,2.5 L20.5,7 L12,11.5 L3.5,7 Z"
+                                              Fill="{DynamicResource Brush.Icon.SwTop}" Stroke="{DynamicResource Brush.Icon.SwEdge}" StrokeThickness="1.2" StrokeLineJoin="Round" />
+                                        <Path Data="M3.5,7 L12,11.5 V21.5 L3.5,17 Z"
+                                              Fill="{DynamicResource Brush.Icon.SwLeft}" Stroke="{DynamicResource Brush.Icon.SwEdge}" StrokeThickness="1.2" StrokeLineJoin="Round" />
+                                        <Path Data="M20.5,7 L12,11.5 V21.5 L20.5,17 Z"
+                                              Fill="{DynamicResource Brush.Icon.SwRight}" Stroke="{DynamicResource Brush.Icon.SwEdge}" StrokeThickness="1.2" StrokeLineJoin="Round" />
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBlock Text="{Binding PreviewStatusText}"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource Brush.Text.Secondary}"
+                                           TextAlignment="Center"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock Text="{Binding PreviewTitle}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource Brush.Text.Primary}"
+                               TextWrapping="Wrap"
+                               Margin="0,7,0,2" />
+
+                    <TextBlock Text="{Binding PreviewFileName}"
+                               FontSize="11"
+                               Foreground="{DynamicResource Brush.Text.Secondary}"
+                               TextTrimming="CharacterEllipsis">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Visible" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasCadFile}" Value="False">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+
+                    <TextBlock Text="{Binding CadConfiguration}"
+                               FontSize="11"
+                               Foreground="{DynamicResource Brush.Accent.Primary}"
+                               TextTrimming="CharacterEllipsis"
+                               Margin="0,1,0,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Visible" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasConfigurationText}" Value="False">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+
+                    <TextBlock Text="{Binding UnclassifiedReason}"
+                               FontSize="11"
+                               Foreground="{DynamicResource Brush.Accent.Danger}"
+                               TextWrapping="Wrap"
+                               Margin="0,4,0,0">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Visible" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasUnclassifiedReason}" Value="False">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+            </ToolTip>
+
+            <ContextMenu x:Key="TreeComponentContextMenu" x:Shared="False">
+                <MenuItem Header="{Binding [ContextMenu.AddToSection], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
+                    <MenuItem.Style>
+                        <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsUnclassifiedComponentNode}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </MenuItem.Style>
+                    <MenuItem Header="{Binding [ContextMenu.SecDocumentation], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Tag="Documentation" Click="OnTreeAssignSectionMenuClick" />
+                    <MenuItem Header="{Binding [ContextMenu.SecComplexes], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Tag="Complexes" Click="OnTreeAssignSectionMenuClick" />
+                    <MenuItem Header="{Binding [ContextMenu.SecAssemblyUnits], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Tag="AssemblyUnits" Click="OnTreeAssignSectionMenuClick" />
+                    <MenuItem Header="{Binding [ContextMenu.SecParts], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Tag="Parts" Click="OnTreeAssignSectionMenuClick" />
+                    <MenuItem Header="{Binding [ContextMenu.SecStandardProducts], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Tag="StandardProducts" Click="OnTreeAssignSectionMenuClick" />
+                    <MenuItem Header="{Binding [ContextMenu.SecOtherProducts], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Tag="OtherProducts" Click="OnTreeAssignSectionMenuClick" />
+                    <MenuItem Header="{Binding [ContextMenu.SecMaterials], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Tag="Materials" Click="OnTreeAssignSectionMenuClick" />
+                    <MenuItem Header="{Binding [ContextMenu.SecKits], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Tag="Kits" Click="OnTreeAssignSectionMenuClick" />
+                </MenuItem>
+                <Separator>
+                    <Separator.Style>
+                        <Style TargetType="Separator" BasedOn="{StaticResource {x:Type Separator}}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsUnclassifiedComponentNode}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Separator.Style>
+                </Separator>
+                <MenuItem Header="{Binding [ContextMenu.OpenCadModel], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          IsEnabled="{Binding HasCadFile}"
+                          Click="OnTreeOpenModelMenuClick" />
+                <MenuItem Header="{Binding [ContextMenu.OpenCadDrawing], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          IsEnabled="{Binding HasCadFile}"
+                          Click="OnTreeOpenDrawingMenuClick" />
+                <MenuItem Header="{Binding [ContextMenu.RevealInExplorer], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          IsEnabled="{Binding HasCadFile}"
+                          Click="OnTreeRevealMenuClick" />
+            </ContextMenu>
         </ResourceDictionary>
     </Window.Resources>
 
@@ -93,6 +255,22 @@
                                       Stroke="{DynamicResource Brush.Icon.Warning}" StrokeThickness="1.4" />
                             </Canvas>
                         </Viewbox>
+                    </Button>
+
+                    <Button x:Name="BtnRecentFiles"
+                            Style="{StaticResource Style.IconToolbarButton}"
+                            Width="18"
+                            Padding="0"
+                            Margin="-2,0,2,0"
+                            Click="OnRecentFilesButtonClick"
+                            ToolTip="{Binding [Tooltips.RecentFiles], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
+                        <Path Data="M2,4 L6,8 L10,4"
+                              Width="9" Height="5" Stretch="Uniform"
+                              Stroke="{DynamicResource Brush.Text.Secondary}"
+                              StrokeThickness="1.6"
+                              StrokeStartLineCap="Round"
+                              StrokeEndLineCap="Round"
+                              StrokeLineJoin="Round" />
                     </Button>
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
@@ -512,16 +690,27 @@
                                 <Style TargetType="TreeViewItem" BasedOn="{StaticResource Style.ModernTreeViewItem}">
                                     <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
                                     <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+                                    <EventSetter Event="PreviewMouseRightButtonDown" Handler="OnTreeItemPreviewMouseRightButtonDown" />
                                 </Style>
                             </TreeView.ItemContainerStyle>
                             <TreeView.ItemTemplate>
                                 <HierarchicalDataTemplate ItemsSource="{Binding Children}">
-                                    <StackPanel Orientation="Horizontal" Margin="2,1">
+                                    <StackPanel Orientation="Horizontal"
+                                                Margin="2,1"
+                                                Background="Transparent"
+                                                MouseEnter="OnTreeNodeMouseEnter"
+                                                ToolTipService.InitialShowDelay="260"
+                                                ToolTipService.ShowDuration="15000"
+                                                ToolTipOpening="OnTreeNodeToolTipOpening">
                                         <StackPanel.Style>
                                             <Style TargetType="StackPanel">
                                                 <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding PlacementStatus}" Value="Unclassified">
+                                                    <DataTrigger Binding="{Binding IsUnclassifiedGroup}" Value="True">
                                                         <Setter Property="ToolTip" Value="{Binding ToolTipText}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsComponentNode}" Value="True">
+                                                        <Setter Property="ToolTip" Value="{StaticResource TreeComponentPreviewToolTip}" />
+                                                        <Setter Property="ContextMenu" Value="{StaticResource TreeComponentContextMenu}" />
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>

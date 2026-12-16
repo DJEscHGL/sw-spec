@@ -12,7 +12,7 @@
     "LastCheckDate": null,
     "RepositoryOwner": "DJEscHGL",
     "RepositoryName": "sw-spec",
-    "UpdateChannel": "prerelease"
+    "UpdateChannel": "stable"
   },
   "Pagination": {
     "EmptyLinesAfterHeader": 1,

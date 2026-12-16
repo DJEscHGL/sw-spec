@@ -1,7 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Media;
 using SWSpec.Core.Enums;
 using SWSpec.Core.Models;
 using SWSpec.UI.Services;
@@ -34,6 +37,9 @@ public class DocumentSectionNode : ViewModelBase
     private string _icon = "Folder";
     private TreeItemPlacementStatus _placementStatus = TreeItemPlacementStatus.Neutral;
     private string _toolTipText = string.Empty;
+    private ImageSource? _previewImage;
+    private bool _isPreviewLoading;
+    private string _previewStatusText = string.Empty;
 
     public DocumentSectionNode(
         SectionType sectionType,
@@ -57,6 +63,62 @@ public class DocumentSectionNode : ViewModelBase
     public bool IsSectionGroup { get; }
 
     public bool IsUnclassifiedGroup { get; }
+
+    public bool IsComponentNode => !IsSectionGroup && !IsUnclassifiedGroup;
+
+    public bool IsUnclassifiedComponentNode => IsComponentNode && PlacementStatus == TreeItemPlacementStatus.Unclassified;
+
+    public string CadFilePath { get; set; } = string.Empty;
+
+    public string CadConfiguration { get; set; } = string.Empty;
+
+    public string Designation { get; set; } = string.Empty;
+
+    public string ComponentName { get; set; } = string.Empty;
+
+    public string Format { get; set; } = string.Empty;
+
+    public string Note { get; set; } = string.Empty;
+
+    public int Quantity { get; set; } = 1;
+
+    public string UnclassifiedReason { get; set; } = string.Empty;
+
+    public bool HasCadFile => !string.IsNullOrWhiteSpace(CadFilePath);
+
+    public string PreviewFileName => string.IsNullOrWhiteSpace(CadFilePath) ? string.Empty : Path.GetFileName(CadFilePath);
+
+    public string PreviewTitle => !string.IsNullOrWhiteSpace(ComponentName) ? ComponentName : Name;
+
+    public bool HasUnclassifiedReason => !string.IsNullOrWhiteSpace(UnclassifiedReason);
+
+    public bool HasConfigurationText => !string.IsNullOrWhiteSpace(CadConfiguration);
+
+    public ImageSource? PreviewImage
+    {
+        get => _previewImage;
+        set
+        {
+            if (SetField(ref _previewImage, value))
+            {
+                OnPropertyChanged(nameof(HasPreviewImage));
+            }
+        }
+    }
+
+    public bool HasPreviewImage => _previewImage != null;
+
+    public bool IsPreviewLoading
+    {
+        get => _isPreviewLoading;
+        set => SetField(ref _isPreviewLoading, value);
+    }
+
+    public string PreviewStatusText
+    {
+        get => _previewStatusText;
+        set => SetField(ref _previewStatusText, value);
+    }
 
     public string Name
     {
@@ -130,6 +192,7 @@ public class DocumentTreeViewModel : ViewModelBase
     private int _lineCount;
     private int _unclassifiedCount;
     private IReadOnlyList<UnclassifiedComponentInfo> _lastUnclassified = Array.Empty<UnclassifiedComponentInfo>();
+    private readonly TreeNodePreviewProvider _previewProvider = new();
 
     public DocumentTreeViewModel()
     {
@@ -286,6 +349,93 @@ public class DocumentTreeViewModel : ViewModelBase
     }
 
     /// <summary>
+    /// Асинхронно подгружает миниатюру SolidWorks при наведении курсора на узел компонента в дереве.
+    /// </summary>
+    public async Task EnsurePreviewLoadedAsync(DocumentSectionNode? node)
+    {
+        if (node == null || !node.IsComponentNode)
+        {
+            return;
+        }
+
+        if (!node.HasCadFile)
+        {
+            node.PreviewStatusText = LocalizationManager.Instance.IsRussian
+                ? "Нет привязки к файлу SolidWorks"
+                : "Not linked to a SolidWorks file";
+            return;
+        }
+
+        if (node.HasPreviewImage || node.IsPreviewLoading)
+        {
+            return;
+        }
+
+        if (_previewProvider.TryGetCached(node.CadFilePath, out var cached))
+        {
+            node.PreviewImage = cached;
+            node.PreviewStatusText = cached == null ? GetUnavailablePreviewText() : string.Empty;
+            return;
+        }
+
+        node.IsPreviewLoading = true;
+        node.PreviewStatusText = LocalizationManager.Instance.IsRussian
+            ? "Загрузка превью..."
+            : "Loading preview...";
+
+        try
+        {
+            var image = await _previewProvider.GetPreviewAsync(node.CadFilePath).ConfigureAwait(true);
+            node.PreviewImage = image;
+            node.PreviewStatusText = image == null ? GetUnavailablePreviewText() : string.Empty;
+        }
+        finally
+        {
+            node.IsPreviewLoading = false;
+        }
+    }
+
+    /// <summary>
+    /// Удаляет указанный нераспределённый компонент из внутреннего списка перед добавлением его в раздел спецификации.
+    /// </summary>
+    public void RemoveUnclassifiedComponent(DocumentSectionNode? node)
+    {
+        if (node == null || _lastUnclassified.Count == 0)
+        {
+            return;
+        }
+
+        var filtered = _lastUnclassified
+            .Where(item => !IsSameUnclassifiedItem(item, node))
+            .ToList();
+
+        _lastUnclassified = filtered;
+        UnclassifiedComponents.Clear();
+        foreach (var item in filtered)
+        {
+            UnclassifiedComponents.Add(item);
+        }
+        UnclassifiedCount = filtered.Count;
+    }
+
+    private static bool IsSameUnclassifiedItem(UnclassifiedComponentInfo item, DocumentSectionNode node)
+    {
+        if (!string.IsNullOrWhiteSpace(node.CadFilePath) &&
+            !string.IsNullOrWhiteSpace(item.FilePath))
+        {
+            return string.Equals(item.FilePath.Trim(), node.CadFilePath.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                   string.Equals(item.Configuration?.Trim() ?? string.Empty, node.CadConfiguration?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return string.Equals(item.DisplayName?.Trim() ?? string.Empty, node.ComponentName?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string GetUnavailablePreviewText() =>
+        LocalizationManager.Instance.IsRussian
+            ? "Превью отсутствует в файле"
+            : "No embedded preview in file";
+
+    /// <summary>
     /// Обновляет счетчики разделов и зеленые дочерние элементы по текущим строкам таблицы,
     /// сохраняя ранее обнаруженные нераспределенные компоненты.
     /// </summary>
@@ -340,6 +490,7 @@ public class DocumentTreeViewModel : ViewModelBase
             foreach (var row in matched)
             {
                 var label = BuildPlacedRowLabel(row);
+                var qtyVal = int.TryParse((row.Quantity ?? string.Empty).Trim(), out var parsedQty) && parsedQty > 0 ? parsedQty : 1;
                 var child = new DocumentSectionNode(
                     section.SectionType,
                     label,
@@ -348,11 +499,23 @@ public class DocumentTreeViewModel : ViewModelBase
                     isSectionGroup: false,
                     isUnclassifiedGroup: false)
                 {
-                    IsExpanded = false,
-                    ToolTipText = string.IsNullOrWhiteSpace(row.CadFilePath)
+                    IsExpanded       = false,
+                    CadFilePath      = row.CadFilePath,
+                    CadConfiguration = row.CadConfiguration,
+                    Designation      = row.Designation,
+                    ComponentName    = row.Name,
+                    Format           = row.Format,
+                    Note             = row.Note,
+                    Quantity         = qtyVal,
+                    ToolTipText      = string.IsNullOrWhiteSpace(row.CadFilePath)
                         ? label
                         : $"{label}\n{row.CadFilePath}"
                 };
+                if (!string.IsNullOrWhiteSpace(row.CadFilePath) &&
+                    _previewProvider.TryGetCached(row.CadFilePath, out var cachedImg))
+                {
+                    child.PreviewImage = cachedImg;
+                }
                 section.Children.Add(child);
             }
         }
@@ -388,11 +551,21 @@ public class DocumentTreeViewModel : ViewModelBase
                     isSectionGroup: false,
                     isUnclassifiedGroup: false)
                 {
-                    IsExpanded = false,
-                    ToolTipText = string.IsNullOrWhiteSpace(item.FilePath)
+                    IsExpanded         = false,
+                    CadFilePath        = item.FilePath,
+                    CadConfiguration   = item.Configuration,
+                    ComponentName      = item.DisplayName,
+                    Quantity           = Math.Max(1, item.Quantity),
+                    UnclassifiedReason = item.Reason,
+                    ToolTipText        = string.IsNullOrWhiteSpace(item.FilePath)
                         ? item.Reason
                         : $"{item.Reason}\n{item.FilePath}"
                 };
+                if (!string.IsNullOrWhiteSpace(item.FilePath) &&
+                    _previewProvider.TryGetCached(item.FilePath, out var cachedImg))
+                {
+                    child.PreviewImage = cachedImg;
+                }
                 unclassifiedNode.Children.Add(child);
             }
 

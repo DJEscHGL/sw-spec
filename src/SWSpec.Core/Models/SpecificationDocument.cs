@@ -69,6 +69,12 @@ public sealed class SpecificationDocument
     public Dictionary<SectionType, int> ReservePositionsBySection { get; set; } = new();
 
     /// <summary>
+    /// Ручные привязки нераспределенных 3D-компонентов (нормализованный путь к файлу -> раздел ЕСКД),
+    /// заданные пользователем через дерево документа без изменения файлов SolidWorks.
+    /// </summary>
+    public Dictionary<string, SectionType> ManualSectionOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Возвращает существующий раздел указанного типа или создает новый.
     /// </summary>
     public SpecificationSection GetOrCreateSection(SectionType sectionType)

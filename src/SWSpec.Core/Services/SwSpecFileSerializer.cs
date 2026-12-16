@@ -255,6 +255,12 @@ public sealed class SwSpecFileSerializer
                     Include     = c.IncludeInSpecification
                 }).ToList()
                 : null,
+            ManualSectionOverrides = doc.ManualSectionOverrides.Count > 0
+                ? doc.ManualSectionOverrides.ToDictionary(
+                    static kv => kv.Key,
+                    static kv => kv.Value.ToString(),
+                    StringComparer.OrdinalIgnoreCase)
+                : null,
             Rows = rowDtos
         };
 
@@ -361,6 +367,18 @@ public sealed class SwSpecFileSerializer
         if (TryParseIsoDate(dto.CadSource?.LastSyncedAt, out var syncedAt))
         {
             doc.LastSyncedAt = syncedAt;
+        }
+
+        if (dto.ManualSectionOverrides != null)
+        {
+            foreach (var kv in dto.ManualSectionOverrides)
+            {
+                if (!string.IsNullOrWhiteSpace(kv.Key) &&
+                    SectionTypeExtensions.TryParseSection(kv.Value, out var sec))
+                {
+                    doc.ManualSectionOverrides[kv.Key.Trim()] = sec;
+                }
+            }
         }
 
         // Настройки верстки и резервов (v2.0 layout)
@@ -634,6 +652,9 @@ public sealed class SwSpecFileSerializer
 
         [JsonPropertyName("configurations")]
         public List<SwSpecConfigurationDto>? Configurations { get; set; }
+
+        [JsonPropertyName("manual_section_overrides")]
+        public Dictionary<string, string>? ManualSectionOverrides { get; set; }
 
         [JsonPropertyName("rows")]
         public List<SwSpecRowDto>? Rows { get; set; }

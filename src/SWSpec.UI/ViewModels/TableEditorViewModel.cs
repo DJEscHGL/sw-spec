@@ -350,9 +350,12 @@ public class TableEditorViewModel : ViewModelBase
 
     private readonly Stack<List<SpecificationRowViewModel>> _undoStack = new();
     private readonly Stack<List<SpecificationRowViewModel>> _redoStack = new();
-    private readonly SortEngine _sortEngine = new();
+    private SortEngine _sortEngine = new();
     private readonly TextWrappingService _wrappingService = new();
     private readonly PositionNumberingService _numberingService = new();
+    private PaginationSettings _paginationSettings = new();
+    private FormattingSettings _formattingSettings = new();
+    private BlankDimensionsConfig _blankDimensions = BlankDimensionsConfig.CreateDefault();
 
     private SpecificationRowViewModel? _selectedRow;
     private int _selectedIndex = -1;
@@ -373,6 +376,9 @@ public class TableEditorViewModel : ViewModelBase
         AddReserveRowCommand       = new RelayCommand(AddReserveRow);
         ToggleRowLockCommand       = new RelayCommand(ToggleRowLock);
         TogglePositionLockCommand  = new RelayCommand(TogglePositionLockOnSelectedRow, () => SelectedRow != null && SelectedRow.Kind == RowKind.Component);
+        OpenSelectedModelCommand   = new RelayCommand(OpenSelectedModel, CanOpenSelectedCadFile);
+        OpenSelectedDrawingCommand = new RelayCommand(OpenSelectedDrawing, CanOpenSelectedCadFile);
+        RevealSelectedFileCommand  = new RelayCommand(RevealSelectedFile, CanOpenSelectedCadFile);
         SortAllSectionsCommand     = new RelayCommand(SortAllSections);
         WrapLongLinesCommand       = new RelayCommand(WrapLongLines);
         RenumberCommand            = new RelayCommand(RenumberPositions);
@@ -470,6 +476,9 @@ public class TableEditorViewModel : ViewModelBase
     public ICommand AddReserveRowCommand { get; }
     public ICommand ToggleRowLockCommand { get; }
     public ICommand TogglePositionLockCommand { get; }
+    public ICommand OpenSelectedModelCommand { get; }
+    public ICommand OpenSelectedDrawingCommand { get; }
+    public ICommand RevealSelectedFileCommand { get; }
     public ICommand SortAllSectionsCommand { get; }
     public ICommand WrapLongLinesCommand { get; }
     public ICommand RenumberCommand { get; }
@@ -621,6 +630,94 @@ public class TableEditorViewModel : ViewModelBase
         InsertAtSelected(header);
     }
 
+    /// <summary>
+    /// Вставляет CAD-строку компонента в конец указанного раздела ЕСКД (создавая заголовок раздела, если его нет)
+    /// в один шаг отмены (Undo).
+    /// </summary>
+    public SpecificationRowViewModel InsertComponentIntoSection(SpecificationRow coreRow)
+    {
+        ArgumentNullException.ThrowIfNull(coreRow);
+        PushUndoSnapshot();
+        RecomputeRowSections();
+
+        int headerIdx = -1;
+        for (int i = 0; i < Rows.Count; i++)
+        {
+            if (Rows[i].IsSectionHeader && Rows[i].SectionType == coreRow.Section)
+            {
+                headerIdx = i;
+                break;
+            }
+        }
+
+        int insertIdx;
+        if (headerIdx >= 0)
+        {
+            insertIdx = headerIdx + 1;
+            int lastComponentOrCont = headerIdx;
+            for (int i = headerIdx + 1; i < Rows.Count; i++)
+            {
+                if (Rows[i].IsSectionHeader)
+                {
+                    break;
+                }
+
+                if (Rows[i].Kind is RowKind.Component or RowKind.WrappedContinuation)
+                {
+                    lastComponentOrCont = i;
+                }
+            }
+
+            if (lastComponentOrCont > headerIdx)
+            {
+                insertIdx = lastComponentOrCont + 1;
+            }
+            else if (insertIdx < Rows.Count && Rows[insertIdx].IsBlankRow)
+            {
+                insertIdx++;
+            }
+        }
+        else
+        {
+            int targetOrd = (int)coreRow.Section;
+            int nextSectionIdx = Rows.Count;
+            for (int i = 0; i < Rows.Count; i++)
+            {
+                if (Rows[i].IsSectionHeader && (int)Rows[i].SectionType > targetOrd)
+                {
+                    nextSectionIdx = i;
+                    break;
+                }
+            }
+
+            int pos = nextSectionIdx;
+            if (pos > 0 && !Rows[pos - 1].IsBlankRow)
+            {
+                var preBlank = SpecificationRowViewModel.CreateBlank(Rows[pos - 1].SectionType);
+                AttachRow(preBlank);
+                Rows.Insert(pos, preBlank);
+                pos++;
+            }
+
+            var header = SpecificationRowViewModel.CreateHeader(coreRow.Section);
+            AttachRow(header);
+            Rows.Insert(pos, header);
+            pos++;
+
+            var afterBlank = SpecificationRowViewModel.CreateBlank(coreRow.Section);
+            AttachRow(afterBlank);
+            Rows.Insert(pos, afterBlank);
+            insertIdx = pos + 1;
+        }
+
+        var vmRow = SpecificationRowViewModel.FromCoreRow(coreRow);
+        AttachRow(vmRow);
+        Rows.Insert(insertIdx, vmRow);
+        SelectedRow = vmRow;
+        NotifyRowsChanged();
+        return vmRow;
+    }
+
     /// <summary>Добавляет защищённую замком пустую строку-разделитель.</summary>
     public void AddBlankRow()
     {
@@ -666,18 +763,49 @@ public class TableEditorViewModel : ViewModelBase
     /// 3) Сортировка по ГОСТ 2.106 внутри каждого раздела с учётом замков;
     /// 4) Сквозная перенумерация позиций и автоперенос длинных строк по ГОСТ 2.304.
     /// </summary>
+    /// <summary>
+    /// Подключает загруженные конфигурации (<c>settings.json</c>, <c>groups.json</c>, <c>materials.json</c>, <c>blank_dimensions.json</c>)
+    /// к сортировщику, переносу строк и правилам отступов.
+    /// </summary>
+    public void ConfigureRuntimeConfigs(
+        AppSettings? settings,
+        GroupsConfig? groups,
+        MaterialsDatabase? materials,
+        BlankDimensionsConfig? blankDimensions)
+    {
+        _sortEngine         = new SortEngine(groups, materials);
+        _paginationSettings = settings?.Pagination ?? new PaginationSettings();
+        _formattingSettings = settings?.Formatting ?? new FormattingSettings();
+        _blankDimensions    = blankDimensions ?? BlankDimensionsConfig.CreateDefault();
+    }
+
+    /// <summary>
+    /// Возвращает актуальные настройки форматирования строк.
+    /// </summary>
+    public FormattingSettings CurrentFormattingSettings => _formattingSettings;
+
+    /// <summary>
+    /// Возвращает актуальные настройки пагинации и отступов.
+    /// </summary>
+    public PaginationSettings CurrentPaginationSettings => _paginationSettings;
+
     public void FormatSpecification()
     {
         PushUndoSnapshot();
         RecomputeRowSections();
 
         var unwrapped = CollapseWrappedContinuations(Rows);
-        var cleaned = NormalizeSectionSpacing(unwrapped);
+        var cleaned = NormalizeSectionSpacing(
+            unwrapped,
+            _paginationSettings.EmptyLinesAfterHeader,
+            _paginationSettings.EmptyLinesBetweenSections);
         var sorted = SortRowsBySectionCore(cleaned);
         RenumberRowsCore(sorted);
 
         var coreAfterNum = sorted.Select(r => r.ToCoreRow()).ToList();
-        var expanded = _wrappingService.ExpandWrappedRows(coreAfterNum, BlankDimensionsConfig.CreateDefault());
+        var expanded = _formattingSettings.AutoWrapText
+            ? _wrappingService.ExpandWrappedRows(coreAfterNum, _blankDimensions)
+            : coreAfterNum;
         ReplaceAllRows(expanded.Select(SpecificationRowViewModel.FromCoreRow).ToList());
     }
 
@@ -698,7 +826,7 @@ public class TableEditorViewModel : ViewModelBase
     {
         PushUndoSnapshot();
         var coreRows = Rows.Select(r => r.ToCoreRow()).ToList();
-        var expanded = _wrappingService.ExpandWrappedRows(coreRows, BlankDimensionsConfig.CreateDefault());
+        var expanded = _wrappingService.ExpandWrappedRows(coreRows, _blankDimensions);
         ReplaceAllRows(expanded.Select(SpecificationRowViewModel.FromCoreRow).ToList());
     }
 
@@ -750,9 +878,15 @@ public class TableEditorViewModel : ViewModelBase
         return result;
     }
 
-    private static List<SpecificationRowViewModel> NormalizeSectionSpacing(IReadOnlyList<SpecificationRowViewModel> sourceRows)
+    private static List<SpecificationRowViewModel> NormalizeSectionSpacing(
+        IReadOnlyList<SpecificationRowViewModel> sourceRows,
+        int emptyLinesAfterHeader = 1,
+        int emptyLinesBetweenSections = 1)
     {
-        // Между разделами и сразу после заголовка раздела должна быть ровно 1 пустая строка;
+        var afterHeaderCount = Math.Clamp(emptyLinesAfterHeader, 0, 5);
+        var betweenSectionsCount = Math.Clamp(emptyLinesBetweenSections, 0, 5);
+
+        // Между разделами и сразу после заголовка раздела поддерживается заданное число пустых строк;
         // пустые/резервные строки под замком сохраняются без удаления.
         var cleaned = new List<SpecificationRowViewModel>(sourceRows.Count);
         for (int i = 0; i < sourceRows.Count; i++)
@@ -767,15 +901,23 @@ public class TableEditorViewModel : ViewModelBase
             {
                 if (cleaned.Count > 0 && cleaned[^1].Kind is not (RowKind.Blank or RowKind.Reserve))
                 {
-                    cleaned.Add(SpecificationRowViewModel.CreateBlank(cleaned[^1].SectionType));
+                    var prevSection = cleaned[^1].SectionType;
+                    for (int b = 0; b < betweenSectionsCount; b++)
+                    {
+                        cleaned.Add(SpecificationRowViewModel.CreateBlank(prevSection));
+                    }
                 }
 
                 cleaned.Add(row);
 
-                var nextIsLockedBlank = i + 1 < sourceRows.Count
-                    && sourceRows[i + 1].Kind == RowKind.Blank
-                    && sourceRows[i + 1].IsRowLocked;
-                if (!nextIsLockedBlank)
+                var lockedBlanksAfterHeader = 0;
+                for (int j = i + 1; j < sourceRows.Count && sourceRows[j].Kind == RowKind.Blank && sourceRows[j].IsRowLocked; j++)
+                {
+                    lockedBlanksAfterHeader++;
+                }
+
+                var missingAfterHeader = Math.Max(0, afterHeaderCount - lockedBlanksAfterHeader);
+                for (int b = 0; b < missingAfterHeader; b++)
                 {
                     cleaned.Add(SpecificationRowViewModel.CreateBlank(row.SectionType));
                 }
@@ -946,6 +1088,24 @@ public class TableEditorViewModel : ViewModelBase
             }
         }
 
+        document.AutoWrapText = _formattingSettings.AutoWrapText;
+        document.Pagination = new PaginationSettings
+        {
+            EmptyLinesAfterHeader     = _paginationSettings.EmptyLinesAfterHeader,
+            EmptyLinesBetweenSections = _paginationSettings.EmptyLinesBetweenSections,
+            MaxLinesFirstPage         = _paginationSettings.MaxLinesFirstPage,
+            MaxLinesSubsequentPages   = _paginationSettings.MaxLinesSubsequentPages,
+            ReservePositionsPerSection = new Dictionary<string, int>(_paginationSettings.ReservePositionsPerSection, StringComparer.OrdinalIgnoreCase)
+        };
+        document.ReservePositionsBySection.Clear();
+        foreach (var pair in _paginationSettings.ReservePositionsPerSection)
+        {
+            if (Enum.TryParse<SectionType>(pair.Key, ignoreCase: true, out var sec))
+            {
+                document.ReservePositionsBySection[sec] = Math.Max(0, pair.Value);
+            }
+        }
+
         var pagination = new PaginationEngine(document.Pagination);
         document.Pages = pagination.PaginateFlatRows(flatCoreRows, document.Stamp);
         document.Stamp.SheetNumber = 1;
@@ -1053,6 +1213,33 @@ public class TableEditorViewModel : ViewModelBase
         RowsChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    private bool CanOpenSelectedCadFile() =>
+        SelectedRow != null && !string.IsNullOrWhiteSpace(SelectedRow.CadFilePath);
+
+    private void OpenSelectedModel()
+    {
+        if (!CadFileLauncher.TryOpenModel(SelectedRow?.CadFilePath, out _, out var err) && !string.IsNullOrWhiteSpace(err))
+        {
+            Views.ThemedMessageDialog.Show(err, "SW-Specification", Views.ThemedMessageButtons.Ok, Views.ThemedMessageKind.Warning);
+        }
+    }
+
+    private void OpenSelectedDrawing()
+    {
+        if (!CadFileLauncher.TryOpenDrawing(SelectedRow?.CadFilePath, out _, out var err) && !string.IsNullOrWhiteSpace(err))
+        {
+            Views.ThemedMessageDialog.Show(err, "SW-Specification", Views.ThemedMessageButtons.Ok, Views.ThemedMessageKind.Warning);
+        }
+    }
+
+    private void RevealSelectedFile()
+    {
+        if (!CadFileLauncher.TryRevealInExplorer(SelectedRow?.CadFilePath, out _, out var err) && !string.IsNullOrWhiteSpace(err))
+        {
+            Views.ThemedMessageDialog.Show(err, "SW-Specification", Views.ThemedMessageButtons.Ok, Views.ThemedMessageKind.Warning);
+        }
+    }
+
     private void RaiseCommandStates()
     {
         (DeleteRowCommand as RelayCommand)?.RaiseCanExecuteChanged();
@@ -1060,6 +1247,9 @@ public class TableEditorViewModel : ViewModelBase
         (MoveRowUpCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (MoveRowDownCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (TogglePositionLockCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (OpenSelectedModelCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (OpenSelectedDrawingCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (RevealSelectedFileCommand as RelayCommand)?.RaiseCanExecuteChanged();
     }
 
     private void RaiseUndoRedoState()

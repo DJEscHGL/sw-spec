@@ -38,8 +38,10 @@ public class MainViewModel : ViewModelBase
             : "SW-Specification (*.swspec)|*.swspec|JSON (*.json)|*.json|All files (*.*)|*.*");
 
     private readonly SwSpecFileSerializer _serializer = new();
-    private readonly AssemblyMergeService _mergeService = new();
+    private AssemblyMergeService _mergeService = new();
     private readonly UpdateCheckerService _updateChecker = new();
+    private readonly PreExportValidationService _preExportValidation = new();
+    private UserSettings _userSettings = new();
     private ICadBridgeService? _cadBridge;
     private SpecificationDocument _document = new();
     private StampProfile _activeStampProfile = StampProfile.CreateDefaultWhiteLabel();
@@ -74,6 +76,7 @@ public class MainViewModel : ViewModelBase
         TableEditor  = new TableEditorViewModel();
         SheetPreview = new SheetPreviewViewModel();
         AvailableStampProfiles = new ObservableCollection<string>();
+        RecentFiles = new ObservableCollection<RecentFileItem>();
 
         LoadStampProfiles();
         LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
@@ -91,12 +94,14 @@ public class MainViewModel : ViewModelBase
         DocumentTree.SectionNavigationRequested += OnSectionNavigationRequested;
 
         // Команды файлов (.swspec v2.0)
-        NewCommand       = new RelayCommand(ExecuteNewDocument);
-        OpenCommand      = new RelayCommand(ExecuteOpenDocument);
-        SaveCommand      = new RelayCommand(ExecuteSaveDocument);
-        SaveAsCommand    = new RelayCommand(ExecuteSaveAsDocument);
-        ExportPdfCommand = new RelayCommand(ExecuteExportPdf);
-        EditStampCommand = new RelayCommand(ExecuteEditStamp);
+        NewCommand             = new RelayCommand(ExecuteNewDocument);
+        OpenCommand            = new RelayCommand(ExecuteOpenDocument);
+        OpenRecentFileCommand  = new RelayCommand(p => ExecuteOpenRecentFile(p as string ?? (p as RecentFileItem)?.FilePath));
+        ClearRecentFilesCommand = new RelayCommand(ExecuteClearRecentFiles, () => RecentFiles.Count > 0);
+        SaveCommand            = new RelayCommand(ExecuteSaveDocument);
+        SaveAsCommand          = new RelayCommand(ExecuteSaveAsDocument);
+        ExportPdfCommand       = new RelayCommand(ExecuteExportPdf);
+        EditStampCommand       = new RelayCommand(ExecuteEditStamp);
 
         // Команды SolidWorks (чтение сборки, обновление выносок чертежа и макросы)
         ReadAssemblyCommand           = new RelayCommand(async _ => await ExecuteReadAssemblyAsync().ConfigureAwait(true));
@@ -106,7 +111,11 @@ public class MainViewModel : ViewModelBase
         GenerateProductionTableCommand   = new RelayCommand(async _ => await ExecuteGenerateProductionTableAsync().ConfigureAwait(true));
         GenerateRoutingMatrixCommand     = new RelayCommand(async _ => await ExecuteGenerateRoutingMatrixAsync().ConfigureAwait(true));
         TableEditor.ApplyFileNameAsPropertiesCommand = ApplyFileNameAsPropertiesCommand;
-        SelectConfigurationsCommand   = new RelayCommand(_ => SelectConfigurationsRequested?.Invoke(this, EventArgs.Empty));
+        SelectConfigurationsCommand      = new RelayCommand(_ => SelectConfigurationsRequested?.Invoke(this, EventArgs.Empty));
+        AssignUnclassifiedToSectionCommand = new RelayCommand(ExecuteAssignUnclassifiedToSection);
+        OpenTreeNodeModelCommand         = new RelayCommand(p => OpenCadNodeModel(p as DocumentSectionNode ?? DocumentTree.SelectedSection));
+        OpenTreeNodeDrawingCommand       = new RelayCommand(p => OpenCadNodeDrawing(p as DocumentSectionNode ?? DocumentTree.SelectedSection));
+        RevealTreeNodeFileCommand        = new RelayCommand(p => RevealCadNodeFile(p as DocumentSectionNode ?? DocumentTree.SelectedSection));
 
         // Команды подсистемы обновлений
         CheckUpdatesCommand        = new RelayCommand(async _ => await CheckForUpdatesAsync(silent: false));
@@ -258,6 +267,8 @@ public class MainViewModel : ViewModelBase
     /// Список доступных JSON-профилей основной надписи из <c>config/profiles/</c>.
     /// </summary>
     public ObservableCollection<string> AvailableStampProfiles { get; }
+    public ObservableCollection<RecentFileItem> RecentFiles { get; }
+    public bool HasRecentFiles => RecentFiles.Count > 0;
 
     /// <summary>
     /// Имя активного профиля основной надписи по умолчанию.
@@ -317,6 +328,8 @@ public class MainViewModel : ViewModelBase
 
     public ICommand NewCommand { get; }
     public ICommand OpenCommand { get; }
+    public ICommand OpenRecentFileCommand { get; }
+    public ICommand ClearRecentFilesCommand { get; }
     public ICommand SaveCommand { get; }
     public ICommand SaveAsCommand { get; }
     public ICommand ExportPdfCommand { get; }
@@ -329,6 +342,10 @@ public class MainViewModel : ViewModelBase
     public ICommand GenerateProductionTableCommand { get; }
     public ICommand GenerateRoutingMatrixCommand { get; }
     public ICommand SelectConfigurationsCommand { get; }
+    public ICommand AssignUnclassifiedToSectionCommand { get; }
+    public ICommand OpenTreeNodeModelCommand { get; }
+    public ICommand OpenTreeNodeDrawingCommand { get; }
+    public ICommand RevealTreeNodeFileCommand { get; }
 
     public ICommand CheckUpdatesCommand { get; }
     public ICommand InstallUpdateCommand { get; }
@@ -372,7 +389,9 @@ public class MainViewModel : ViewModelBase
             existingFlatRows,
             currentStamp,
             snapshot,
-            _activeStampProfile);
+            _activeStampProfile,
+            removeAllMissingCadComponents: true,
+            manualSectionOverrides: _document.ManualSectionOverrides);
 
         _isLoading = true;
         try
@@ -528,6 +547,13 @@ public class MainViewModel : ViewModelBase
         }
 
         LoadDocument(loaded, filePath);
+        RecordRecentFile(filePath);
+        var openDir = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrWhiteSpace(openDir))
+        {
+            _userSettings.LastOpenedDirectory = openDir;
+            SaveUserWorkspaceState();
+        }
 
         var warnSuffix = validation.Warnings.Count > 0
             ? Loc.Format("Status.WarningsCountFmt", Loc.IsRussian ? " (предупреждений: {0})" : " (warnings: {0})", validation.Warnings.Count)
@@ -578,6 +604,13 @@ public class MainViewModel : ViewModelBase
 
             CurrentFilePath = filePath;
             IsDirty = false;
+            RecordRecentFile(filePath);
+            var saveDir = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrWhiteSpace(saveDir))
+            {
+                _userSettings.LastOpenedDirectory = saveDir;
+            }
+            SaveUserWorkspaceState();
             StatusMessage = Loc.Format(
                 "Status.SavedWithMetaFmt",
                 Loc.IsRussian ? "Сохранено: {0} (.swspec v{1})" : "Saved: {0} (.swspec v{1})",
@@ -733,10 +766,52 @@ public class MainViewModel : ViewModelBase
             Filter = SwSpecFileFilter
         };
 
+        var initialDir = ResolveExistingDirectory(
+            !string.IsNullOrWhiteSpace(CurrentFilePath) ? Path.GetDirectoryName(CurrentFilePath) : null,
+            _userSettings.LastOpenedDirectory);
+        if (!string.IsNullOrWhiteSpace(initialDir))
+        {
+            dialog.InitialDirectory = initialDir;
+        }
+
         if (dialog.ShowDialog() == true)
         {
             OpenFile(dialog.FileName);
         }
+    }
+
+    private void ExecuteOpenRecentFile(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) return;
+        if (!File.Exists(filePath))
+        {
+            RecentFiles.Remove(RecentFiles.FirstOrDefault(r => string.Equals(r.FilePath, filePath, StringComparison.OrdinalIgnoreCase))!);
+            _userSettings.RecentFiles.RemoveAll(p => string.Equals(p, filePath, StringComparison.OrdinalIgnoreCase));
+            OnPropertyChanged(nameof(HasRecentFiles));
+            (ClearRecentFilesCommand as RelayCommand)?.RaiseCanExecuteChanged();
+            SaveUserWorkspaceState();
+            ThemedMessageDialog.Show(
+                Loc.Format(
+                    "Dialogs.RecentMissingFmt",
+                    Loc.IsRussian ? "Файл больше не найден на диске и удалён из списка:\n{0}" : "File was not found on disk and has been removed from recent files:\n{0}",
+                    filePath),
+                Loc.GetString("Dialogs.OpenSwSpecErrorTitle", Loc.IsRussian ? "Ошибка открытия .swspec" : "Error Opening .swspec"),
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Warning);
+            return;
+        }
+
+        if (!ConfirmDiscardUnsavedChanges()) return;
+        OpenFile(filePath);
+    }
+
+    private void ExecuteClearRecentFiles()
+    {
+        RecentFiles.Clear();
+        _userSettings.RecentFiles.Clear();
+        OnPropertyChanged(nameof(HasRecentFiles));
+        (ClearRecentFilesCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        SaveUserWorkspaceState();
     }
 
     private void ExecuteSaveDocument() => SaveCurrentOrPrompt();
@@ -787,6 +862,12 @@ public class MainViewModel : ViewModelBase
 
     private void ExecuteExportPdf()
     {
+        var pdfTitle = Loc.GetString("Dialogs.PdfTitle", Loc.IsRussian ? "Экспорт в PDF" : "Export PDF");
+        if (!ConfirmPreExportValidation(pdfTitle))
+        {
+            return;
+        }
+
         var baseName = BuildDefaultDocumentFileBaseName();
 
         var dialog = new SaveFileDialog
@@ -799,13 +880,13 @@ public class MainViewModel : ViewModelBase
             FileName = $"{baseName}.pdf"
         };
 
-        if (!string.IsNullOrWhiteSpace(CurrentFilePath) && File.Exists(CurrentFilePath))
+        var exportInitialDir = ResolveExistingDirectory(
+            !string.IsNullOrWhiteSpace(CurrentFilePath) && File.Exists(CurrentFilePath) ? Path.GetDirectoryName(CurrentFilePath) : null,
+            !string.IsNullOrWhiteSpace(_document.SourceAssemblyPath) && File.Exists(_document.SourceAssemblyPath) ? Path.GetDirectoryName(_document.SourceAssemblyPath) : null,
+            _userSettings.LastExportDirectory);
+        if (!string.IsNullOrWhiteSpace(exportInitialDir))
         {
-            dialog.InitialDirectory = Path.GetDirectoryName(CurrentFilePath);
-        }
-        else if (!string.IsNullOrWhiteSpace(_document.SourceAssemblyPath) && File.Exists(_document.SourceAssemblyPath))
-        {
-            dialog.InitialDirectory = Path.GetDirectoryName(_document.SourceAssemblyPath);
+            dialog.InitialDirectory = exportInitialDir;
         }
 
         if (dialog.ShowDialog() != true)
@@ -813,7 +894,13 @@ public class MainViewModel : ViewModelBase
             return;
         }
 
-        var pdfTitle = Loc.GetString("Dialogs.PdfTitle", Loc.IsRussian ? "Экспорт в PDF" : "Export PDF");
+        var chosenExportDir = Path.GetDirectoryName(dialog.FileName);
+        if (!string.IsNullOrWhiteSpace(chosenExportDir))
+        {
+            _userSettings.LastExportDirectory = chosenExportDir;
+            SaveUserWorkspaceState();
+        }
+
         if (_cadBridge == null)
         {
             ThemedMessageDialog.Show(
@@ -1000,6 +1087,11 @@ public class MainViewModel : ViewModelBase
         if (_cadBridge == null)
         {
             StatusMessage = Loc.GetString("Status.BalloonsPrepared", Loc.IsRussian ? "Позиционные выноски подготовлены к обновлению" : "Drawing balloons prepared for update");
+            return false;
+        }
+
+        if (!fromSolidWorks && !ConfirmPreExportValidation("SW-Specification"))
+        {
             return false;
         }
 
@@ -1464,11 +1556,239 @@ public class MainViewModel : ViewModelBase
             TableEditor.RefreshLanguage();
             SheetPreview.RefreshLanguage();
             IsSplitViewEnabled = settings.General.SplitViewTableAndPreview;
+            ApplyRuntimeConfigs(settings);
+
+            _userSettings = ConfigManager.LoadUserSettings();
+            RefreshRecentFilesCollection();
+            if (_userSettings.PreviewZoomPercent >= 25.0 && _userSettings.PreviewZoomPercent <= 400.0)
+            {
+                SheetPreview.ZoomLevel = _userSettings.PreviewZoomPercent / 100.0;
+            }
         }
         catch (Exception ex)
         {
             DiagnosticLog.Warn("MainViewModel", "Не удалось применить сохранённые настройки при старте.", ex);
         }
+    }
+
+    /// <summary>
+    /// Перезагружает настройки <c>settings.json</c>, правила <c>groups.json</c>, <c>property_mappings.json</c>,
+    /// <c>materials.json</c> и параметры бланка <c>blank_dimensions.json</c> после изменения настроек.
+    /// </summary>
+    public void ReloadRuntimeSettings()
+    {
+        if (ConfigManager == null) return;
+        try
+        {
+            var settings = ConfigManager.LoadSettings();
+            IsSplitViewEnabled = settings.General.SplitViewTableAndPreview;
+            ApplyRuntimeConfigs(settings);
+            SheetPreview.UpdateFromSpecification(TableEditor.Rows);
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Warn("MainViewModel", "Не удалось перезагрузить runtime-конфигурацию.", ex);
+        }
+    }
+
+    /// <summary>
+    /// Сохраняет пользовательское состояние рабочей сессии (<c>user_settings.json</c>): масштаб превью, папки и недавние файлы.
+    /// </summary>
+    public void SaveUserWorkspaceState()
+    {
+        if (ConfigManager == null) return;
+        try
+        {
+            _userSettings.SelectedProfile = SelectedStampProfileName;
+            _userSettings.PreviewZoomPercent = Math.Round(SheetPreview.ZoomLevel * 100.0, 1);
+            ConfigManager.SaveUserSettings(_userSettings);
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Warn("MainViewModel", "Не удалось сохранить user_settings.json.", ex);
+        }
+    }
+
+    private void ApplyRuntimeConfigs(AppSettings settings)
+    {
+        if (ConfigManager == null) return;
+        var groups = ConfigManager.LoadGroups();
+        var mappings = ConfigManager.LoadPropertyMappings();
+        var materials = ConfigManager.LoadMaterials();
+        var blankDims = ConfigManager.LoadBlankDimensions();
+
+        _mergeService.Configure(groups, mappings, materials);
+        TableEditor.ConfigureRuntimeConfigs(settings, groups, materials, blankDims);
+    }
+
+    private void RecordRecentFile(string? filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) return;
+        var full = Path.GetFullPath(filePath);
+        _userSettings.RecentFiles.RemoveAll(p => string.Equals(p, full, StringComparison.OrdinalIgnoreCase));
+        _userSettings.RecentFiles.Insert(0, full);
+        if (_userSettings.RecentFiles.Count > 10)
+        {
+            _userSettings.RecentFiles.RemoveRange(10, _userSettings.RecentFiles.Count - 10);
+        }
+        RefreshRecentFilesCollection();
+    }
+
+    private void RefreshRecentFilesCollection()
+    {
+        RecentFiles.Clear();
+        foreach (var path in _userSettings.RecentFiles)
+        {
+            if (string.IsNullOrWhiteSpace(path)) continue;
+            RecentFiles.Add(new RecentFileItem(path, Path.GetFileName(path)));
+        }
+        OnPropertyChanged(nameof(HasRecentFiles));
+        (ClearRecentFilesCommand as RelayCommand)?.RaiseCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// Переносит нераспределённый компонент из узла «Не распределено» в выбранный раздел ЕСКД
+    /// и запоминает привязку пути к файлу в документе без записи в файлы SolidWorks.
+    /// </summary>
+    public void AssignUnclassifiedNodeToSection(DocumentSectionNode? node, SectionType targetSection)
+    {
+        if (node == null || !node.IsUnclassifiedComponentNode)
+        {
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(node.CadFilePath))
+        {
+            var normalized = node.CadFilePath.Trim().Replace('/', '\\').TrimEnd('\\');
+            try
+            {
+                if (Path.IsPathRooted(normalized))
+                {
+                    normalized = Path.GetFullPath(normalized).TrimEnd('\\');
+                }
+            }
+            catch
+            {
+                // Используем исходную нормализацию при нестандартном пути.
+            }
+
+            _document.ManualSectionOverrides[normalized] = targetSection;
+        }
+
+        DocumentTree.RemoveUnclassifiedComponent(node);
+
+        var name = !string.IsNullOrWhiteSpace(node.ComponentName)
+            ? node.ComponentName.Trim()
+            : (!string.IsNullOrWhiteSpace(node.CadFilePath) ? Path.GetFileNameWithoutExtension(node.CadFilePath) : node.Name);
+        var qtyStr = targetSection == SectionType.Documentation
+            ? string.Empty
+            : Math.Max(1, node.Quantity).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        var coreRow = SpecificationRow.CreateComponent(
+            section: targetSection,
+            format: node.Format ?? string.Empty,
+            designation: node.Designation ?? string.Empty,
+            name: name,
+            quantity: qtyStr,
+            note: node.Note ?? string.Empty);
+        coreRow.CadFilePath        = node.CadFilePath;
+        coreRow.CadConfiguration   = node.CadConfiguration;
+        coreRow.IsSolidWorksLinked = true;
+
+        var inserted = TableEditor.InsertComponentIntoSection(coreRow);
+        ScrollToRowRequested?.Invoke(this, inserted);
+
+        StatusMessage = Loc.Format(
+            "Status.AssignedSectionFmt",
+            Loc.IsRussian ? "Компонент «{0}» добавлен в раздел «{1}»" : "Component \"{0}\" added to \"{1}\"",
+            name,
+            targetSection.GetTitle(Loc.CurrentLanguage));
+    }
+
+    private void ExecuteAssignUnclassifiedToSection(object? parameter)
+    {
+        SectionType targetSection;
+        DocumentSectionNode? node = DocumentTree.SelectedSection;
+
+        if (parameter is SectionType sec)
+        {
+            targetSection = sec;
+        }
+        else if (parameter is string str && SectionTypeExtensions.TryParseSection(str, out var parsed))
+        {
+            targetSection = parsed;
+        }
+        else
+        {
+            return;
+        }
+
+        AssignUnclassifiedNodeToSection(node, targetSection);
+    }
+
+    private void OpenCadNodeModel(DocumentSectionNode? node)
+    {
+        if (node == null) return;
+        if (!CadFileLauncher.TryOpenModel(node.CadFilePath, out _, out var err) && !string.IsNullOrWhiteSpace(err))
+        {
+            ThemedMessageDialog.Show(err, "SW-Specification", ThemedMessageButtons.Ok, ThemedMessageKind.Warning);
+        }
+    }
+
+    private void OpenCadNodeDrawing(DocumentSectionNode? node)
+    {
+        if (node == null) return;
+        if (!CadFileLauncher.TryOpenDrawing(node.CadFilePath, out _, out var err) && !string.IsNullOrWhiteSpace(err))
+        {
+            ThemedMessageDialog.Show(err, "SW-Specification", ThemedMessageButtons.Ok, ThemedMessageKind.Warning);
+        }
+    }
+
+    private void RevealCadNodeFile(DocumentSectionNode? node)
+    {
+        if (node == null) return;
+        if (!CadFileLauncher.TryRevealInExplorer(node.CadFilePath, out _, out var err) && !string.IsNullOrWhiteSpace(err))
+        {
+            ThemedMessageDialog.Show(err, "SW-Specification", ThemedMessageButtons.Ok, ThemedMessageKind.Warning);
+        }
+    }
+
+    private bool ConfirmPreExportValidation(string dialogTitle)
+    {
+        _document.Stamp = SheetPreview.ExportToStamp();
+        TableEditor.ExportToDocument(_document);
+
+        var blankDims = ConfigManager?.LoadBlankDimensions();
+        var validation = _preExportValidation.Validate(_document, blankDims);
+        if (!validation.HasWarningsOrErrors)
+        {
+            return true;
+        }
+
+        var prompt = Loc.Format(
+            "Dialogs.PreExportValidationFmt",
+            Loc.IsRussian
+                ? "Перед экспортом обнаружены замечания:\n\n{0}\n\nВсё равно продолжить?"
+                : "Pre-export validation found warnings:\n\n{0}\n\nContinue anyway?",
+            validation.FormatSummary());
+
+        return ThemedMessageDialog.Show(
+            prompt,
+            dialogTitle,
+            ThemedMessageButtons.YesNo,
+            ThemedMessageKind.Warning) == MessageBoxResult.Yes;
+    }
+
+    private static string? ResolveExistingDirectory(params string?[] candidates)
+    {
+        foreach (var dir in candidates)
+        {
+            if (!string.IsNullOrWhiteSpace(dir) && Directory.Exists(dir))
+            {
+                return dir;
+            }
+        }
+        return null;
     }
 
     private void UpdateWindowTitle()
@@ -2157,3 +2477,8 @@ public class MainViewModel : ViewModelBase
 
     #endregion
 }
+
+/// <summary>
+/// Элемент списка недавно открытых спецификаций (<c>.swspec</c>).
+/// </summary>
+public sealed record RecentFileItem(string FilePath, string FileName);

@@ -63,6 +63,13 @@
                     </MenuItem.Icon>
                 </MenuItem>
                 <Separator />
+                <MenuItem Header="{Binding [ContextMenu.OpenCadModel], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          Command="{Binding OpenSelectedModelCommand}" />
+                <MenuItem Header="{Binding [ContextMenu.OpenCadDrawing], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          Command="{Binding OpenSelectedDrawingCommand}" />
+                <MenuItem Header="{Binding [ContextMenu.RevealInExplorer], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          Command="{Binding RevealSelectedFileCommand}" />
+                <Separator />
                 <MenuItem Header="{Binding [ContextMenu.DeleteRow], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                           Command="{Binding DeleteRowCommand}">
                     <MenuItem.Icon>

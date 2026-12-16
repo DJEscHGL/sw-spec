@@ -213,9 +213,15 @@ public partial class MainWindow : Window
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
-        if (DataContext is MainViewModel vm && !vm.ConfirmDiscardUnsavedChanges())
+        if (DataContext is MainViewModel vm)
         {
-            e.Cancel = true;
+            if (!vm.ConfirmDiscardUnsavedChanges())
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            vm.SaveUserWorkspaceState();
         }
     }
 
@@ -269,12 +275,130 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnTreeItemPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is System.Windows.Controls.TreeViewItem item)
+        {
+            item.IsSelected = true;
+            item.Focus();
+        }
+    }
+
+    private async void OnTreeNodeMouseEnter(object sender, MouseEventArgs e)
+    {
+        if (DataContext is MainViewModel vm &&
+            sender is FrameworkElement fe &&
+            fe.DataContext is DocumentSectionNode node &&
+            node.IsComponentNode)
+        {
+            await vm.DocumentTree.EnsurePreviewLoadedAsync(node).ConfigureAwait(true);
+        }
+    }
+
+    private async void OnTreeNodeToolTipOpening(object sender, System.Windows.Controls.ToolTipEventArgs e)
+    {
+        if (DataContext is MainViewModel vm &&
+            sender is FrameworkElement fe &&
+            fe.DataContext is DocumentSectionNode node &&
+            node.IsComponentNode)
+        {
+            await vm.DocumentTree.EnsurePreviewLoadedAsync(node).ConfigureAwait(true);
+        }
+    }
+
+    private void OnTreeAssignSectionMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm &&
+            sender is System.Windows.Controls.MenuItem menuItem &&
+            menuItem.Tag is string sectionTag &&
+            SWSpec.Core.Enums.SectionTypeExtensions.TryParseSection(sectionTag, out var targetSection))
+        {
+            var node = (menuItem.DataContext as DocumentSectionNode) ?? vm.DocumentTree.SelectedSection;
+            vm.AssignUnclassifiedNodeToSection(node, targetSection);
+        }
+    }
+
+    private void OnTreeOpenModelMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && sender is System.Windows.Controls.MenuItem menuItem)
+        {
+            var node = (menuItem.DataContext as DocumentSectionNode) ?? vm.DocumentTree.SelectedSection;
+            vm.OpenTreeNodeModelCommand.Execute(node);
+        }
+    }
+
+    private void OnTreeOpenDrawingMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && sender is System.Windows.Controls.MenuItem menuItem)
+        {
+            var node = (menuItem.DataContext as DocumentSectionNode) ?? vm.DocumentTree.SelectedSection;
+            vm.OpenTreeNodeDrawingCommand.Execute(node);
+        }
+    }
+
+    private void OnTreeRevealMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && sender is System.Windows.Controls.MenuItem menuItem)
+        {
+            var node = (menuItem.DataContext as DocumentSectionNode) ?? vm.DocumentTree.SelectedSection;
+            vm.RevealTreeNodeFileCommand.Execute(node);
+        }
+    }
+
     private void OnDocumentCardClick(object sender, MouseButtonEventArgs e)
     {
         if (DataContext is MainViewModel vm && vm.EditStampCommand.CanExecute(null))
         {
             vm.EditStampCommand.Execute(null);
         }
+    }
+
+    private void OnRecentFilesButtonClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel vm || sender is not FrameworkElement anchor)
+        {
+            return;
+        }
+
+        var loc = LocalizationManager.Instance;
+        var menu = new System.Windows.Controls.ContextMenu
+        {
+            PlacementTarget = anchor,
+            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom
+        };
+
+        if (vm.RecentFiles.Count == 0)
+        {
+            menu.Items.Add(new System.Windows.Controls.MenuItem
+            {
+                Header = loc.GetString("Main.RecentEmpty", "Нет недавних файлов"),
+                IsEnabled = false
+            });
+        }
+        else
+        {
+            foreach (var recent in vm.RecentFiles)
+            {
+                var item = new System.Windows.Controls.MenuItem
+                {
+                    Header = recent.FileName,
+                    ToolTip = recent.FilePath,
+                    Command = vm.OpenRecentFileCommand,
+                    CommandParameter = recent.FilePath
+                };
+                menu.Items.Add(item);
+            }
+
+            menu.Items.Add(new System.Windows.Controls.Separator());
+            menu.Items.Add(new System.Windows.Controls.MenuItem
+            {
+                Header = loc.GetString("Main.ClearRecent", "Очистить список"),
+                Command = vm.ClearRecentFilesCommand
+            });
+        }
+
+        anchor.ContextMenu = menu;
+        menu.IsOpen = true;
     }
 
     private void OnOpenSettingsClick(object sender, RoutedEventArgs e)

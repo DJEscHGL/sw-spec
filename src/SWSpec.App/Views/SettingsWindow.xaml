@@ -2,8 +2,9 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Настройки"
-        Width="660"
+        Width="680"
         SizeToContent="Height"
+        MaxHeight="880"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
         WindowStartupLocation="CenterOwner"
@@ -22,14 +23,15 @@
         </ResourceDictionary>
     </Window.Resources>
 
-    <StackPanel Margin="24,18,24,20">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Margin="22,14,22,16">
         <!-- WinUI 3 Page Title -->
         <TextBlock x:Name="TxtSettingsHeader"
                    Text="Настройки"
                    FontSize="20"
                    FontWeight="SemiBold"
                    Foreground="{DynamicResource Brush.Text.Primary}"
-                   Margin="2,0,0,14" />
+                   Margin="2,0,0,10" />
 
         <!-- Row 1: Appearance / Theme (WinUI 3 Horizontal SettingsCard) -->
         <Border Style="{StaticResource Style.WinUI.SettingsCard}" Margin="0,0,0,4">
@@ -216,6 +218,115 @@
             </Grid>
         </Border>
 
+        <!-- Row 4b: ESKD Formatting & Pagination (WinUI 3 Vertical SettingsCard) -->
+        <Border Style="{StaticResource Style.WinUI.SettingsCard}" Margin="0,0,0,4">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Viewbox Grid.Column="0" Width="20" Height="20" Margin="0,0,14,0" VerticalAlignment="Center">
+                        <Canvas Width="24" Height="24">
+                            <Rectangle Canvas.Left="3" Canvas.Top="4" Width="18" Height="16" RadiusX="1.8" RadiusY="1.8"
+                                       Fill="{DynamicResource Brush.Icon.SurfaceFill}" Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.5" />
+                            <Path Data="M6,8.5 H18 M6,12 H15 M6,15.5 H12"
+                                  Stroke="{DynamicResource Brush.Icon.PrimaryStroke}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                        </Canvas>
+                    </Viewbox>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                        <TextBlock x:Name="TxtFormattingHeader"
+                                   Text="Оформление и отступы ЕСКД"
+                                   FontSize="13.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush.Text.Primary}" />
+                        <TextBlock x:Name="TxtFormattingHint"
+                                   Text="Автоперенос длинных строк по ГОСТ 2.304, пустые строки и резервные позиции"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource Brush.Text.Secondary}"
+                                   TextWrapping="Wrap"
+                                   Margin="0,2,0,0" />
+                    </StackPanel>
+
+                    <CheckBox x:Name="ChkAutoWrap"
+                              Grid.Column="2"
+                              Style="{StaticResource Style.WinUI.ToggleSwitch}"
+                              IsChecked="True"
+                              VerticalAlignment="Center"
+                              Checked="OnFormattingSettingChanged"
+                              Unchecked="OnFormattingSettingChanged" />
+                </Grid>
+
+                <Border BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
+                        BorderThickness="0,1,0,0"
+                        Margin="34,10,0,0"
+                        Padding="0,10,0,0">
+                    <StackPanel>
+                        <WrapPanel Margin="0,0,0,8">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,18,4" VerticalAlignment="Center">
+                                <TextBlock x:Name="TxtEmptyAfterHeaderLabel"
+                                           Text="Пустых после заголовка:"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource Brush.Text.Secondary}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,6,0" />
+                                <TextBox x:Name="TxtEmptyAfterHeader" Width="44" Text="1" TextAlignment="Center" Padding="4,3" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4" VerticalAlignment="Center">
+                                <TextBlock x:Name="TxtEmptyBetweenSectionsLabel"
+                                           Text="Пустых между разделами:"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource Brush.Text.Secondary}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,6,0" />
+                                <TextBox x:Name="TxtEmptyBetweenSections" Width="44" Text="1" TextAlignment="Center" Padding="4,3" />
+                            </StackPanel>
+                        </WrapPanel>
+
+                        <TextBlock x:Name="TxtReservesHeader"
+                                   Text="Резерв позиций по разделам:"
+                                   FontSize="11.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource Brush.Text.Secondary}"
+                                   Margin="0,0,0,6" />
+                        <UniformGrid Columns="4">
+                            <StackPanel Orientation="Horizontal" Margin="0,0,8,4">
+                                <TextBlock x:Name="TxtResComplexes" Text="Комплексы:" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" VerticalAlignment="Center" Width="78" TextTrimming="CharacterEllipsis" />
+                                <TextBox x:Name="TxtReserveComplexes" Width="38" Text="2" TextAlignment="Center" Padding="2,2" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,8,4">
+                                <TextBlock x:Name="TxtResAssembly" Text="Сбор. ед.:" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" VerticalAlignment="Center" Width="78" TextTrimming="CharacterEllipsis" />
+                                <TextBox x:Name="TxtReserveAssembly" Width="38" Text="2" TextAlignment="Center" Padding="2,2" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,8,4">
+                                <TextBlock x:Name="TxtResParts" Text="Детали:" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" VerticalAlignment="Center" Width="78" TextTrimming="CharacterEllipsis" />
+                                <TextBox x:Name="TxtReserveParts" Width="38" Text="5" TextAlignment="Center" Padding="2,2" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                <TextBlock x:Name="TxtResStandard" Text="Стандарт.:" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" VerticalAlignment="Center" Width="78" TextTrimming="CharacterEllipsis" />
+                                <TextBox x:Name="TxtReserveStandard" Width="38" Text="3" TextAlignment="Center" Padding="2,2" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,8,0">
+                                <TextBlock x:Name="TxtResOther" Text="Прочие:" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" VerticalAlignment="Center" Width="78" TextTrimming="CharacterEllipsis" />
+                                <TextBox x:Name="TxtReserveOther" Width="38" Text="2" TextAlignment="Center" Padding="2,2" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,8,0">
+                                <TextBlock x:Name="TxtResMaterials" Text="Материалы:" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" VerticalAlignment="Center" Width="78" TextTrimming="CharacterEllipsis" />
+                                <TextBox x:Name="TxtReserveMaterials" Width="38" Text="1" TextAlignment="Center" Padding="2,2" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,0,8,0">
+                                <TextBlock x:Name="TxtResKits" Text="Комплекты:" FontSize="11.5" Foreground="{DynamicResource Brush.Text.Secondary}" VerticalAlignment="Center" Width="78" TextTrimming="CharacterEllipsis" />
+                                <TextBox x:Name="TxtReserveKits" Width="38" Text="0" TextAlignment="Center" Padding="2,2" />
+                            </StackPanel>
+                        </UniformGrid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Border>
+
         <!-- Row 5: Auto Check Updates (WinUI 3 SettingsCard + ToggleSwitch) -->
         <Border Style="{StaticResource Style.WinUI.SettingsCard}" Margin="0,0,0,4">
             <Grid>
@@ -247,11 +358,16 @@
                                Margin="0,2,0,0" />
                 </StackPanel>
 
-                <CheckBox x:Name="ChkAutoUpdates"
-                          Grid.Column="2"
-                          Style="{StaticResource Style.WinUI.ToggleSwitch}"
-                          IsChecked="True"
-                          VerticalAlignment="Center" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ComboBox x:Name="CmbUpdateChannel"
+                              Width="135"
+                              Margin="0,0,10,0"
+                              SelectionChanged="OnUpdateChannelChanged" />
+                    <CheckBox x:Name="ChkAutoUpdates"
+                              Style="{StaticResource Style.WinUI.ToggleSwitch}"
+                              IsChecked="True"
+                              VerticalAlignment="Center" />
+                </StackPanel>
             </Grid>
         </Border>
 
@@ -342,4 +458,5 @@
                     Click="OnCloseClick" />
         </StackPanel>
     </StackPanel>
+    </ScrollViewer>
 </Window>

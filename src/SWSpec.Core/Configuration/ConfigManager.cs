@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using SWSpec.Core.Services;
 
 namespace SWSpec.Core.Configuration;
 
@@ -88,24 +89,54 @@ public sealed class ConfigManager
 
     /// <summary>Загружает карту приоритета чтения свойств SolidWorks (<c>property_mappings.json</c>).</summary>
     public PropertyMappingConfig LoadPropertyMappings() =>
-        LoadOrDefault(Path.Combine(ConfigDirectory, "property_mappings.json"), PropertyMappingConfig.CreateDefault);
+        LoadOrDefault(ResolveReadableConfigPath("property_mappings.json"), PropertyMappingConfig.CreateDefault);
 
     /// <summary>Сохраняет карту сопоставления свойств в <c>property_mappings.json</c>.</summary>
     public void SavePropertyMappings(PropertyMappingConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        SaveJson(Path.Combine(ConfigDirectory, "property_mappings.json"), config);
+        SaveJson(Path.Combine(UserConfigDirectory, "property_mappings.json"), config);
     }
 
     /// <summary>Загружает правила классификации разделов ЕСКД (<c>groups.json</c>).</summary>
     public GroupsConfig LoadGroups() =>
-        LoadOrDefault(Path.Combine(ConfigDirectory, "groups.json"), GroupsConfig.CreateDefault);
+        LoadOrDefault(ResolveReadableConfigPath("groups.json"), GroupsConfig.CreateDefault);
 
     /// <summary>Сохраняет правила классификации разделов в <c>groups.json</c>.</summary>
     public void SaveGroups(GroupsConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
-        SaveJson(Path.Combine(ConfigDirectory, "groups.json"), config);
+        SaveJson(Path.Combine(UserConfigDirectory, "groups.json"), config);
+    }
+
+    /// <summary>Загружает иерархический справочник материалов (<c>materials.json</c>).</summary>
+    public MaterialsDatabase LoadMaterials()
+    {
+        var path = ResolveReadableConfigPath("materials.json");
+        return File.Exists(path) ? MaterialsDatabase.LoadFromJsonFile(path) : new MaterialsDatabase();
+    }
+
+    /// <summary>Загружает пользовательское состояние рабочего пространства (<c>user_settings.json</c>).</summary>
+    public UserSettings LoadUserSettings() =>
+        LoadOrDefault(Path.Combine(UserConfigDirectory, "user_settings.json"), static () => new UserSettings());
+
+    /// <summary>Сохраняет пользовательское состояние рабочего пространства (<c>user_settings.json</c>).</summary>
+    public void SaveUserSettings(UserSettings userSettings)
+    {
+        ArgumentNullException.ThrowIfNull(userSettings);
+        SaveJson(Path.Combine(UserConfigDirectory, "user_settings.json"), userSettings);
+    }
+
+    /// <summary>Возвращает путь к файлу конфигурации с приоритетом пользовательской папки <see cref="UserConfigDirectory"/>.</summary>
+    private string ResolveReadableConfigPath(string fileName)
+    {
+        var userPath = Path.Combine(UserConfigDirectory, fileName);
+        if (File.Exists(userPath))
+        {
+            return userPath;
+        }
+
+        return Path.Combine(ConfigDirectory, fileName);
     }
 
     /// <summary>Загружает геометрические размеры бланка спецификации по ГОСТ 2.106 (<c>templates/tables/blank_dimensions.json</c>).</summary>
@@ -243,6 +274,18 @@ public sealed class ConfigManager
                 if (Math.Abs(sumWidth - blank.Table.WidthMm) > 0.1)
                 {
                     result.Errors.Add($"Сумма ширин столбцов ({sumWidth:0.##} мм) не равна ширине таблицы ({blank.Table.WidthMm:0.##} мм).");
+                }
+            });
+        }
+
+        var materialsPath = ResolveReadableConfigPath("materials.json");
+        if (File.Exists(materialsPath))
+        {
+            ValidateJsonFile<MaterialsCatalog>(materialsPath, result, catalog =>
+            {
+                if (catalog.Categories.Count == 0)
+                {
+                    result.Warnings.Add("В materials.json не задано ни одной категории материалов.");
                 }
             });
         }

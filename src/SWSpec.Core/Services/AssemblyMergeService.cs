@@ -18,6 +18,43 @@ public sealed class AssemblyMergeService
     private const string AssemblyDrawingSuffix = "СБ";
     private const string AssemblyDrawingDefaultName = "Сборочный чертеж";
 
+    private GroupsConfig _groups;
+    private PropertyMappingConfig _propertyMappings;
+    private MaterialsDatabase _materials;
+
+    /// <summary>
+    /// Создаёт сервис слияния сборки с конфигурацией по умолчанию или загруженными справочниками из <c>config/</c>.
+    /// </summary>
+    public AssemblyMergeService(
+        GroupsConfig? groups = null,
+        PropertyMappingConfig? propertyMappings = null,
+        MaterialsDatabase? materials = null)
+    {
+        _groups           = groups ?? GroupsConfig.CreateDefault();
+        _propertyMappings = propertyMappings ?? PropertyMappingConfig.CreateDefault();
+        _materials        = materials ?? new MaterialsDatabase();
+    }
+
+    /// <summary>Активные правила классификации разделов (<c>groups.json</c>).</summary>
+    public GroupsConfig Groups => _groups;
+
+    /// <summary>Активная карта свойств SolidWorks (<c>property_mappings.json</c>).</summary>
+    public PropertyMappingConfig PropertyMappings => _propertyMappings;
+
+    /// <summary>Активный справочник материалов (<c>materials.json</c>).</summary>
+    public MaterialsDatabase Materials => _materials;
+
+    /// <summary>Обновляет подключенные в runtime справочники конфигурации.</summary>
+    public void Configure(
+        GroupsConfig? groups,
+        PropertyMappingConfig? propertyMappings,
+        MaterialsDatabase? materials)
+    {
+        _groups           = groups ?? GroupsConfig.CreateDefault();
+        _propertyMappings = propertyMappings ?? PropertyMappingConfig.CreateDefault();
+        _materials        = materials ?? new MaterialsDatabase();
+    }
+
     private sealed class IncomingRowSpec
     {
         public SectionType Section { get; init; }
@@ -45,7 +82,13 @@ public sealed class AssemblyMergeService
         ArgumentNullException.ThrowIfNull(snapshot);
 
         var flatRows = document.GetAllFlatRows();
-        var (mergedRows, result) = MergeFlatRows(flatRows, document.Stamp, snapshot, activeStampProfile, removeAllMissingCadComponents);
+        var (mergedRows, result) = MergeFlatRows(
+            flatRows,
+            document.Stamp,
+            snapshot,
+            activeStampProfile,
+            removeAllMissingCadComponents,
+            document.ManualSectionOverrides);
 
         document.SourceAssemblyPath  = snapshot.FilePath ?? string.Empty;
         document.ActiveConfiguration = snapshot.ActiveConfiguration ?? string.Empty;
@@ -75,7 +118,8 @@ public sealed class AssemblyMergeService
         StampData stamp,
         SwAssemblySnapshot snapshot,
         StampProfile? activeStampProfile = null,
-        bool removeAllMissingCadComponents = true)
+        bool removeAllMissingCadComponents = true,
+        IReadOnlyDictionary<string, SectionType>? manualSectionOverrides = null)
     {
         ArgumentNullException.ThrowIfNull(existingFlatRows);
         ArgumentNullException.ThrowIfNull(stamp);
@@ -85,7 +129,7 @@ public sealed class AssemblyMergeService
         ApplyRootStamp(stamp, snapshot, activeStampProfile);
 
         // 2. Классификация и группировка компонентов 1-го уровня + формирование авто-строки «Сборочный чертеж»
-        var (incomingItems, unclassified) = BuildIncomingItems(snapshot);
+        var (incomingItems, unclassified) = BuildIncomingItems(snapshot, manualSectionOverrides);
 
         // 3. Smart Merge с защитой ручных строк и автоудалением удаленных из 3D деталей.
         // Предварительно сворачиваем WrappedContinuation у разблокированных CAD-строк, чтобы при повторном чтении
@@ -216,8 +260,9 @@ public sealed class AssemblyMergeService
         activeStampProfile?.ApplyTo(stamp, overwriteExisting: true);
     }
 
-    private static (List<IncomingRowSpec> Incoming, List<UnclassifiedComponentInfo> Unclassified) BuildIncomingItems(
-        SwAssemblySnapshot snapshot)
+    private (List<IncomingRowSpec> Incoming, List<UnclassifiedComponentInfo> Unclassified) BuildIncomingItems(
+        SwAssemblySnapshot snapshot,
+        IReadOnlyDictionary<string, SectionType>? manualSectionOverrides)
     {
         var grouped = new Dictionary<string, IncomingRowSpec>(StringComparer.OrdinalIgnoreCase);
         var orderedKeys = new List<string>();
@@ -263,6 +308,14 @@ public sealed class AssemblyMergeService
                 var rawSection = (comp.SectionRaw ?? string.Empty).Trim();
                 var hasValidSection = SectionTypeExtensions.TryParseSection(rawSection, out var parsedSection);
                 var isToolboxItem = comp.IsToolbox || comp.FileNameAsProductName;
+
+                if (!hasValidSection &&
+                    !isToolboxItem &&
+                    TryResolveManualOverride(comp.FilePath, manualSectionOverrides, out var overrideSection))
+                {
+                    hasValidSection = true;
+                    parsedSection = overrideSection;
+                }
 
                 if (!hasValidSection && !isToolboxItem)
                 {
@@ -540,6 +593,40 @@ public sealed class AssemblyMergeService
 
     private static bool IsCadBoundRow(SpecificationRow row) =>
         row.IsSolidWorksLinked || !string.IsNullOrWhiteSpace(row.CadFilePath);
+
+    private static bool TryResolveManualOverride(
+        string? filePath,
+        IReadOnlyDictionary<string, SectionType>? manualSectionOverrides,
+        out SectionType section)
+    {
+        section = SectionType.Parts;
+        if (manualSectionOverrides == null || manualSectionOverrides.Count == 0 || string.IsNullOrWhiteSpace(filePath))
+        {
+            return false;
+        }
+
+        var normalized = NormalizePathForCompare(filePath);
+        if (string.IsNullOrWhiteSpace(normalized))
+        {
+            return false;
+        }
+
+        if (manualSectionOverrides.TryGetValue(normalized, out section))
+        {
+            return true;
+        }
+
+        foreach (var pair in manualSectionOverrides)
+        {
+            if (string.Equals(NormalizePathForCompare(pair.Key), normalized, StringComparison.OrdinalIgnoreCase))
+            {
+                section = pair.Value;
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static string NormalizePathForCompare(string? path)
     {
