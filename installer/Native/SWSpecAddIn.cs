@@ -2857,6 +2857,52 @@ namespace SWSpec.AddIn
             return "";
         }
 
+        private static string ReadSectionKeyFromScope(ModelDoc2 doc, string scopeName)
+        {
+            if (doc == null || doc.Extension == null) return "";
+            CustomPropertyManager cpm = null;
+            try { cpm = doc.Extension.get_CustomPropertyManager(scopeName ?? ""); } catch { }
+            if (cpm == null) return "";
+            string val = ReadSinglePropFromManager(cpm, "Раздел");
+            if (string.IsNullOrEmpty(val)) val = ReadSinglePropFromManager(cpm, "Section");
+            return NormalizeSectionKey(val);
+        }
+
+        private static bool IsExcludedFromProductionSection(string normalizedSection)
+        {
+            return normalizedSection == "прочие изделия" ||
+                   normalizedSection == "прочие" ||
+                   normalizedSection == "other products" ||
+                   normalizedSection == "стандартные изделия" ||
+                   normalizedSection == "стандартные" ||
+                   normalizedSection == "standard products" ||
+                   normalizedSection == "материалы" ||
+                   normalizedSection == "materials" ||
+                   normalizedSection == "комплекты" ||
+                   normalizedSection == "kits" ||
+                   normalizedSection == "документация" ||
+                   normalizedSection == "documentation" ||
+                   normalizedSection == "комплексы" ||
+                   normalizedSection == "complexes";
+        }
+
+        private static string ResolveEffectiveProductionSectionKey(ModelDoc2 doc, string cfgName)
+        {
+            string cfgSec = !string.IsNullOrEmpty(cfgName) ? ReadSectionKeyFromScope(doc, cfgName) : "";
+            string globalSec = ReadSectionKeyFromScope(doc, "");
+
+            if (!string.IsNullOrEmpty(cfgSec) && !string.IsNullOrEmpty(globalSec) && cfgSec != globalSec)
+            {
+                AddInLogger.Warn("RoutingMatrix", "Конфликт свойства 'Раздел' для '" +
+                         (SafeGetModelPath(doc) ?? doc.GetTitle() ?? "") + "' [" + cfgName + "]: cfg='" +
+                         cfgSec + "', global='" + globalSec + "'.");
+            }
+
+            if (IsExcludedFromProductionSection(cfgSec)) return cfgSec;
+            if (IsExcludedFromProductionSection(globalSec)) return globalSec;
+            return !string.IsNullOrEmpty(cfgSec) ? cfgSec : globalSec;
+        }
+
         private static string NormalizeMultilineProperty(string value)
         {
             if (string.IsNullOrWhiteSpace(value)) return "";
@@ -4106,7 +4152,9 @@ namespace SWSpec.AddIn
             BuyMetaCache cached;
             if (cache.TryGetValue(pathKey, out cached)) return cached;
 
-            string sec = NormalizeSectionKey(ReadFirstPropVal(model, cfgName, new string[] { "Раздел", "Section" }));
+            string sec = allowTb
+                ? NormalizeSectionKey(ReadFirstPropVal(model, cfgName, new string[] { "Раздел", "Section" }))
+                : ResolveEffectiveProductionSectionKey(model, cfgName);
             string disp = BuildBuyDisplayName(comp, model, cfgName, allowTb);
             bool weld = checkWeld && string.Equals((GetPropVal(model, cfgName, "Сварка") ?? "").Trim(), "Выбран", StringComparison.OrdinalIgnoreCase);
 
@@ -4374,7 +4422,7 @@ namespace SWSpec.AddIn
             if (include)
             {
                 // В производственную таблицу («Шахматка») включаются только «Детали» и «Сборочные единицы».
-                string sec = NormalizeSectionKey(ReadFirstPropVal(model, cfgName, new string[] { "Раздел", "Section" }));
+                string sec = ResolveEffectiveProductionSectionKey(model, cfgName);
                 if (sec != "детали" && sec != "сборочные единицы" && sec != "сборочные еденицы" && sec != "parts" && sec != "assembly units")
                 {
                     include = false;

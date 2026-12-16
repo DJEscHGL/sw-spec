@@ -1,0 +1,137 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using SWSpec.Core.Enums;
+using SWSpec.Core.Models;
+using SWSpec.UI.Services;
+
+namespace SWSpec.UI.ViewModels;
+
+/// <summary>
+/// Состояние одной открытой вкладки документа спецификации (.swspec):
+/// модель документа, дерево структуры, табличный редактор (с собственным Undo/Redo) и предпросмотр 1:1.
+/// </summary>
+public sealed class DocumentTabViewModel : ViewModelBase
+{
+    private SpecificationDocument _document = new();
+    private string _currentFilePath = string.Empty;
+    private bool _isDirty;
+    private bool _isLoading;
+    private bool _isActive;
+    private string _activeConfiguration;
+    private SwAssemblySnapshot? _lastAssemblySnapshot;
+
+    public DocumentTabViewModel()
+    {
+        var loc = LocalizationManager.Instance;
+        _activeConfiguration = loc.GetString("Main.DefaultConfig", loc.IsRussian ? "По умолчанию (00)" : "Default (00)");
+
+        DocumentTree = new DocumentTreeViewModel();
+        TableEditor  = new TableEditorViewModel();
+        SheetPreview = new SheetPreviewViewModel();
+        SnapshotsByConfig = new Dictionary<string, SwAssemblySnapshot>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public string TabId { get; } = Guid.NewGuid().ToString("N");
+
+    public DocumentTreeViewModel DocumentTree { get; }
+
+    public TableEditorViewModel TableEditor { get; }
+
+    public SheetPreviewViewModel SheetPreview { get; }
+
+    public Dictionary<string, SwAssemblySnapshot> SnapshotsByConfig { get; }
+
+    public SwAssemblySnapshot? LastAssemblySnapshot
+    {
+        get => _lastAssemblySnapshot;
+        set => _lastAssemblySnapshot = value;
+    }
+
+    public SpecificationDocument Document
+    {
+        get => _document;
+        set => SetField(ref _document, value);
+    }
+
+    public string CurrentFilePath
+    {
+        get => _currentFilePath;
+        set
+        {
+            if (SetField(ref _currentFilePath, value))
+            {
+                NotifyTabMetadataChanged();
+            }
+        }
+    }
+
+    public bool IsDirty
+    {
+        get => _isDirty;
+        set
+        {
+            if (SetField(ref _isDirty, value))
+            {
+                OnPropertyChanged(nameof(TitleWithDirty));
+            }
+        }
+    }
+
+    public bool IsLoading
+    {
+        get => _isLoading;
+        set => SetField(ref _isLoading, value);
+    }
+
+    public bool IsActive
+    {
+        get => _isActive;
+        set => SetField(ref _isActive, value);
+    }
+
+    public string ActiveConfiguration
+    {
+        get => _activeConfiguration;
+        set => SetField(ref _activeConfiguration, value);
+    }
+
+    /// <summary>Короткий заголовок вкладки (имя файла, обозначение документа или «Новый документ»).</summary>
+    public string Title
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(CurrentFilePath))
+            {
+                return Path.GetFileName(CurrentFilePath);
+            }
+
+            if (!string.IsNullOrWhiteSpace(SheetPreview?.DocumentDesignation))
+            {
+                return SheetPreview.DocumentDesignation.Trim();
+            }
+
+            var loc = LocalizationManager.Instance;
+            return loc.GetString("Main.NewDocumentTitle", loc.IsRussian ? "Новый документ" : "New document");
+        }
+    }
+
+    public string TitleWithDirty => IsDirty ? $"{Title} *" : Title;
+
+    public string ToolTipText => !string.IsNullOrWhiteSpace(CurrentFilePath) ? CurrentFilePath : Title;
+
+    /// <summary>Возвращает true, если вкладка представляет собой пустой немодифицированный черновик без файла.</summary>
+    public bool IsPristineBlankDraft =>
+        !IsDirty &&
+        string.IsNullOrWhiteSpace(CurrentFilePath) &&
+        string.IsNullOrWhiteSpace(Document.SourceAssemblyPath) &&
+        !TableEditor.Rows.Any(r => r.Kind == RowKind.Component);
+
+    public void NotifyTabMetadataChanged()
+    {
+        OnPropertyChanged(nameof(Title));
+        OnPropertyChanged(nameof(TitleWithDirty));
+        OnPropertyChanged(nameof(ToolTipText));
+    }
+}

@@ -1,0 +1,405 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.ExceptionServices;
+using System.Text;
+using System.Threading;
+using FluentAssertions;
+using SWSpec.Core.Enums;
+using SWSpec.Core.Models;
+using SWSpec.Core.Services;
+using SWSpec.UI.Services;
+using SWSpec.UI.ViewModels;
+using Xunit;
+
+namespace SWSpec.Core.Tests;
+
+public sealed class Stage3To5FeaturesTests
+{
+    private static void RunSta(Action action)
+    {
+        ExceptionDispatchInfo? captured = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                captured = ExceptionDispatchInfo.Capture(ex);
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        captured?.Throw();
+    }
+
+    // -------------------------------------------------------------------------
+    // Этап 5: Мульти-документные вкладки
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public void MultiDocumentTabs_ShouldIsolateUndoAndReuseOrActivateByFilePath()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"swspec_tabs_test_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            var serializer = new SwSpecFileSerializer();
+            var docA = new SpecificationDocument { Stamp = new StampData { Designation = "АБВГ.001", Name = "Узел А" } };
+            docA.GetOrCreateSection(SectionType.Parts).Rows.Add(
+                SpecificationRow.CreateComponent(SectionType.Parts, "А4", "", "1", "АБВГ.001.01", "Корпус", "1", ""));
+            var pathA = Path.Combine(tempDir, "spec_a.swspec");
+            serializer.SaveToFile(docA, pathA);
+
+            var docB = new SpecificationDocument { Stamp = new StampData { Designation = "АБВГ.002", Name = "Узел Б" } };
+            docB.GetOrCreateSection(SectionType.Parts).Rows.Add(
+                SpecificationRow.CreateComponent(SectionType.Parts, "А4", "", "1", "АБВГ.002.01", "Крышка", "2", ""));
+            var pathB = Path.Combine(tempDir, "spec_b.swspec");
+            serializer.SaveToFile(docB, pathB);
+
+            var vm = new MainViewModel();
+            vm.Tabs.Should().HaveCount(1);
+
+            // Открытие spec_a переиспользует чистую начальную вкладку
+            vm.OpenFile(pathA).Should().BeTrue();
+            vm.Tabs.Should().HaveCount(1);
+            vm.CurrentFilePath.Should().Be(pathA);
+
+            // Изменяем spec_a -> IsDirty = true, поэтому spec_b открывается в новой вкладке
+            vm.TableEditor.InsertRow();
+            vm.IsDirty.Should().BeTrue();
+            vm.TableEditor.CanUndo.Should().BeTrue();
+
+            vm.OpenFile(pathB).Should().BeTrue();
+            vm.Tabs.Should().HaveCount(2);
+            vm.CurrentFilePath.Should().Be(pathB);
+            vm.TableEditor.CanUndo.Should().BeFalse(); // Стек Undo второй вкладки независим
+
+            // Повторное открытие spec_a переключает на уже открытую вкладку без дублирования
+            vm.OpenFile(pathA).Should().BeTrue();
+            vm.Tabs.Should().HaveCount(2);
+            vm.CurrentFilePath.Should().Be(pathA);
+            vm.TableEditor.CanUndo.Should().BeTrue();
+
+            // Циклическое переключение Ctrl+Tab / Ctrl+Shift+Tab
+            vm.NextTabCommand.Execute(null);
+            vm.CurrentFilePath.Should().Be(pathB);
+            vm.PrevTabCommand.Execute(null);
+            vm.CurrentFilePath.Should().Be(pathA);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Этап 3A: Ручной перенос строки в таблице (IsManualWrap)
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public void ManualLineBreak_ShouldSplitAtCaretAndSurviveFormatAndRoundtrip()
+    {
+        var editor = new TableEditorViewModel();
+        editor.ClearAllRows();
+        editor.AddSectionHeaderByParameter(SectionType.Parts);
+
+        var row = SpecificationRowViewModel.CreateRow("А4", "", "1", "АБВГ.711111.001", "Кронштейн сварной усиленный", "2", "", "Детали");
+        editor.Rows.Add(row);
+
+        // Имитируем нажатие Shift+Enter перед словом «усиленный»
+        int splitPos = "Кронштейн сварной ".Length;
+        editor.SplitCellToManualContinuation(row, nameof(SpecificationRowViewModel.Name), row.Name, splitPos);
+
+        editor.Rows.Should().HaveCount(3); // SectionHeader + Parent + ManualContinuation
+        editor.Rows[1].Name.Should().Be("Кронштейн сварной");
+        editor.Rows[2].Kind.Should().Be(RowKind.WrappedContinuation);
+        editor.Rows[2].IsManualWrap.Should().BeTrue();
+        editor.Rows[2].Name.Should().Be("усиленный");
+
+        // «Оформить» (FormatSpecification) не должен склеивать ручной перенос обратно в одну строку
+        editor.FormatSpecification();
+        var parts = editor.Rows.Where(r => r.Kind == RowKind.Component).ToList();
+        var conts = editor.Rows.Where(r => r.Kind == RowKind.WrappedContinuation).ToList();
+        parts.Should().ContainSingle(r => r.Name == "Кронштейн сварной");
+        conts.Should().ContainSingle(r => r.Name == "усиленный" && r.IsManualWrap);
+
+        // Повторное нажатие «Оформить» идемпотентно
+        editor.FormatSpecification();
+        editor.Rows.Where(r => r.Kind == RowKind.WrappedContinuation && r.IsManualWrap && r.Name == "усиленный")
+            .Should().HaveCount(1);
+
+        // Сериализация .swspec v2.0 полностью сохраняет IsManualWrap
+        var doc = new SpecificationDocument();
+        editor.ExportToDocument(doc);
+        var serializer = new SwSpecFileSerializer();
+        var json = serializer.Serialize(doc);
+        var restored = serializer.Deserialize(json);
+        restored.GetAllFlatRows()
+            .Should().ContainSingle(r => r.Kind == RowKind.WrappedContinuation && r.IsManualWrap && r.Name == "усиленный");
+    }
+
+    // -------------------------------------------------------------------------
+    // Этап 3B: Быстрый поиск, буфер обмена и пакетные операции
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public void SearchClipboardAndBatchOperations_ShouldWorkWithUndo()
+    {
+        var editor = new TableEditorViewModel();
+        editor.ClearAllRows();
+        editor.AddSectionHeaderByParameter(SectionType.Parts);
+        var r1 = SpecificationRowViewModel.CreateRow("А4", "", "1", "Д-001", "Вал приводной", "1", "", "Детали");
+        var r2 = SpecificationRowViewModel.CreateRow("А4", "", "2", "Д-002", "Фланец верхний", "2", "", "Детали");
+        var r3 = SpecificationRowViewModel.CreateRow("А4", "", "3", "Д-003", "Вал ведомый", "1", "", "Детали");
+        editor.Rows.Add(r1);
+        editor.Rows.Add(r2);
+        editor.Rows.Add(r3);
+
+        // Поиск Ctrl+F
+        editor.OpenSearch();
+        editor.SearchQuery = "Вал";
+        editor.HasSearchMatches.Should().BeTrue();
+        editor.SearchResultText.Should().Be("1 / 2");
+        editor.SelectedRow.Should().BeSameAs(r1);
+
+        editor.FindNextMatch();
+        editor.SearchResultText.Should().Be("2 / 2");
+        editor.SelectedRow.Should().BeSameAs(r3);
+
+        editor.FindPreviousMatch();
+        editor.SelectedRow.Should().BeSameAs(r1);
+        editor.CloseSearch();
+        editor.IsSearchOpen.Should().BeFalse();
+
+        // Пакетная блокировка и перенос в раздел «Сборочные единицы»
+        editor.UpdateSelectedRows(new[] { r1, r3 });
+        editor.TogglePositionLockOnSelectedRow();
+        r1.IsPositionLocked.Should().BeTrue();
+        r3.IsPositionLocked.Should().BeTrue();
+
+        editor.MoveSelectedRowsToSection(SectionType.AssemblyUnits);
+        r1.SectionType.Should().Be(SectionType.AssemblyUnits);
+        r3.SectionType.Should().Be(SectionType.AssemblyUnits);
+        editor.Rows.Should().Contain(r => r.IsSectionHeader && r.SectionType == SectionType.AssemblyUnits);
+
+        // Буфер обмена TSV (включая строки из Excel)
+        var tsv = TableEditorViewModel.SerializeRowsToClipboardText(new[] { r1, r2 });
+        tsv.Should().Contain("Д-001\tВал приводной");
+        editor.SelectedRow = r2;
+        int pasted = editor.PasteRowsFromText("А3\t\t\tИМ-100\tКронштейн из Excel\t4\tПрим.\nВИНТ-М6\tВинт по 2 колонкам");
+        pasted.Should().Be(2);
+        editor.Rows.Should().Contain(r => r.Designation == "ИМ-100" && r.Quantity == "4");
+        editor.Rows.Should().Contain(r => r.Designation == "ВИНТ-М6" && r.Name == "Винт по 2 колонкам");
+
+        // Пакетное удаление + Undo
+        int beforeDeleteCount = editor.Rows.Count;
+        var toDelete = editor.Rows.Where(r => r.Designation is "ИМ-100" or "ВИНТ-М6").ToList();
+        editor.UpdateSelectedRows(toDelete);
+        editor.DeleteSelectedRow();
+        editor.Rows.Should().HaveCount(beforeDeleteCount - 2);
+
+        editor.Undo();
+        editor.Rows.Should().HaveCount(beforeDeleteCount);
+    }
+
+    // -------------------------------------------------------------------------
+    // Этап 3C: Автосохранение (AutosaveService) и векторная печать (DocumentPaginator)
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public void AutosaveServiceAndPaginator_ShouldPersistRecoverAndRenderVectorPages()
+    {
+        var autosaveDir = Path.Combine(Path.GetTempPath(), $"swspec_autosave_test_{Guid.NewGuid():N}");
+        try
+        {
+            var svc = new AutosaveService(autosaveDir);
+
+            // Проверяем цикл Autosave в MainViewModel
+            var vm = new MainViewModel();
+            vm.TableEditor.InsertRow();
+            vm.TableEditor.SelectedRow!.Name = "Шкив клиноременный несохранённый";
+            vm.IsDirty.Should().BeTrue();
+
+            int saved = vm.RunAutosavePass(svc);
+            saved.Should().Be(1);
+            var drafts = svc.ListDrafts();
+            drafts.Should().ContainSingle(d => d.TabId == vm.ActiveTab.TabId);
+
+            // Новый экземпляр MainViewModel восстанавливает черновик
+            var recoveredVm = new MainViewModel();
+            int recovered = recoveredVm.RecoverAutosaveDraftsIfPresent(svc, autoAcceptForTests: true);
+            recovered.Should().Be(1);
+            recoveredVm.IsDirty.Should().BeTrue();
+            recoveredVm.TableEditor.Rows.Should().Contain(r => r.Name == "Шкив клиноременный несохранённый");
+            svc.ListDrafts().Should().BeEmpty(); // После восстановления черновик удаляется из пула
+
+            // Векторный пагинатор печати Ctrl+P (26 + 10 строк => 2 листа A4)
+            RunSta(() =>
+            {
+                var sheetVm = new SheetPreviewViewModel();
+                var rows = new List<SpecificationRowViewModel>();
+                rows.Add(SpecificationRowViewModel.CreateHeader(SectionType.Parts));
+                for (int i = 1; i <= 35; i++)
+                {
+                    rows.Add(SpecificationRowViewModel.CreateRow("А4", "", i.ToString(), $"Д-{i:D3}", $"Деталь {i}", "1", "", "Детали"));
+                }
+
+                sheetVm.UpdateFromSpecification(rows);
+                var paginator = new SpecificationDocumentPaginator(sheetVm);
+                paginator.IsPageCountValid.Should().BeTrue();
+                paginator.PageCount.Should().Be(2);
+                paginator.PageSize.Width.Should().BeInRange(790, 800);
+                paginator.PageSize.Height.Should().BeInRange(1115, 1130);
+
+                using var page0 = paginator.GetPage(0);
+                using var page1 = paginator.GetPage(1);
+                page0.Visual.Should().NotBeNull();
+                page1.Visual.Should().NotBeNull();
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(autosaveDir)) Directory.Delete(autosaveDir, recursive: true);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Этап 4: Групповые спецификации ГОСТ 2.106 (Вариант А и Вариант Б) + PDF
+    // -------------------------------------------------------------------------
+
+    [Fact]
+    public void GroupSpecifications_VariantAAndB_ShouldProcessSerializeAndExportPdf()
+    {
+        var selectorVm = new ConfigurationSelectorViewModel(
+            new[] { "По умолчанию", "Исполнение-01", "Исполнение-02" },
+            activeConfigurationName: "По умолчанию");
+        selectorVm.Configurations[1].IsSelected = true;
+        selectorVm.Configurations[2].IsSelected = true;
+        selectorVm.IsGroupSpecification.Should().BeTrue();
+        selectorVm.IsVariantB = true;
+        selectorVm.GetEffectiveFormType().Should().Be(SpecificationFormType.GroupVariantB);
+        var configs = selectorVm.GetSelectedConfigurations();
+        configs.Select(c => c.Suffix).Should().Equal("00", "01", "02");
+
+        // Строим 2 снимка с разными количествами деталей в исполнениях 00, 01, 02
+        static SwAssemblySnapshot BuildSnap(string cfgName, int screwQty, string extraPartName) => new()
+        {
+            FilePath = @"D:\CAD\Assembly.SLDASM",
+            ActiveConfiguration = cfgName,
+            Configurations = new[] { "По умолчанию", "Исполнение-01", "Исполнение-02" },
+            Designation = "АБВГ.301182.001",
+            Name = "Шарнир приводной",
+            Format = "А3",
+            SolidWorksVersion = "SOLIDWORKS 2024",
+            Components = new SwComponentSnapshot[]
+            {
+                new SwComponentSnapshot
+                {
+                    FilePath = @"D:\CAD\Frame.SLDPRT",
+                    Configuration = cfgName,
+                    Designation = "АБВГ.301182.002",
+                    Name = "Корпус основной",
+                    Quantity = 1,
+                    SectionRaw = "Детали"
+                },
+                new SwComponentSnapshot
+                {
+                    FilePath = @"D:\CAD\Screw.SLDPRT",
+                    Configuration = cfgName,
+                    Designation = "",
+                    Name = "Болт М8х20 ГОСТ 7798-70",
+                    Quantity = screwQty,
+                    SectionRaw = "Стандартные изделия"
+                },
+                new SwComponentSnapshot
+                {
+                    FilePath = $@"D:\CAD\{extraPartName}.SLDPRT",
+                    Configuration = cfgName,
+                    Designation = extraPartName == "Крышка" ? "АБВГ.301182.010" : "АБВГ.301182.011",
+                    Name = extraPartName,
+                    Quantity = 2,
+                    SectionRaw = "Детали"
+                }
+            }
+        };
+
+        var vm = new MainViewModel();
+        vm.ActiveTab.SnapshotsByConfig["По умолчанию"] = BuildSnap("По умолчанию", 4, "Крышка");
+        vm.ActiveTab.SnapshotsByConfig["Исполнение-01"] = BuildSnap("Исполнение-01", 6, "Фланец");
+        vm.ActiveTab.SnapshotsByConfig["Исполнение-02"] = BuildSnap("Исполнение-02", 8, "Фланец");
+        vm.ActiveTab.LastAssemblySnapshot = vm.ActiveTab.SnapshotsByConfig["По умолчанию"];
+
+        // 1. Проверка Варианта А: постоянная часть + блоки переменных данных
+        vm.ApplySelectedConfigurations(configs, SpecificationFormType.GroupVariantA);
+        vm.CurrentFormType.Should().Be(SpecificationFormType.GroupVariantA);
+        vm.TableEditor.Rows.Should().Contain(r => r.Kind == RowKind.VariableDataHeader);
+        vm.TableEditor.Rows.Should().Contain(r => r.Kind == RowKind.ConfigurationHeader);
+        vm.TableEditor.Rows.Should().Contain(r => r.Kind == RowKind.Component && r.Name == "Корпус основной");
+
+        // 2. Проверка Варианта Б: матрица количеств 00 / 01 / 02
+        vm.ApplySelectedConfigurations(configs, SpecificationFormType.GroupVariantB);
+        vm.CurrentFormType.Should().Be(SpecificationFormType.GroupVariantB);
+        vm.SheetPreview.IsVariantBMatrix.Should().BeTrue();
+        vm.SheetPreview.GetExecutionColumnsForSheet(1).Select(c => c.GetColumnHeader())
+            .Should().Equal("00", "01", "02");
+
+        var boltRow = vm.TableEditor.Rows.FirstOrDefault(r => r.Name == "Болт М8х20 ГОСТ 7798-70");
+        boltRow.Should().NotBeNull();
+        boltRow!["00"].Should().Be("4");
+        boltRow["01"].Should().Be("6");
+        boltRow["02"].Should().Be("8");
+
+        var tempPdfA = Path.Combine(Path.GetTempPath(), $"swspec_groupA_{Guid.NewGuid():N}.pdf");
+        var tempPdfB = Path.Combine(Path.GetTempPath(), $"swspec_groupB_{Guid.NewGuid():N}.pdf");
+        try
+        {
+            // Сохранение и чтение Варианта Б через .swspec + экспорт PDF
+            var docB = new SpecificationDocument
+            {
+                FormType = SpecificationFormType.GroupVariantB,
+                Configurations = configs,
+                Stamp = vm.SheetPreview.ExportToStamp()
+            };
+            vm.TableEditor.ExportToDocument(docB);
+            var serializer = new SwSpecFileSerializer();
+            var roundtripB = serializer.Deserialize(serializer.Serialize(docB));
+            roundtripB.FormType.Should().Be(SpecificationFormType.GroupVariantB);
+            roundtripB.Configurations.Should().HaveCount(3);
+            roundtripB.GetAllFlatRows()
+                .First(r => r.Name == "Болт М8х20 ГОСТ 7798-70")
+                .ConfigurationQuantities["02"].Should().Be("8");
+
+            RunSta(() =>
+            {
+                NativePdfExporter.Export(roundtripB, tempPdfB);
+                var pdfBytesB = File.ReadAllBytes(tempPdfB);
+                pdfBytesB.Length.Should().BeGreaterThan(2000);
+                Encoding.ASCII.GetString(pdfBytesB, 0, 5).Should().Be("%PDF-");
+
+                // То же для Варианта А
+                vm.ApplySelectedConfigurations(configs, SpecificationFormType.GroupVariantA);
+                var docA = new SpecificationDocument
+                {
+                    FormType = SpecificationFormType.GroupVariantA,
+                    Configurations = configs,
+                    Stamp = vm.SheetPreview.ExportToStamp()
+                };
+                vm.TableEditor.ExportToDocument(docA);
+                NativePdfExporter.Export(docA, tempPdfA);
+                File.Exists(tempPdfA).Should().BeTrue();
+                new FileInfo(tempPdfA).Length.Should().BeGreaterThan(2000);
+            });
+        }
+        finally
+        {
+            if (File.Exists(tempPdfA)) File.Delete(tempPdfA);
+            if (File.Exists(tempPdfB)) File.Delete(tempPdfB);
+        }
+    }
+}

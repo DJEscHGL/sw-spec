@@ -8,7 +8,7 @@
   },
   "Updates": {
     "AutoCheckOnStartup": true,
-    "CheckFrequencyDays": 1,
+    "CheckFrequencyDays": 0,
     "LastCheckDate": null,
     "RepositoryOwner": "DJEscHGL",
     "RepositoryName": "sw-spec",

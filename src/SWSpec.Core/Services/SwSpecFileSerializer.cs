@@ -312,6 +312,7 @@ public sealed class SwSpecFileSerializer
             PositionDirective = NullIfEmpty(row.PositionDirective),
             IsPositionLocked  = row.IsPositionLocked ? true : null,
             IsRowLocked       = row.IsRowLocked ? true : null,
+            IsManualWrap      = row.IsManualWrap ? true : null,
             Designation       = row.Designation ?? string.Empty,
             Name              = row.Name ?? string.Empty,
             Qty               = row.Quantity ?? string.Empty,
@@ -502,12 +503,29 @@ public sealed class SwSpecFileSerializer
                 };
                 flatRows.Add(headerRow);
 
-                if (rowKind == RowKind.SectionHeader)
+                if (rowKind == RowKind.VariableDataHeader)
                 {
-                    activeSectionObj = doc.GetOrCreateSection(currentSection);
-                    if (!string.IsNullOrWhiteSpace(rowDto.Name))
+                    activeSectionObj = new SpecificationSection
                     {
-                        activeSectionObj.Title = rowDto.Name.Trim();
+                        SectionType = currentSection,
+                        IsVariableDataSection = true,
+                        Title = string.IsNullOrWhiteSpace(rowDto.Name) ? "Переменные данные для исполнений" : rowDto.Name.Trim()
+                    };
+                    doc.Sections.Add(activeSectionObj);
+                }
+                else if (rowKind == RowKind.SectionHeader)
+                {
+                    if (activeSectionObj?.IsVariableDataSection == true)
+                    {
+                        activeSectionObj.Rows.Add(headerRow);
+                    }
+                    else
+                    {
+                        activeSectionObj = doc.GetOrCreateSection(currentSection);
+                        if (!string.IsNullOrWhiteSpace(rowDto.Name))
+                        {
+                            activeSectionObj.Title = rowDto.Name.Trim();
+                        }
                     }
                 }
                 else
@@ -566,6 +584,7 @@ public sealed class SwSpecFileSerializer
             componentRow.PositionDirective = rowDto.PositionDirective ?? string.Empty;
             componentRow.IsPositionLocked  = rowDto.IsPositionLocked ?? false;
             componentRow.IsRowLocked       = rowDto.IsRowLocked ?? false;
+            componentRow.IsManualWrap      = rowDto.IsManualWrap ?? false;
             componentRow.GroupKey          = rowDto.GroupKey ?? string.Empty;
             componentRow.ExecutionSuffix   = rowDto.ExecutionSuffix;
             componentRow.IsModified        = rowDto.IsModified ?? false;
@@ -838,6 +857,9 @@ public sealed class SwSpecFileSerializer
 
         [JsonPropertyName("is_row_locked")]
         public bool? IsRowLocked { get; set; }
+
+        [JsonPropertyName("is_manual_wrap")]
+        public bool? IsManualWrap { get; set; }
 
         [JsonPropertyName("designation")]
         public string? Designation { get; set; }

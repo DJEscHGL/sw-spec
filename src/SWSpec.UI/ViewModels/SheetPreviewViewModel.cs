@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows.Input;
+using SWSpec.Core.Enums;
 using SWSpec.Core.Models;
+using SWSpec.Core.Services;
 using SWSpec.UI.Services;
 
 namespace SWSpec.UI.ViewModels;
@@ -20,8 +22,11 @@ public class SheetPreviewViewModel : ViewModelBase
 
     private int _currentPage = 1;
     private int _totalPages = 1;
+    private int _rowPageCount = 1;
     private double _zoomLevel = 1.0;
     private List<SpecificationRowViewModel> _allRows = new();
+    private SpecificationFormType _formType = SpecificationFormType.Single;
+    private IReadOnlyList<ConfigurationData> _executionConfigurations = Array.Empty<ConfigurationData>();
 
     // Поля основной надписи (строго White-Label, пустые по умолчанию)
     private string _documentDesignation = string.Empty;
@@ -133,9 +138,21 @@ public class SheetPreviewViewModel : ViewModelBase
         get
         {
             var loc = LocalizationManager.Instance;
-            return IsFirstSheet
+            string formName = IsFirstSheet
                 ? loc.GetString("Sheet.Form2Name", loc.IsRussian ? "Форма 2 (Лист 1)" : "Form 2 (Sheet 1)")
                 : loc.GetString("Sheet.Form2aName", loc.IsRussian ? "Форма 2а (Последующий лист)" : "Form 2a (Next sheet)");
+
+            if (FormType == SpecificationFormType.GroupVariantA)
+            {
+                return $"{formName} · {loc.GetString("ConfigSelector.VariantAShort", loc.IsRussian ? "Вариант А" : "Variant A")}";
+            }
+
+            if (FormType is SpecificationFormType.GroupVariantB or SpecificationFormType.GroupVariantG)
+            {
+                return $"{formName} · {loc.GetString("ConfigSelector.VariantBShort", loc.IsRussian ? "Вариант Б" : "Variant B")}";
+            }
+
+            return formName;
         }
     }
 
@@ -168,6 +185,47 @@ public class SheetPreviewViewModel : ViewModelBase
     public bool CanGoPrev => CurrentPage > 1;
 
     public ObservableCollection<SpecificationRowViewModel> SheetRows { get; }
+
+    public SpecificationFormType FormType
+    {
+        get => _formType;
+        private set
+        {
+            if (SetField(ref _formType, value))
+            {
+                OnPropertyChanged(nameof(CurrentFormName));
+                OnPropertyChanged(nameof(IsVariantBMatrix));
+            }
+        }
+    }
+
+    public IReadOnlyList<ConfigurationData> ExecutionConfigurations
+    {
+        get => _executionConfigurations;
+        private set => SetField(ref _executionConfigurations, value);
+    }
+
+    public bool IsVariantBMatrix =>
+        FormType is SpecificationFormType.GroupVariantB or SpecificationFormType.GroupVariantG
+        && ExecutionConfigurations.Count > 1;
+
+    /// <summary>Возвращает набор колонок исполнений (до 10 штук по ГОСТ 2.106 Форма 1а) для указанного листа.</summary>
+    public IReadOnlyList<ConfigurationData> GetExecutionColumnsForSheet(int sheetNumber)
+    {
+        if (!IsVariantBMatrix)
+        {
+            return Array.Empty<ConfigurationData>();
+        }
+
+        const int maxCols = ConfigurationProcessor.MaxColumnsPerVariantBBlock;
+        int basePages = Math.Max(1, _rowPageCount);
+        int blockIdx = Math.Clamp((Math.Max(1, sheetNumber) - 1) / basePages, 0,
+            Math.Max(0, (int)Math.Ceiling((double)ExecutionConfigurations.Count / maxCols) - 1));
+        return ExecutionConfigurations
+            .Skip(blockIdx * maxCols)
+            .Take(maxCols)
+            .ToList();
+    }
 
     #region Свойства штампа (Основная надпись ГОСТ 2.104)
 
@@ -316,53 +374,70 @@ public class SheetPreviewViewModel : ViewModelBase
     public void FitToPage() => ZoomLevel = 0.85;
 
     /// <summary>Пересчитывает общее количество листов (26 строк на лист 1, 30 на последующих) и обновляет отображаемый срез.</summary>
-    public void UpdateFromSpecification(IEnumerable<SpecificationRowViewModel> rows)
+    public void UpdateFromSpecification(
+        IEnumerable<SpecificationRowViewModel> rows,
+        SpecificationFormType formType = SpecificationFormType.Single,
+        IReadOnlyList<ConfigurationData>? configurations = null)
     {
         _allRows = rows.ToList();
+        FormType = formType;
+        ExecutionConfigurations = configurations?.Where(c => c.IncludeInSpecification).ToList()
+            ?? (IReadOnlyList<ConfigurationData>)Array.Empty<ConfigurationData>();
 
         if (_allRows.Count <= FirstSheetCapacity)
         {
-            TotalPages = 1;
+            _rowPageCount = 1;
         }
         else
         {
             int remaining = _allRows.Count - FirstSheetCapacity;
             int additionalPages = (int)Math.Ceiling((double)remaining / SubsequentSheetCapacity);
-            TotalPages = 1 + additionalPages;
+            _rowPageCount = 1 + additionalPages;
         }
 
+        int blockCount = IsVariantBMatrix
+            ? Math.Max(1, (int)Math.Ceiling((double)ExecutionConfigurations.Count / ConfigurationProcessor.MaxColumnsPerVariantBBlock))
+            : 1;
+        TotalPages = _rowPageCount * blockCount;
+
         UpdateCurrentSheetRows();
+    }
+
+    /// <summary>Возвращает срез строк указанного листа спецификации для предпросмотра и векторной печати.</summary>
+    public IReadOnlyList<SpecificationRowViewModel> GetRowsForSheet(int sheetNumber)
+    {
+        int clampedPage = Math.Clamp(sheetNumber, 1, Math.Max(1, TotalPages));
+        int basePages = Math.Max(1, _rowPageCount);
+        int rowSheetNumber = ((clampedPage - 1) % basePages) + 1;
+        bool isFirst = rowSheetNumber == 1;
+        int targetCapacity = isFirst ? FirstSheetCapacity : SubsequentSheetCapacity;
+        int startIndex = isFirst
+            ? 0
+            : FirstSheetCapacity + (rowSheetNumber - 2) * SubsequentSheetCapacity;
+        int count = (startIndex < _allRows.Count)
+            ? Math.Min(targetCapacity, _allRows.Count - startIndex)
+            : 0;
+
+        var slice = new List<SpecificationRowViewModel>(targetCapacity);
+        for (int i = 0; i < count; i++)
+        {
+            slice.Add(_allRows[startIndex + i]);
+        }
+
+        while (slice.Count < targetCapacity)
+        {
+            slice.Add(SpecificationRowViewModel.CreateBlank());
+        }
+
+        return slice;
     }
 
     private void UpdateCurrentSheetRows()
     {
         SheetRows.Clear();
-
-        int targetCapacity = IsFirstSheet ? FirstSheetCapacity : SubsequentSheetCapacity;
-        int startIndex;
-        int count;
-
-        if (CurrentPage == 1)
+        foreach (var row in GetRowsForSheet(CurrentPage))
         {
-            startIndex = 0;
-            count = Math.Min(FirstSheetCapacity, _allRows.Count);
-        }
-        else
-        {
-            startIndex = FirstSheetCapacity + (CurrentPage - 2) * SubsequentSheetCapacity;
-            count = (startIndex < _allRows.Count)
-                ? Math.Min(SubsequentSheetCapacity, _allRows.Count - startIndex)
-                : 0;
-        }
-
-        for (int i = 0; i < count; i++)
-        {
-            SheetRows.Add(_allRows[startIndex + i]);
-        }
-
-        while (SheetRows.Count < targetCapacity)
-        {
-            SheetRows.Add(SpecificationRowViewModel.CreateBlank());
+            SheetRows.Add(row);
         }
     }
 }

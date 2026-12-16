@@ -14,6 +14,7 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="pack://application:,,,/SWSpec.UI;component/Styles/Styles.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
             <!-- ContextMenu for Table Rows (binds via PlacementTarget.DataContext -> TableEditorViewModel) -->
             <ContextMenu x:Key="RowContextMenu"
@@ -36,8 +37,18 @@
                         <Path Data="M4,12 H20 M16,8 L20,12 L16,16" Stroke="{DynamicResource Brush.Text.Secondary}" StrokeThickness="1.6" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="{Binding [ContextMenu.InsertManualBreak], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          Command="{Binding InsertManualBreakCommand}">
+                    <MenuItem.Icon>
+                        <Path Data="M19,7V11H5.83L9.41,7.41L8,6L2,12L8,18L9.41,16.58L5.83,13H21V7H19Z" Fill="{DynamicResource Brush.Accent}" Width="14" Height="14" Stretch="Uniform" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="{Binding [ContextMenu.DuplicateRow], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                           Command="{Binding DuplicateRowCommand}" />
+                <MenuItem Header="{Binding [ContextMenu.CopyRows], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          Command="{Binding CopyRowsCommand}" />
+                <MenuItem Header="{Binding [ContextMenu.PasteRows], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          Command="{Binding PasteRowsCommand}" />
                 <MenuItem Header="{Binding [ContextMenu.AddSection], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
                     <MenuItem Header="{Binding [ContextMenu.SecDocumentation], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding AddSectionHeaderCommand}" CommandParameter="Documentation" />
                     <MenuItem Header="{Binding [ContextMenu.SecComplexes], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding AddSectionHeaderCommand}" CommandParameter="Complexes" />
@@ -48,6 +59,16 @@
                     <MenuItem Header="{Binding [ContextMenu.SecMaterials], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding AddSectionHeaderCommand}" CommandParameter="Materials" />
                     <MenuItem Header="{Binding [ContextMenu.SecKits], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding AddSectionHeaderCommand}" CommandParameter="Kits" />
                 </MenuItem>
+                <MenuItem Header="{Binding [ContextMenu.MoveToSection], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
+                    <MenuItem Header="{Binding [ContextMenu.SecDocumentation], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding MoveSelectedToSectionCommand}" CommandParameter="Documentation" />
+                    <MenuItem Header="{Binding [ContextMenu.SecComplexes], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding MoveSelectedToSectionCommand}" CommandParameter="Complexes" />
+                    <MenuItem Header="{Binding [ContextMenu.SecAssemblyUnits], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding MoveSelectedToSectionCommand}" CommandParameter="AssemblyUnits" />
+                    <MenuItem Header="{Binding [ContextMenu.SecParts], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding MoveSelectedToSectionCommand}" CommandParameter="Parts" />
+                    <MenuItem Header="{Binding [ContextMenu.SecStandardProducts], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding MoveSelectedToSectionCommand}" CommandParameter="StandardProducts" />
+                    <MenuItem Header="{Binding [ContextMenu.SecOtherProducts], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding MoveSelectedToSectionCommand}" CommandParameter="OtherProducts" />
+                    <MenuItem Header="{Binding [ContextMenu.SecMaterials], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding MoveSelectedToSectionCommand}" CommandParameter="Materials" />
+                    <MenuItem Header="{Binding [ContextMenu.SecKits], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" Command="{Binding MoveSelectedToSectionCommand}" CommandParameter="Kits" />
+                </MenuItem>
                 <Separator />
                 <MenuItem Header="{Binding [ContextMenu.ToggleRowLock], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                           Command="{Binding ToggleRowLockCommand}">
@@ -56,6 +77,8 @@
                               Fill="{DynamicResource Brush.Icon.Warning}" Width="14" Height="14" Stretch="Uniform" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="{Binding [ContextMenu.TogglePosLock], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          Command="{Binding TogglePositionLockCommand}" />
                 <MenuItem Header="{Binding [ContextMenu.FileNameAsProp], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                           Command="{Binding ApplyFileNameAsPropertiesCommand}">
                     <MenuItem.Icon>
@@ -82,20 +105,82 @@
 
     <Grid Background="Transparent">
         <Grid.RowDefinitions>
+            <!-- Quick Search Bar (Ctrl+F) -->
+            <RowDefinition Height="Auto" />
             <!-- Locked 1:1 Fixed-Width Data Grid on Workspace Canvas -->
             <RowDefinition Height="*" />
             <!-- Clean Table Footer Hint Strip -->
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <!-- Quick Search Bar -->
+        <Border x:Name="SearchBarPanel"
+                Grid.Row="0"
+                Visibility="{Binding IsSearchOpen, Converter={StaticResource BoolToVis}}"
+                Background="{DynamicResource Brush.WinUI.CardBackground}"
+                BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
+                BorderThickness="0,0,0,1"
+                Padding="10,6">
+            <DockPanel LastChildFill="False">
+                <Path Data="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"
+                      Fill="{DynamicResource Brush.Text.Secondary}"
+                      Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBox x:Name="SearchQueryBox"
+                         Width="240"
+                         Height="26"
+                         VerticalContentAlignment="Center"
+                         Padding="6,2"
+                         FontSize="12"
+                         Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                         ToolTip="{Binding [Search.Placeholder], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                         PreviewKeyDown="OnSearchBoxPreviewKeyDown" />
+                <TextBlock Text="{Binding SearchResultText}"
+                           Foreground="{DynamicResource Brush.Text.Secondary}"
+                           FontSize="11.5"
+                           VerticalAlignment="Center"
+                           Margin="10,0,8,0"
+                           MinWidth="68" />
+                <Button Command="{Binding FindPrevCommand}"
+                        Width="26" Height="26"
+                        MinWidth="26" Padding="4"
+                        Margin="0,0,4,0"
+                        Style="{StaticResource Style.ToolbarButton}"
+                        ToolTip="{Binding [Search.Previous], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
+                    <Path Data="M7.41,15.41L12,10.83L16.59,15.41L18,14L12,8L6,14L7.41,15.41Z"
+                          Fill="{DynamicResource Brush.Text.Primary}" Width="11" Height="11" Stretch="Uniform" />
+                </Button>
+                <Button Command="{Binding FindNextCommand}"
+                        Width="26" Height="26"
+                        MinWidth="26" Padding="4"
+                        Margin="0,0,6,0"
+                        Style="{StaticResource Style.ToolbarButton}"
+                        ToolTip="{Binding [Search.Next], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
+                    <Path Data="M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"
+                          Fill="{DynamicResource Brush.Text.Primary}" Width="11" Height="11" Stretch="Uniform" />
+                </Button>
+                <Button Command="{Binding CloseSearchCommand}"
+                        DockPanel.Dock="Right"
+                        Width="26" Height="26"
+                        MinWidth="26" Padding="4"
+                        Style="{StaticResource Style.ToolbarButton}"
+                        ToolTip="{Binding [Search.Close], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
+                    <Path Data="M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z"
+                          Fill="{DynamicResource Brush.Text.Secondary}" Width="10" Height="10" Stretch="Uniform" />
+                </Button>
+            </DockPanel>
+        </Border>
+
         <!-- Locked 1:1 Fixed-Width Specification DataGrid (26 Lock + 36 RowNum + 769 GOST = 831 + auto scrollbar) -->
-        <Grid Grid.Row="0" Background="Transparent" Margin="4,4,4,0">
+        <Grid Grid.Row="1" Background="Transparent" Margin="4,4,4,0">
             <DataGrid x:Name="SpecGrid"
                       ItemsSource="{Binding Rows}"
                       SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
                       SelectedIndex="{Binding SelectedIndex, Mode=TwoWay}"
                       SelectionChanged="OnSpecGridSelectionChanged"
                       BeginningEdit="OnSpecGridBeginningEdit"
+                      PreparingCellForEdit="OnSpecGridPreparingCellForEdit"
+                      CellEditEnding="OnSpecGridCellEditEnding"
+                      PreviewKeyDown="OnSpecGridPreviewKeyDown"
                       PreviewMouseRightButtonDown="OnSpecGridPreviewMouseRightButtonDown"
                       ContextMenuOpening="OnSpecGridContextMenuOpening"
                       Style="{StaticResource Style.SpecificationDataGrid}"
@@ -368,7 +453,7 @@
         </Grid>
 
         <!-- Table Footer Hint Strip -->
-        <Border Grid.Row="1"
+        <Border Grid.Row="2"
                 Background="{DynamicResource Brush.WinUI.CardBackground}"
                 BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
                 BorderThickness="0,1,0,0"

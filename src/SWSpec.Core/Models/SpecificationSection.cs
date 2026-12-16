@@ -27,8 +27,11 @@ public sealed class SpecificationSection
     /// <summary>Количество пустых строк после завершения раздела перед следующим разделом (по умолчанию 1).</summary>
     public int EmptyLinesAfterSection { get; set; } = 1;
 
+    /// <summary>Признак блока «Переменные данные для исполнений» групповой спецификации (Вариант А/В).</summary>
+    public bool IsVariableDataSection { get; set; }
+
     /// <summary>Порядок следования раздела (по умолчанию соответствует номеру SectionType 1..8).</summary>
-    public int SortOrder => (int)SectionType;
+    public int SortOrder => IsVariableDataSection ? 100 : (int)SectionType;
 
     /// <summary>Указывает, содержит ли раздел хотя бы одну строку компонента.</summary>
     public bool HasComponents => Rows.Any(r => r.Kind == RowKind.Component);

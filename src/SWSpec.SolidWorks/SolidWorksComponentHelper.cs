@@ -196,6 +196,50 @@ internal static class SolidWorksComponentHelper
         return n is "1" or "true" or "yes" or "x" or "выбран" or "да" or "х";
     }
 
+    /// <summary>Проверяет, относится ли компонент к производимым разделам («Детали» или «Сборочные единицы»),
+    /// с проверкой конфликта вкладок конфигурации и общих свойств (если на одной вкладке указано «Прочие/Стандартные/Материалы/Комплекты», компонент исключается).</summary>
+    public static bool IsAllowedProductionSection(IModelDoc2 model, string cfgName, out string resolvedNormalizedSection)
+    {
+        var cfgSec = !string.IsNullOrWhiteSpace(cfgName)
+            ? NormalizeText(ReadSectionFromScope(model, cfgName))
+            : string.Empty;
+        var globalSec = NormalizeText(ReadSectionFromScope(model, string.Empty));
+
+        if (IsExplicitlyExcludedFromProduction(cfgSec))
+        {
+            resolvedNormalizedSection = cfgSec;
+            return false;
+        }
+
+        if (IsExplicitlyExcludedFromProduction(globalSec))
+        {
+            resolvedNormalizedSection = globalSec;
+            return false;
+        }
+
+        resolvedNormalizedSection = !string.IsNullOrEmpty(cfgSec) ? cfgSec : globalSec;
+        return resolvedNormalizedSection is "детали" or "сборочные единицы" or "сборочные еденицы" or "parts" or "assembly units";
+    }
+
+    private static string ReadSectionFromScope(IModelDoc2 model, string scopeName)
+    {
+        var ext = model.Extension;
+        if (ext == null) return string.Empty;
+
+        var mgr = ext.get_CustomPropertyManager(scopeName);
+        var val = ReadProp(mgr, "Раздел");
+        return !string.IsNullOrWhiteSpace(val) ? val : ReadProp(mgr, "Section");
+    }
+
+    private static bool IsExplicitlyExcludedFromProduction(string normalizedSection) =>
+        normalizedSection is
+            "прочие изделия" or "прочие" or "other products" or
+            "стандартные изделия" or "стандартные" or "standard products" or
+            "материалы" or "materials" or
+            "комплекты" or "kits" or
+            "документация" or "documentation" or
+            "комплексы" or "complexes";
+
     /// <summary>Приводит строку к единому формату сравнения: trim, замена неразрывных пробелов, ё -> е и нижний регистр.</summary>
     public static string NormalizeText(string? input)
     {

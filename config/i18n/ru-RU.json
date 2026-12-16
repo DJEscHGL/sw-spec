@@ -20,6 +20,8 @@
   },
   "Tooltips": {
     "New": "Создать новую спецификацию (Ctrl+N)",
+    "NewTab": "Новая вкладка спецификации (Ctrl+T)",
+    "CloseTab": "Закрыть вкладку (Ctrl+W)",
     "Open": "Открыть файл спецификации (Ctrl+O)",
     "RecentFiles": "Недавние спецификации",
     "Save": "Сохранить спецификацию (.swspec) (Ctrl+S / Ctrl+Shift+S)",
@@ -27,6 +29,7 @@
     "Undo": "Отменить (Ctrl+Z)",
     "Redo": "Повторить (Ctrl+Y)",
     "Pdf": "Экспорт в PDF",
+    "Print": "Печать спецификации (Ctrl+P)",
     "ReadSw": "Прочитать из сборки SolidWorks",
     "RefreshDrw": "Обновить позиционные выноски на чертеже",
     "FileNameAsProp": "Заполнить свойства SolidWorks из имени файла",
@@ -230,6 +233,7 @@
   "Dialogs": {
     "UnsavedTitle": "Несохраненные изменения",
     "UnsavedPrompt": "В текущей спецификации есть несохраненные изменения. Сохранить перед продолжением?",
+    "UnsavedTabPromptFmt": "Во вкладке «{0}» есть несохраненные изменения. Сохранить перед закрытием?",
     "SaveBtn": "Сохранить",
     "DontSaveBtn": "Не сохранять",
     "CancelBtn": "Отмена",
@@ -272,6 +276,11 @@
     "SwSpecFileFilter": "SW-Specification (*.swspec)|*.swspec|JSON (*.json)|*.json|Все файлы (*.*)|*.*",
     "PdfFileFilter": "PDF файлы (*.pdf)|*.pdf|Все файлы (*.*)|*.*",
     "OpenSpecTitle": "Открыть спецификацию (.swspec)",
+    "OpenRecentTitle": "Открыть спецификацию",
+    "OpenRecentSubtitle": "Выберите недавно открытый файл или найдите спецификацию на диске",
+    "OpenRecentSection": "Недавние файлы",
+    "OpenBrowseFileBtn": "Найти файл...",
+    "OpenCancelBtn": "Отмена",
     "SaveSpecTitle": "Сохранить спецификацию (.swspec)",
     "SavePdfTitle": "Сохранить спецификацию в PDF",
     "OpenSwSpecErrorTitle": "Ошибка открытия .swspec",
@@ -300,7 +309,11 @@
     "RowsCountLabel": "Строк",
     "ExcelCreatedPromptFmt": "Файл сформирован:\n{0}\n\n{1}: {2}\n\nОткрыть файл в Excel?",
     "OpenFileErrorFmt": "Не удалось открыть файл: {0}",
-    "ExcelReportErrorFmt": "Ошибка формирования отчёта: {0}"
+    "ExcelReportErrorFmt": "Ошибка формирования отчёта: {0}",
+    "PrintTitle": "Печать спецификации",
+    "PrintErrorFmt": "Ошибка печати:\n{0}",
+    "AutosaveRecoverTitle": "Восстановление черновиков",
+    "AutosaveRecoverPromptFmt": "Обнаружены несохранённые черновики ({0}) после предыдущего сеанса:\n• {1}\n\nВосстановить их в редакторе?"
   },
   "ConfigSelector": {
     "Title": "Конфигурации и исполнения",
@@ -312,7 +325,13 @@
     "ActiveBadge": "Активная",
     "SelectAtLeastOne": "Выберите хотя бы одну конфигурацию",
     "SummarySingle": "Тип: Единичная спецификация (1 исполнение)",
-    "SummaryGroupFmt": "Тип: Групповая спецификация (исполнений: {0})",
+    "SummaryGroupFmt": "Тип: Групповая спецификация — {1} ({0} исполнений)",
+    "GroupFormHeader": "Вариант оформления групповой спецификации (ГОСТ 2.106):",
+    "VariantAShort": "Вариант А",
+    "VariantBShort": "Вариант Б",
+    "VariantADesc": "Вариант А — переменные данные отдельными блоками по исполнениям",
+    "VariantBDesc": "Вариант Б — таблица количеств по графам исполнений (до 10 на бланк)",
+    "SuffixTip": "Суффикс исполнения по ГОСТ 2.113 (00, 01, 02...)",
     "Cancel": "Отмена",
     "Apply": "Применить",
     "Load": "Загрузить",
@@ -399,7 +418,7 @@
     "ColNoteTwoLine": "Приме-\nчание",
     "LockHeaderTip": "Блокировка строки от автоудаления",
     "LockRowTip": "Заблокировать / разблокировать строку от автоудаления",
-    "FooterHint": "Двойной клик по ячейке для редактирования",
+    "FooterHint": "Двойной клик по ячейке — правка  |  Shift+Enter в ячейке или Ctrl+Enter — ручной перенос строки  |  Ctrl+F — поиск  |  Ctrl+C / Ctrl+V — строки",
     "SelectedNone": "Строка не выбрана",
     "SelectedSectionFmt": "Раздел: {0}",
     "SelectedReserveFmt": "Резервная строка ({0})",
@@ -411,8 +430,12 @@
   },
   "ContextMenu": {
     "InsertRow": "Вставить строку ниже",
+    "InsertManualBreak": "Ручной перенос строки (Ctrl+Enter)",
     "DuplicateRow": "Дублировать строку (Ctrl+D)",
+    "CopyRows": "Копировать строки (Ctrl+C)",
+    "PasteRows": "Вставить строки (Ctrl+V)",
     "AddSection": "Добавить раздел ЕСКД",
+    "MoveToSection": "Переместить выделенное в раздел",
     "AddToSection": "Добавить в раздел ЕСКД",
     "InsertBlank": "Вставить пустую строку",
     "InsertReserve": "Вставить резервную строку",
@@ -436,6 +459,13 @@
     "SecOtherProducts": "Прочие изделия",
     "SecMaterials": "Материалы",
     "SecKits": "Комплекты"
+  },
+  "Search": {
+    "Placeholder": "Поиск по обозначению, наименованию, позиции, примечанию (Enter / F3 — далее, Esc — закрыть)",
+    "Previous": "Предыдущее совпадение (Shift+F3)",
+    "Next": "Следующее совпадение (F3)",
+    "Close": "Закрыть поиск (Esc)",
+    "NoMatches": "Не найдено"
   },
   "Viewer": {
     "FirstPage": "Первый лист",
@@ -532,7 +562,8 @@
     "SwConnecting": "Подключение к SolidWorks...",
     "SwReadingComponentFmt": "Чтение компонентов: {0} / {1} ({2})",
     "SwDistributing": "Распределение по разделам и оформление...",
-    "SwReadingConfigs": "Чтение выбранных конфигураций..."
+    "SwReadingConfigs": "Чтение выбранных конфигураций...",
+    "PrintedSheetsFmt": "Отправлено на печать: листов {0}"
   },
   "SampleData": [
     {

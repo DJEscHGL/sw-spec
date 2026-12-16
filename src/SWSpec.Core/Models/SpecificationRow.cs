@@ -43,6 +43,9 @@ public sealed class SpecificationRow
     /// <summary>Если true, строка защищена замком от автоудаления при оформлении спецификации (например, вручную добавленная пустая строка).</summary>
     public bool IsRowLocked { get; set; }
 
+    /// <summary>Если true, перенос строки создан пользователем вручную и сохраняется при переформировании спецификации.</summary>
+    public bool IsManualWrap { get; set; }
+
     /// <summary>Графа «Обозначение».</summary>
     public string Designation { get; set; } = string.Empty;
 
@@ -163,14 +166,16 @@ public sealed class SpecificationRow
         string designation = "",
         string name = "",
         string note = "",
-        string? sourceComponentId = null) => new()
+        string? sourceComponentId = null,
+        bool isManualWrap = false) => new()
     {
         Kind              = RowKind.WrappedContinuation,
         Section           = section,
         Designation       = designation ?? string.Empty,
         Name              = name ?? string.Empty,
         Note              = note ?? string.Empty,
-        SourceComponentId = sourceComponentId
+        SourceComponentId = sourceComponentId,
+        IsManualWrap      = isManualWrap
     };
 
     /// <summary>
@@ -189,6 +194,7 @@ public sealed class SpecificationRow
         PositionDirective       = PositionDirective,
         IsPositionLocked        = IsPositionLocked,
         IsRowLocked             = IsRowLocked,
+        IsManualWrap            = IsManualWrap,
         Designation             = Designation,
         Name                    = Name,
         Quantity                = Quantity,

@@ -20,6 +20,8 @@
   },
   "Tooltips": {
     "New": "Create new specification (Ctrl+N)",
+    "NewTab": "New specification tab (Ctrl+T)",
+    "CloseTab": "Close tab (Ctrl+W)",
     "Open": "Open specification file (Ctrl+O)",
     "RecentFiles": "Recent specifications",
     "Save": "Save specification (.swspec) (Ctrl+S / Ctrl+Shift+S)",
@@ -27,6 +29,7 @@
     "Undo": "Undo (Ctrl+Z)",
     "Redo": "Redo (Ctrl+Y)",
     "Pdf": "Export to PDF",
+    "Print": "Print specification (Ctrl+P)",
     "ReadSw": "Read from SolidWorks assembly",
     "RefreshDrw": "Refresh drawing balloons",
     "FileNameAsProp": "Fill SolidWorks properties from file name",
@@ -230,6 +233,7 @@
   "Dialogs": {
     "UnsavedTitle": "Unsaved Changes",
     "UnsavedPrompt": "The current specification has unsaved changes. Save before continuing?",
+    "UnsavedTabPromptFmt": "Tab \"{0}\" has unsaved changes. Save before closing?",
     "SaveBtn": "Save",
     "DontSaveBtn": "Don't Save",
     "CancelBtn": "Cancel",
@@ -272,6 +276,11 @@
     "SwSpecFileFilter": "SW-Specification (*.swspec)|*.swspec|JSON (*.json)|*.json|All files (*.*)|*.*",
     "PdfFileFilter": "PDF files (*.pdf)|*.pdf|All files (*.*)|*.*",
     "OpenSpecTitle": "Open Specification (.swspec)",
+    "OpenRecentTitle": "Open Specification",
+    "OpenRecentSubtitle": "Pick a recent file or browse for a specification on disk",
+    "OpenRecentSection": "Recent files",
+    "OpenBrowseFileBtn": "Browse file...",
+    "OpenCancelBtn": "Cancel",
     "SaveSpecTitle": "Save Specification (.swspec)",
     "SavePdfTitle": "Save Specification as PDF",
     "OpenSwSpecErrorTitle": "Error Opening .swspec",
@@ -300,7 +309,11 @@
     "RowsCountLabel": "Rows",
     "ExcelCreatedPromptFmt": "File created:\n{0}\n\n{1}: {2}\n\nOpen file in Excel?",
     "OpenFileErrorFmt": "Failed to open file: {0}",
-    "ExcelReportErrorFmt": "Report generation error: {0}"
+    "ExcelReportErrorFmt": "Report generation error: {0}",
+    "PrintTitle": "Print Specification",
+    "PrintErrorFmt": "Printing failed:\n{0}",
+    "AutosaveRecoverTitle": "Recover Autosave Drafts",
+    "AutosaveRecoverPromptFmt": "Found {0} unsaved autosave draft(s) from a previous session:\n• {1}\n\nRestore them in the editor?"
   },
   "ConfigSelector": {
     "Title": "Configurations & Executions",
@@ -312,7 +325,13 @@
     "ActiveBadge": "Active",
     "SelectAtLeastOne": "Please select at least one configuration",
     "SummarySingle": "Type: Single specification (1 execution)",
-    "SummaryGroupFmt": "Type: Group specification ({0} executions)",
+    "SummaryGroupFmt": "Type: Group specification — {1} ({0} executions)",
+    "GroupFormHeader": "Group specification layout (GOST 2.106):",
+    "VariantAShort": "Variant A",
+    "VariantBShort": "Variant B",
+    "VariantADesc": "Variant A — variable data blocks per execution",
+    "VariantBDesc": "Variant B — quantity matrix across execution columns (up to 10 per sheet)",
+    "SuffixTip": "Execution suffix per GOST 2.113 (00, 01, 02...)",
     "Cancel": "Cancel",
     "Apply": "Apply",
     "Load": "Load",
@@ -399,7 +418,7 @@
     "ColNoteTwoLine": "Note",
     "LockHeaderTip": "Lock row against auto-cleanup",
     "LockRowTip": "Lock / unlock row against auto-cleanup",
-    "FooterHint": "Double-click a cell to edit",
+    "FooterHint": "Double-click cell to edit  |  Shift+Enter in cell or Ctrl+Enter — manual line break  |  Ctrl+F — search  |  Ctrl+C / Ctrl+V — rows",
     "SelectedNone": "No row selected",
     "SelectedSectionFmt": "Section: {0}",
     "SelectedReserveFmt": "Reserve row ({0})",
@@ -411,8 +430,12 @@
   },
   "ContextMenu": {
     "InsertRow": "Insert row below",
+    "InsertManualBreak": "Insert manual line break (Ctrl+Enter)",
     "DuplicateRow": "Duplicate row (Ctrl+D)",
+    "CopyRows": "Copy rows (Ctrl+C)",
+    "PasteRows": "Paste rows (Ctrl+V)",
     "AddSection": "Add ESKD section",
+    "MoveToSection": "Move selection to section",
     "AddToSection": "Add to ESKD section",
     "InsertBlank": "Insert blank row",
     "InsertReserve": "Insert reserve row",
@@ -436,6 +459,13 @@
     "SecOtherProducts": "Other components",
     "SecMaterials": "Materials",
     "SecKits": "Kits"
+  },
+  "Search": {
+    "Placeholder": "Search designation, name, pos, note (Enter / F3 — next, Esc — close)",
+    "Previous": "Previous match (Shift+F3)",
+    "Next": "Next match (F3)",
+    "Close": "Close search (Esc)",
+    "NoMatches": "No matches"
   },
   "Viewer": {
     "FirstPage": "First sheet",
@@ -532,7 +562,8 @@
     "SwConnecting": "Connecting to SolidWorks...",
     "SwReadingComponentFmt": "Reading components: {0} / {1} ({2})",
     "SwDistributing": "Grouping into sections and formatting...",
-    "SwReadingConfigs": "Reading selected configurations..."
+    "SwReadingConfigs": "Reading selected configurations...",
+    "PrintedSheetsFmt": "Sent to printer: {0} sheet(s)"
   },
   "SampleData": [
     {

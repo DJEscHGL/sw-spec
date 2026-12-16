@@ -31,9 +31,11 @@ public static class NativePdfExporter
         byte[] ttfBytes = GostVectorSheetTemplate.LoadGostTrueTypeBytes(typeface);
         var fontMetrics = PdfVectorDocumentWriter.TrueTypeFontMetrics.Parse(ttfBytes);
 
-        // Формируем постраничные срезы строк: если PaginationEngine уже разбил документ по листам — сохраняем точные разрывы
+        var rowVms = document.GetAllFlatRows().Select(SpecificationRowViewModel.FromCoreRow).ToList();
+        sheetVm.UpdateFromSpecification(rowVms, document.FormType, document.Configurations);
+
         var pageRowSlices = new List<IReadOnlyList<SpecificationRowViewModel>>();
-        if (document.Pages.Count > 0)
+        if (document.Pages.Count > 0 && !sheetVm.IsVariantBMatrix)
         {
             foreach (var docPage in document.Pages)
             {
@@ -42,12 +44,9 @@ public static class NativePdfExporter
         }
         else
         {
-            var rowVms = document.GetAllFlatRows().Select(SpecificationRowViewModel.FromCoreRow).ToList();
-            sheetVm.UpdateFromSpecification(rowVms);
             for (int p = 1; p <= Math.Max(1, sheetVm.TotalPages); p++)
             {
-                sheetVm.CurrentPage = p;
-                pageRowSlices.Add(sheetVm.SheetRows.ToList());
+                pageRowSlices.Add(sheetVm.GetRowsForSheet(p));
             }
         }
 
@@ -57,7 +56,7 @@ public static class NativePdfExporter
         for (int idx = 0; idx < totalPages; idx++)
         {
             int page = idx + 1;
-            var pageTemplate = page == 1 ? template.Page1 : template.Page2;
+            template.BuildSheetGeometry(sheetVm, page, out var thinLines, out var thickLines, out _, out _, out _, out _);
 
             var texts = new List<GostVectorSheetTemplate.PlacedTextRun>(128);
             var underlines = new List<GostVectorSheetTemplate.VecLine>(8);
@@ -99,8 +98,8 @@ public static class NativePdfExporter
             {
                 WidthPt = template.PageWidthPt,
                 HeightPt = template.PageHeightPt,
-                ThinLines = ConvertLines(pageTemplate.ThinLines),
-                ThickLines = ConvertLines(pageTemplate.ThickLines),
+                ThinLines = ConvertLines(thinLines),
+                ThickLines = ConvertLines(thickLines),
                 ExtraLines = ConvertLines(underlines),
                 Texts = pdfTexts,
                 FallbackGlyphOutlines = fallbackOutlines

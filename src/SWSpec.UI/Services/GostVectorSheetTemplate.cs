@@ -5,6 +5,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
+using SWSpec.Core.Models;
 using SWSpec.Core.Services;
 using SWSpec.UI.ViewModels;
 
@@ -263,6 +264,70 @@ internal sealed class GostVectorSheetTemplate
             dpiX);
     }
 
+    /// <summary>Вычисляет геометрию линий бланка (включая графы исполнений Варианта Б ГОСТ 2.106 Форма 1а).</summary>
+    public void BuildSheetGeometry(
+        SheetPreviewViewModel? vm,
+        int sheetNumber,
+        out List<VecLine> thinLinesOut,
+        out List<VecLine> thickLinesOut,
+        out double nameColRightPt,
+        out double matrixLeftPt,
+        out double matrixColWidthPt,
+        out IReadOnlyList<ConfigurationData> execColumns)
+    {
+        PageTemplate tmpl = sheetNumber == 1 ? Page1 : Page2;
+        execColumns = vm != null ? vm.GetExecutionColumnsForSheet(sheetNumber) : Array.Empty<ConfigurationData>();
+
+        if (vm == null || !vm.IsVariantBMatrix || execColumns.Count <= 1)
+        {
+            thinLinesOut = tmpl.ThinLines;
+            thickLinesOut = tmpl.ThickLines;
+            nameColRightPt = 485.5;
+            matrixLeftPt = 485.5;
+            matrixColWidthPt = 28.0;
+            return;
+        }
+
+        const double matrixRightPt = 513.54;
+        const double headerSplitY = 33.0;
+        const double headerTopY = 14.04;
+        double tableBottomY = sheetNumber == 1 ? 641.88 : 732.0;
+
+        int execCount = execColumns.Count;
+        matrixColWidthPt = execCount <= 5 ? 22.0 : Math.Max(14.0, 140.0 / execCount);
+        matrixLeftPt = matrixRightPt - matrixColWidthPt * execCount;
+        nameColRightPt = matrixLeftPt;
+
+        thinLinesOut = new List<VecLine>(tmpl.ThinLines.Count + execCount);
+        thinLinesOut.AddRange(tmpl.ThinLines);
+        for (int k = 1; k < execCount; k++)
+        {
+            double x = matrixLeftPt + k * matrixColWidthPt;
+            thinLinesOut.Add(new VecLine(x, headerSplitY, x, tableBottomY));
+        }
+
+        thickLinesOut = new List<VecLine>(tmpl.ThickLines.Count + 2);
+        for (int i = 0; i < tmpl.ThickLines.Count; i++)
+        {
+            var ln = tmpl.ThickLines[i];
+            if (Math.Abs(ln.X1 - 485.46) < 0.3 && Math.Abs(ln.X2 - 485.46) < 0.3)
+            {
+                thickLinesOut.Add(new VecLine(matrixLeftPt, ln.Y1, matrixLeftPt, ln.Y2));
+            }
+            else
+            {
+                thickLinesOut.Add(ln);
+            }
+        }
+        thickLinesOut.Add(new VecLine(matrixLeftPt, headerSplitY, matrixRightPt, headerSplitY));
+        // Если на бланке не было линии на 485.46, гарантируем левую границу матрицы:
+        double leftBound = matrixLeftPt;
+        if (!thickLinesOut.Exists(l => Math.Abs(l.X1 - leftBound) < 0.2 && Math.Abs(l.X2 - leftBound) < 0.2))
+        {
+            thickLinesOut.Add(new VecLine(leftBound, headerTopY, leftBound, tableBottomY));
+        }
+    }
+
     /// <summary>
     /// Раскладывает строки таблицы и поля основной надписи для указанного листа с общим расчётом автоужатия шрифта.
     /// </summary>
@@ -277,13 +342,47 @@ internal sealed class GostVectorSheetTemplate
         List<PlacedTextRun> textsOut,
         List<VecLine> underlinesOut)
     {
+        BuildSheetGeometry(
+            vm,
+            sheetNumber,
+            out _,
+            out _,
+            out double nameColRightPt,
+            out double matrixLeftPt,
+            out double matrixColWidthPt,
+            out IReadOnlyList<ConfigurationData> execColumns);
+
+        bool isMatrix = vm.IsVariantBMatrix && execColumns.Count > 1;
         PageTemplate tmpl = sheetNumber == 1 ? Page1 : Page2;
+
         for (int i = 0; i < tmpl.Labels.Count; i++)
         {
             VecLabel lb = tmpl.Labels[i];
-            if (!string.IsNullOrEmpty(lb.Text))
+            if (string.IsNullOrEmpty(lb.Text)) continue;
+            if (isMatrix && (lb.Text == "Наименование" || lb.Text == "Кол."))
             {
-                textsOut.Add(new PlacedTextRun(lb.Text, lb.X, lb.Y, lb.Size, lb.Rotated));
+                continue;
+            }
+            textsOut.Add(new PlacedTextRun(lb.Text, lb.X, lb.Y, lb.Size, lb.Rotated));
+        }
+
+        if (isMatrix)
+        {
+            const double matrixRightPt = 513.54;
+            textsOut.Add(PlaceCentered("Наименование", 308.7, nameColRightPt, 41.16, 16.64, 2.0, typeface, scale, dpiX, out _, out _));
+
+            string matrixHeader = LocalizationManager.Instance.IsRussian
+                ? (execColumns.Count >= 4 ? "Количество на исполнение" : "Кол. на исп.")
+                : "Qty per config";
+            textsOut.Add(PlaceCentered(matrixHeader, matrixLeftPt, matrixRightPt, 27.0, 10.5, 1.5, typeface, scale, dpiX, out _, out _));
+
+            double suffixSize = execColumns.Count >= 8 ? 9.5 : 11.0;
+            for (int k = 0; k < execColumns.Count; k++)
+            {
+                double xL = matrixLeftPt + k * matrixColWidthPt;
+                double xR = xL + matrixColWidthPt;
+                string colHeader = execColumns[k].GetColumnHeader();
+                textsOut.Add(PlaceCentered(colHeader, xL, xR, 48.0, suffixSize, 0.6, typeface, scale, dpiX, out _, out _));
             }
         }
 
@@ -299,7 +398,7 @@ internal sealed class GostVectorSheetTemplate
             {
                 if (!string.IsNullOrEmpty(r.Name))
                 {
-                    var placed = PlaceCentered(r.Name, 308.7, 485.5, yBase, SzTable, 2.0, typeface, scale, dpiX, out double cx, out double tw);
+                    var placed = PlaceCentered(r.Name, 308.7, nameColRightPt, yBase, SzTable, 2.0, typeface, scale, dpiX, out double cx, out double tw);
                     textsOut.Add(placed);
                     double yUl = yBase + UnderlineOffset;
                     underlinesOut.Add(new VecLine(cx, yUl, cx + tw, yUl));
@@ -316,9 +415,32 @@ internal sealed class GostVectorSheetTemplate
                 if (!string.IsNullOrEmpty(r.Designation))
                     textsOut.Add(PlaceLeft(r.Designation, 112.2, 308.7, yBase, SzTable, 3.1, 2.5, typeface, scale, dpiX));
                 if (!string.IsNullOrEmpty(r.Name))
-                    textsOut.Add(PlaceLeft(r.Name, 308.7, 485.5, yBase, SzTable, 3.1, 2.5, typeface, scale, dpiX));
-                if (!string.IsNullOrEmpty(r.Quantity))
+                    textsOut.Add(PlaceLeft(r.Name, 308.7, nameColRightPt, yBase, SzTable, 3.1, 2.5, typeface, scale, dpiX));
+
+                if (isMatrix)
+                {
+                    if (r.Kind == Core.Enums.RowKind.Component)
+                    {
+                        for (int k = 0; k < execColumns.Count; k++)
+                        {
+                            string colKey = execColumns[k].GetColumnHeader();
+                            string val = r.ConfigurationQuantities.TryGetValue(colKey, out var qVal)
+                                ? qVal
+                                : (r.Quantity ?? string.Empty);
+                            if (!string.IsNullOrEmpty(val))
+                            {
+                                double xL = matrixLeftPt + k * matrixColWidthPt;
+                                double xR = xL + matrixColWidthPt;
+                                textsOut.Add(PlaceCentered(val, xL, xR, yBase, SzTable, 0.5, typeface, scale, dpiX, out _, out _));
+                            }
+                        }
+                    }
+                }
+                else if (!string.IsNullOrEmpty(r.Quantity))
+                {
                     textsOut.Add(PlaceCentered(r.Quantity, 485.5, 513.5, yBase, SzTable, 1.0, typeface, scale, dpiX, out _, out _));
+                }
+
                 if (!string.IsNullOrEmpty(r.Note))
                     textsOut.Add(PlaceLeft(r.Note, 513.5, 575.3, yBase, SzTable, 2.5, 2.5, typeface, scale, dpiX));
             }
@@ -687,5 +809,171 @@ internal sealed class GostVectorSheetTemplate
 
         double xPt = colRight - padRight - tLenPt - (overhang * 0.75);
         return new PlacedTextRun(text, xPt, yBasePt, sz, Rotated: false);
+    }
+
+    /// <summary>
+    /// Отрисовывает одну векторную страницу бланка спецификации в <see cref="DrawingContext"/>
+    /// (используется как в экранном контроле <c>VectorSheetCanvas</c>, так и при прямой векторной печати).
+    /// </summary>
+    public void RenderPage(
+        DrawingContext dc,
+        Typeface typeface,
+        SheetPreviewViewModel? vm,
+        IReadOnlyList<SpecificationRowViewModel> sheetRows,
+        int sheetNumber,
+        int totalSheets,
+        double zoom,
+        double dpiX,
+        double dpiY,
+        bool snapToPixels = true)
+    {
+        double scale = PtToDipBase * zoom;
+        double sheetW = snapToPixels ? Math.Round(PageWidthPt * scale) : PageWidthPt * scale;
+        double sheetH = snapToPixels ? Math.Round(PageHeightPt * scale) : PageHeightPt * scale;
+
+        dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, sheetW, sheetH));
+
+        double thinDip;
+        double thickDip;
+        double ulDip;
+        double thinPx = 1.0;
+        double thickPx = 2.0;
+        double ulPx = 1.0;
+
+        if (snapToPixels)
+        {
+            thinPx = Math.Max(1.0, Math.Round(0.55 * scale * dpiX));
+            thickPx = Math.Max(2.0, Math.Round(1.45 * scale * dpiX));
+            ulPx = Math.Max(1.0, Math.Round(0.85 * scale * dpiX));
+            thinDip = thinPx / dpiX;
+            thickDip = thickPx / dpiX;
+            ulDip = ulPx / dpiX;
+        }
+        else
+        {
+            thinDip = 0.55 * scale;
+            thickDip = 1.45 * scale;
+            ulDip = 0.85 * scale;
+        }
+
+        Pen thinPen = new(Brushes.Black, thinDip) { StartLineCap = PenLineCap.Square, EndLineCap = PenLineCap.Square };
+        thinPen.Freeze();
+        Pen thickPen = new(Brushes.Black, thickDip) { StartLineCap = PenLineCap.Square, EndLineCap = PenLineCap.Square };
+        thickPen.Freeze();
+        Pen ulPen = new(Brushes.Black, ulDip);
+        ulPen.Freeze();
+
+        var tmpl = sheetNumber == 1 ? Page1 : Page2;
+        BuildSheetGeometry(vm, sheetNumber, out var thinLines, out var thickLines, out _, out _, out _, out _);
+
+        // 1. Векторная сетка и рамки бланка
+        DrawVectorLines(dc, thinLines, thinPen, thinPx, scale, dpiX, dpiY, snapToPixels);
+        DrawVectorLines(dc, thickLines, thickPen, thickPx, scale, dpiX, dpiY, snapToPixels);
+
+        if (vm is null)
+        {
+            for (int i = 0; i < tmpl.Labels.Count; i++)
+            {
+                var lb = tmpl.Labels[i];
+                DrawVectorText(dc, typeface, lb.Text, lb.X, lb.Y, lb.Size, lb.Rotated, scale, dpiX);
+            }
+            return;
+        }
+
+        // 2. Расчёт позиций текста и подчёркиваний заголовков разделов
+        var texts = new List<PlacedTextRun>(128);
+        var underlines = new List<VecLine>(8);
+        CollectDynamicContent(vm, sheetRows, sheetNumber, totalSheets, typeface, scale, dpiX, texts, underlines);
+
+        for (int i = 0; i < underlines.Count; i++)
+        {
+            var ul = underlines[i];
+            double yUl = snapToPixels ? SnapPixelCoord(ul.Y1 * scale, dpiY, ulPx) : ul.Y1 * scale;
+            dc.DrawLine(ulPen, new Point(ul.X1 * scale, yUl), new Point(ul.X2 * scale, yUl));
+        }
+
+        for (int i = 0; i < texts.Count; i++)
+        {
+            var run = texts[i];
+            DrawVectorText(dc, typeface, run.Text, run.XPt, run.YBasePt, run.SizePt, run.Rotated, scale, dpiX);
+        }
+    }
+
+    private static double SnapPixelCoord(double dip, double dpi, double pxWidth)
+    {
+        bool odd = ((int)Math.Round(pxWidth) % 2) != 0;
+        return odd ? (Math.Floor(dip * dpi) + 0.5) / dpi : Math.Round(dip * dpi) / dpi;
+    }
+
+    private static void DrawVectorLines(
+        DrawingContext dc,
+        List<VecLine> lines,
+        Pen pen,
+        double pxWidth,
+        double scale,
+        double dpiX,
+        double dpiY,
+        bool snapToPixels)
+    {
+        for (int i = 0; i < lines.Count; i++)
+        {
+            var ln = lines[i];
+            double x1 = ln.X1 * scale;
+            double y1 = ln.Y1 * scale;
+            double x2 = ln.X2 * scale;
+            double y2 = ln.Y2 * scale;
+
+            if (snapToPixels)
+            {
+                bool isHoriz = Math.Abs(ln.Y1 - ln.Y2) <= 0.15;
+                bool isVert = Math.Abs(ln.X1 - ln.X2) <= 0.15;
+                if (isHoriz)
+                {
+                    double sy = SnapPixelCoord((y1 + y2) * 0.5, dpiY, pxWidth);
+                    dc.DrawLine(pen, new Point(Math.Round(x1 * dpiX) / dpiX, sy), new Point(Math.Round(x2 * dpiX) / dpiX, sy));
+                    continue;
+                }
+                if (isVert)
+                {
+                    double sx = SnapPixelCoord((x1 + x2) * 0.5, dpiX, pxWidth);
+                    dc.DrawLine(pen, new Point(sx, Math.Round(y1 * dpiY) / dpiY), new Point(sx, Math.Round(y2 * dpiY) / dpiY));
+                    continue;
+                }
+            }
+
+            dc.DrawLine(pen, new Point(x1, y1), new Point(x2, y2));
+        }
+    }
+
+    private static void DrawVectorText(
+        DrawingContext dc,
+        Typeface typeface,
+        string text,
+        double xPt,
+        double yBasePt,
+        double sizePt,
+        bool rotated,
+        double scale,
+        double dpiX)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+
+        FormattedText ft = CreateText(text, typeface, sizePt, scale, dpiX);
+        double ox = xPt * scale;
+        double oy = yBasePt * scale;
+
+        if (rotated)
+        {
+            dc.PushTransform(new RotateTransform(-90.0, ox, oy));
+        }
+
+        dc.PushTransform(new SkewTransform(ItalicAngleDeg, 0.0, ox, oy));
+        dc.DrawText(ft, new Point(ox, oy - ft.Baseline));
+        dc.Pop();
+
+        if (rotated)
+        {
+            dc.Pop();
+        }
     }
 }

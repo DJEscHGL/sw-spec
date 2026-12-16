@@ -110,7 +110,8 @@ public static class SectionTypeExtensions
             return true;
         }
 
-        if (Enum.TryParse<SectionType>(normalized, ignoreCase: true, out var parsedEnum))
+        if (Enum.TryParse<SectionType>(normalized, ignoreCase: true, out var parsedEnum) &&
+            Enum.IsDefined(typeof(SectionType), parsedEnum))
         {
             section = parsedEnum;
             return true;

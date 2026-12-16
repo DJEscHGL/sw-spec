@@ -63,6 +63,9 @@ public partial class App : Application
     [DllImport("user32.dll")]
     private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
 
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int dwProcessId);
+
     [DllImport("kernel32.dll")]
     private static extern uint GetCurrentThreadId();
 
@@ -165,11 +168,11 @@ public partial class App : Application
         var existingHwnd = FindExistingAppWindow();
         if (existingHwnd != IntPtr.Zero)
         {
-            WriteIpcCommand(startup.Action, startup.TargetPath);
             if (!isSyncDrawingOnly)
             {
                 ActivateWindow(existingHwnd);
             }
+            WriteIpcCommand(startup.Action, startup.TargetPath);
             Shutdown(0);
             return;
         }
@@ -314,13 +317,15 @@ public partial class App : Application
     {
         try
         {
+            GetWindowThreadProcessId(hWnd, out uint targetPid);
+            if (targetPid != 0)
+            {
+                AllowSetForegroundWindow((int)targetPid);
+            }
+
             if (IsIconic(hWnd))
             {
-                ShowWindow(hWnd, 9); // SW_RESTORE только если окно свёрнуто
-            }
-            else
-            {
-                ShowWindow(hWnd, 5); // SW_SHOW сохраняет Maximized состояние
+                ShowWindow(hWnd, 9); // SW_RESTORE возвращает свёрнутое окно в его прежнее состояние (Normal/Maximized)
             }
             BringWindowToTop(hWnd);
             // Для корректного перевода фокуса из чужого окна временно прикрепляем поток ввода.

@@ -4,8 +4,8 @@
         xmlns:vm="clr-namespace:SWSpec.UI.ViewModels"
         xmlns:svc="clr-namespace:SWSpec.UI.Services"
         Title="{Binding [ConfigSelector.Title], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
-        Width="500" Height="460"
-        MinWidth="420" MinHeight="360"
+        Width="540" Height="540"
+        MinWidth="460" MinHeight="420"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         Icon="pack://application:,,,/SWSpec.UI;component/Assets/Icons/SWSpec.ico"
@@ -26,6 +26,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
@@ -80,6 +81,7 @@
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
 
                                     <CheckBox Grid.Column="0"
@@ -98,7 +100,25 @@
                                                    Visibility="{Binding Description, Converter={StaticResource StringToVis}}" />
                                     </StackPanel>
 
-                                    <Border Grid.Column="2"
+                                    <StackPanel Grid.Column="2"
+                                                Orientation="Horizontal"
+                                                VerticalAlignment="Center"
+                                                Margin="8,0"
+                                                Visibility="{Binding DataContext.IsGroupSpecification, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="-"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource Brush.Text.Muted}"
+                                                   Margin="0,0,3,0" />
+                                        <TextBox Text="{Binding Suffix, UpdateSourceTrigger=PropertyChanged}"
+                                                 Width="48" Height="26"
+                                                 Padding="4,2"
+                                                 HorizontalContentAlignment="Center"
+                                                 VerticalContentAlignment="Center"
+                                                 FontSize="12"
+                                                 ToolTip="{Binding [ConfigSelector.SuffixTip], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}" />
+                                    </StackPanel>
+
+                                    <Border Grid.Column="3"
                                             Background="{DynamicResource Brush.WinUI.SuccessSubtle}"
                                             BorderBrush="{DynamicResource Brush.Accent.Success}"
                                             BorderThickness="1"
@@ -119,11 +139,34 @@
             </ScrollViewer>
         </Border>
 
-        <!-- Summary Banner -->
+        <!-- Group Specification Variant Selector (ГОСТ 2.106 Вариант А / Вариант Б) -->
         <Border Grid.Row="3"
                 Style="{StaticResource Style.WinUI.Card}"
                 Padding="12,10"
-                Margin="0,12,0,16">
+                Margin="0,10,0,0"
+                Visibility="{Binding IsGroupSpecification, Converter={StaticResource BoolToVis}}">
+            <StackPanel>
+                <TextBlock Text="{Binding [ConfigSelector.GroupFormHeader], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.Text.Primary}"
+                           Margin="0,0,0,6" />
+                <RadioButton GroupName="GroupVariantChoice"
+                             IsChecked="{Binding IsVariantA, Mode=TwoWay}"
+                             Content="{Binding [ConfigSelector.VariantADesc], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                             Margin="0,2,0,4" />
+                <RadioButton GroupName="GroupVariantChoice"
+                             IsChecked="{Binding IsVariantB, Mode=TwoWay}"
+                             Content="{Binding [ConfigSelector.VariantBDesc], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                             Margin="0,2" />
+            </StackPanel>
+        </Border>
+
+        <!-- Summary Banner -->
+        <Border Grid.Row="4"
+                Style="{StaticResource Style.WinUI.Card}"
+                Padding="12,10"
+                Margin="0,10,0,14">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Path Data="{StaticResource Icon.NumberedList}"
                       Fill="{DynamicResource Brush.Accent}"
@@ -140,7 +183,7 @@
         </Border>
 
         <!-- Dialog Buttons -->
-        <StackPanel Grid.Row="4"
+        <StackPanel Grid.Row="5"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right">
             <Button Content="{Binding [ConfigSelector.Cancel], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"

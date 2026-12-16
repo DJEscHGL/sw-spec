@@ -28,11 +28,17 @@
         <KeyBinding Modifiers="Control" Key="O" Command="{Binding OpenCommand}" />
         <KeyBinding Modifiers="Control" Key="S" Command="{Binding SaveCommand}" />
         <KeyBinding Modifiers="Control+Shift" Key="S" Command="{Binding SaveAsCommand}" />
+        <KeyBinding Modifiers="Control" Key="P" Command="{Binding PrintCommand}" />
+        <KeyBinding Modifiers="Control" Key="F" Command="{Binding TableEditor.OpenSearchCommand}" />
         <KeyBinding Modifiers="Control" Key="Z" Command="{Binding TableEditor.UndoCommand}" />
         <KeyBinding Modifiers="Control" Key="Y" Command="{Binding TableEditor.RedoCommand}" />
         <KeyBinding Modifiers="Alt" Key="Up" Command="{Binding TableEditor.MoveRowUpCommand}" />
         <KeyBinding Modifiers="Alt" Key="Down" Command="{Binding TableEditor.MoveRowDownCommand}" />
         <KeyBinding Modifiers="Control" Key="D" Command="{Binding TableEditor.DuplicateRowCommand}" />
+        <KeyBinding Modifiers="Control" Key="T" Command="{Binding NewTabCommand}" />
+        <KeyBinding Modifiers="Control" Key="W" Command="{Binding CloseTabCommand}" />
+        <KeyBinding Modifiers="Control" Key="Tab" Command="{Binding NextTabCommand}" />
+        <KeyBinding Modifiers="Control+Shift" Key="Tab" Command="{Binding PrevTabCommand}" />
     </Window.InputBindings>
 
     <Window.Resources>
@@ -207,6 +213,8 @@
 
     <Grid>
         <Grid.RowDefinitions>
+            <!-- Open Specification Document Tabs (WinUI 3 TabView Strip) -->
+            <RowDefinition Height="Auto" />
             <!-- Top Icon-Only Command Toolbar -->
             <RowDefinition Height="Auto" />
             <!-- Update Notification Banner Bar -->
@@ -219,8 +227,145 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 1. Top WinUI 3 CommandBar Toolbar -->
+        <!-- 0. WinUI 3 Document Tab Strip -->
         <Border Grid.Row="0"
+                Background="{DynamicResource Brush.Window.Background}"
+                BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
+                BorderThickness="0,0,0,1"
+                Padding="10,6,10,0">
+            <DockPanel LastChildFill="False">
+                <ScrollViewer DockPanel.Dock="Left"
+                              HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Disabled">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
+                        <ItemsControl ItemsSource="{Binding Tabs}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border MinWidth="136"
+                                            MaxWidth="230"
+                                            Margin="0,0,4,0"
+                                            CornerRadius="6,6,0,0"
+                                            BorderThickness="1,1,1,0"
+                                            Cursor="Hand"
+                                            ToolTip="{Binding ToolTipText}"
+                                            MouseDown="OnDocumentTabMouseDown">
+                                        <Border.Style>
+                                            <Style TargetType="Border">
+                                                <Setter Property="Background" Value="{DynamicResource Brush.WinUI.ControlFill}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.WinUI.CardBorder}" />
+                                                <Setter Property="Opacity" Value="0.82" />
+                                                <Style.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource Brush.WinUI.SubtleFillHover}" />
+                                                        <Setter Property="Opacity" Value="0.96" />
+                                                    </Trigger>
+                                                    <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                        <Setter Property="Background" Value="{DynamicResource Brush.Toolbar.Background}" />
+                                                        <Setter Property="BorderBrush" Value="{DynamicResource Brush.WinUI.CardBorder}" />
+                                                        <Setter Property="Opacity" Value="1.0" />
+                                                        <Setter Property="Margin" Value="0,0,4,-1" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Border.Style>
+                                        <Grid>
+                                            <Border VerticalAlignment="Top"
+                                                    Height="2.5"
+                                                    CornerRadius="1.5"
+                                                    Margin="8,0,8,0"
+                                                    Background="{DynamicResource Brush.Accent}">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                            </Border>
+
+                                            <DockPanel Margin="10,7,6,6" LastChildFill="True">
+                                                <Button DockPanel.Dock="Right"
+                                                        Width="18" Height="18"
+                                                        Padding="0"
+                                                        Margin="6,0,0,0"
+                                                        VerticalAlignment="Center"
+                                                        Style="{StaticResource Style.IconToolbarButton}"
+                                                        ToolTip="{Binding [Tooltips.CloseTab], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                                                        Click="OnDocumentTabCloseClick">
+                                                    <Path Data="{StaticResource Icon.Close}"
+                                                          Fill="{DynamicResource Brush.Text.Secondary}"
+                                                          Width="8" Height="8"
+                                                          Stretch="Uniform" />
+                                                </Button>
+
+                                                <Ellipse DockPanel.Dock="Left"
+                                                         Width="6" Height="6"
+                                                         Margin="0,0,6,0"
+                                                         VerticalAlignment="Center"
+                                                         Fill="{DynamicResource Brush.Accent}">
+                                                    <Ellipse.Style>
+                                                        <Style TargetType="Ellipse">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsDirty}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Visible" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Ellipse.Style>
+                                                </Ellipse>
+
+                                                <TextBlock Text="{Binding Title}"
+                                                           FontSize="12"
+                                                           VerticalAlignment="Center"
+                                                           TextTrimming="CharacterEllipsis">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Secondary}" />
+                                                            <Setter Property="FontWeight" Value="Normal" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource Brush.Text.Primary}" />
+                                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </DockPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Button Style="{StaticResource Style.IconToolbarButton}"
+                                Width="28" Height="28"
+                                Margin="4,0,0,3"
+                                Command="{Binding NewTabCommand}"
+                                ToolTip="{Binding [Tooltips.NewTab], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
+                            <Path Data="M6,1 V11 M1,6 H11"
+                                  Width="11" Height="11"
+                                  Stroke="{DynamicResource Brush.Text.Primary}"
+                                  StrokeThickness="1.7"
+                                  StrokeStartLineCap="Round"
+                                  StrokeEndLineCap="Round" />
+                        </Button>
+                    </StackPanel>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- 1. Top WinUI 3 CommandBar Toolbar -->
+        <Border Grid.Row="1"
                 Background="{DynamicResource Brush.Toolbar.Background}"
                 BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
                 BorderThickness="0,0,0,1"
@@ -255,22 +400,6 @@
                                       Stroke="{DynamicResource Brush.Icon.Warning}" StrokeThickness="1.4" />
                             </Canvas>
                         </Viewbox>
-                    </Button>
-
-                    <Button x:Name="BtnRecentFiles"
-                            Style="{StaticResource Style.IconToolbarButton}"
-                            Width="18"
-                            Padding="0"
-                            Margin="-2,0,2,0"
-                            Click="OnRecentFilesButtonClick"
-                            ToolTip="{Binding [Tooltips.RecentFiles], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
-                        <Path Data="M2,4 L6,8 L10,4"
-                              Width="9" Height="5" Stretch="Uniform"
-                              Stroke="{DynamicResource Brush.Text.Secondary}"
-                              StrokeThickness="1.6"
-                              StrokeStartLineCap="Round"
-                              StrokeEndLineCap="Round"
-                              StrokeLineJoin="Round" />
                     </Button>
 
                     <Button Style="{StaticResource Style.IconToolbarButton}"
@@ -552,7 +681,7 @@
         </Border>
 
         <!-- 2. Update Notification InfoBar (WinUI 3 Pill Banner) -->
-        <Border Grid.Row="1"
+        <Border Grid.Row="2"
                 Visibility="{Binding IsUpdateBannerVisible, Converter={StaticResource BoolToVis}}"
                 Padding="10,8,10,0">
             <Border Style="{StaticResource Style.WinUI.Card}"
@@ -592,7 +721,7 @@
         </Border>
 
         <!-- 3. Central WinUI 3 Work Area: Layered Sidebar Cards + TabView Card -->
-        <Grid Grid.Row="2" Margin="10,8">
+        <Grid Grid.Row="3" Margin="10,8">
             <Grid.ColumnDefinitions>
                 <!-- Left Sidebar: Layered Cards -->
                 <ColumnDefinition Width="268" MinWidth="220" MaxWidth="420" />
@@ -690,27 +819,29 @@
                                 <Style TargetType="TreeViewItem" BasedOn="{StaticResource Style.ModernTreeViewItem}">
                                     <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
                                     <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+                                    <Setter Property="ToolTipService.InitialShowDelay" Value="260" />
+                                    <Setter Property="ToolTipService.ShowDuration" Value="15000" />
                                     <EventSetter Event="PreviewMouseRightButtonDown" Handler="OnTreeItemPreviewMouseRightButtonDown" />
+                                    <EventSetter Event="MouseEnter" Handler="OnTreeNodeMouseEnter" />
+                                    <EventSetter Event="ToolTipOpening" Handler="OnTreeNodeToolTipOpening" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsComponentNode}" Value="True">
+                                            <Setter Property="ToolTip" Value="{StaticResource TreeComponentPreviewToolTip}" />
+                                            <Setter Property="ContextMenu" Value="{StaticResource TreeComponentContextMenu}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
                                 </Style>
                             </TreeView.ItemContainerStyle>
                             <TreeView.ItemTemplate>
                                 <HierarchicalDataTemplate ItemsSource="{Binding Children}">
                                     <StackPanel Orientation="Horizontal"
                                                 Margin="2,1"
-                                                Background="Transparent"
-                                                MouseEnter="OnTreeNodeMouseEnter"
-                                                ToolTipService.InitialShowDelay="260"
-                                                ToolTipService.ShowDuration="15000"
-                                                ToolTipOpening="OnTreeNodeToolTipOpening">
+                                                Background="Transparent">
                                         <StackPanel.Style>
                                             <Style TargetType="StackPanel">
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding IsUnclassifiedGroup}" Value="True">
                                                         <Setter Property="ToolTip" Value="{Binding ToolTipText}" />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsComponentNode}" Value="True">
-                                                        <Setter Property="ToolTip" Value="{StaticResource TreeComponentPreviewToolTip}" />
-                                                        <Setter Property="ContextMenu" Value="{StaticResource TreeComponentContextMenu}" />
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
@@ -1018,7 +1149,7 @@
         </Grid>
 
         <!-- 3.5 CAD Operation Progress Bar -->
-        <Border Grid.Row="3"
+        <Border Grid.Row="4"
                 Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"
                 Background="{DynamicResource Brush.Surface.Background}"
                 BorderBrush="{DynamicResource Brush.Surface.Border}"
@@ -1048,7 +1179,7 @@
         </Border>
 
         <!-- 4. Bottom Status Bar -->
-        <Border Grid.Row="4"
+        <Border Grid.Row="5"
                 Background="{DynamicResource Brush.StatusBar.Background}"
                 BorderBrush="{DynamicResource Brush.Surface.Border}"
                 BorderThickness="0,1,0,0"

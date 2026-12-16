@@ -244,16 +244,8 @@ public sealed class SolidWorksRoutingMatrixCollector
     private static bool IsEnvelopeModel(IModelDoc2 model, string cfgName) =>
         IsChecked(GetPropertyByApply(model, cfgName, "Envelope", configFirst: true));
 
-    private static bool IsAllowedSection(IModelDoc2 model, string cfgName)
-    {
-        var rawSec = GetPropertyByApply(model, cfgName, "Раздел", configFirst: true);
-        if (string.IsNullOrWhiteSpace(rawSec))
-        {
-            rawSec = GetPropertyByApply(model, cfgName, "Section", configFirst: true);
-        }
-        var sec = NormalizeText(rawSec);
-        return sec is "детали" or "сборочные единицы" or "сборочные еденицы" or "parts" or "assembly units";
-    }
+    private static bool IsAllowedSection(IModelDoc2 model, string cfgName) =>
+        IsAllowedProductionSection(model, cfgName, out _);
 
     private static string BuildDisplayName(IModelDoc2 model, string cfgName)
     {

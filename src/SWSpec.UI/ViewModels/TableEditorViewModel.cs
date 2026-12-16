@@ -26,6 +26,7 @@ public class SpecificationRowViewModel : ViewModelBase
     private string _positionDirective = string.Empty;
     private bool _isPositionLocked;
     private bool _isRowLocked;
+    private bool _isManualWrap;
     private string _designation = string.Empty;
     private string _name = string.Empty;
     private string _quantity = string.Empty;
@@ -35,6 +36,9 @@ public class SpecificationRowViewModel : ViewModelBase
     private string _cadFilePath = string.Empty;
     private string _cadConfiguration = string.Empty;
     private string _wrapBreaksRaw = string.Empty;
+    private string _groupKey = string.Empty;
+    private string? _executionSuffix;
+    private Dictionary<string, string> _configurationQuantities = new(StringComparer.OrdinalIgnoreCase);
     private bool _isModified;
     private bool _isSelected;
     private bool _isSolidWorksLinked;
@@ -109,6 +113,12 @@ public class SpecificationRowViewModel : ViewModelBase
         set => SetField(ref _isRowLocked, value, OnCellMutated);
     }
 
+    public bool IsManualWrap
+    {
+        get => _isManualWrap;
+        set => SetField(ref _isManualWrap, value, OnCellMutated);
+    }
+
     public string Designation
     {
         get => _designation;
@@ -158,6 +168,33 @@ public class SpecificationRowViewModel : ViewModelBase
     public string CadFilePath { get => _cadFilePath; set => SetField(ref _cadFilePath, value); }
     public string CadConfiguration { get => _cadConfiguration; set => SetField(ref _cadConfiguration, value); }
     public string WrapBreaksRaw { get => _wrapBreaksRaw; set => SetField(ref _wrapBreaksRaw, value); }
+    public string GroupKey { get => _groupKey; set => SetField(ref _groupKey, value); }
+    public string? ExecutionSuffix { get => _executionSuffix; set => SetField(ref _executionSuffix, value); }
+
+    /// <summary>Количества по колонкам исполнений для групповой спецификации (Вариант Б/Г).</summary>
+    public Dictionary<string, string> ConfigurationQuantities => _configurationQuantities;
+
+    /// <summary>Индексатор для двусторонней привязки динамических колонок исполнений в DataGrid (<c>[colHeader]</c>).</summary>
+    public string this[string configKey]
+    {
+        get => !string.IsNullOrEmpty(configKey) && _configurationQuantities.TryGetValue(configKey, out var val)
+            ? val
+            : string.Empty;
+        set
+        {
+            if (string.IsNullOrEmpty(configKey)) return;
+            var normalized = value ?? string.Empty;
+            if (_configurationQuantities.TryGetValue(configKey, out var existing) &&
+                string.Equals(existing, normalized, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            _configurationQuantities[configKey] = normalized;
+            OnPropertyChanged("Item[]");
+            OnCellMutated();
+        }
+    }
 
     public bool IsSectionHeader
     {
@@ -195,6 +232,7 @@ public class SpecificationRowViewModel : ViewModelBase
         _positionDirective  = _positionDirective,
         _isPositionLocked   = _isPositionLocked,
         _isRowLocked        = _isRowLocked,
+        _isManualWrap       = _isManualWrap,
         _designation        = _designation,
         _name               = _name,
         _quantity           = _quantity,
@@ -204,6 +242,9 @@ public class SpecificationRowViewModel : ViewModelBase
         _cadFilePath        = _cadFilePath,
         _cadConfiguration   = _cadConfiguration,
         _wrapBreaksRaw      = _wrapBreaksRaw,
+        _groupKey           = _groupKey,
+        _executionSuffix    = _executionSuffix,
+        _configurationQuantities = new Dictionary<string, string>(_configurationQuantities, StringComparer.OrdinalIgnoreCase),
         _isModified         = _isModified,
         _isSolidWorksLinked = _isSolidWorksLinked,
         _rowNumber          = _rowNumber
@@ -227,6 +268,7 @@ public class SpecificationRowViewModel : ViewModelBase
             PositionDirective  = PositionDirective,
             IsPositionLocked   = IsPositionLocked,
             IsRowLocked        = IsRowLocked,
+            IsManualWrap       = IsManualWrap,
             Designation        = Designation,
             Name               = Name,
             Quantity           = Quantity,
@@ -236,6 +278,9 @@ public class SpecificationRowViewModel : ViewModelBase
             CadFilePath        = CadFilePath,
             CadConfiguration   = CadConfiguration,
             WrapBreaksRaw      = WrapBreaksRaw,
+            GroupKey           = GroupKey,
+            ExecutionSuffix    = ExecutionSuffix,
+            ConfigurationQuantities = new Dictionary<string, string>(_configurationQuantities, StringComparer.OrdinalIgnoreCase),
             IsModified         = IsModified,
             IsSolidWorksLinked = IsSolidWorksLinked
         };
@@ -256,6 +301,7 @@ public class SpecificationRowViewModel : ViewModelBase
             _positionDirective  = row.PositionDirective ?? string.Empty,
             _isPositionLocked   = row.IsPositionLocked,
             _isRowLocked        = row.IsRowLocked,
+            _isManualWrap       = row.IsManualWrap,
             _designation        = row.Designation ?? string.Empty,
             _name               = row.Name ?? string.Empty,
             _quantity           = row.Quantity ?? string.Empty,
@@ -264,6 +310,9 @@ public class SpecificationRowViewModel : ViewModelBase
             _cadFilePath        = row.CadFilePath ?? string.Empty,
             _cadConfiguration   = row.CadConfiguration ?? string.Empty,
             _wrapBreaksRaw      = row.WrapBreaksRaw ?? string.Empty,
+            _groupKey           = row.GroupKey ?? string.Empty,
+            _executionSuffix    = row.ExecutionSuffix,
+            _configurationQuantities = new Dictionary<string, string>(row.ConfigurationQuantities, StringComparer.OrdinalIgnoreCase),
             _isModified         = row.IsModified,
             _isSolidWorksLinked = row.IsSolidWorksLinked,
             _rowNumber          = row.RowIndex
@@ -361,34 +410,61 @@ public class TableEditorViewModel : ViewModelBase
     private int _selectedIndex = -1;
     private bool _isCellEditing;
     private bool _suppressCellNotifications;
+    private bool _isSearchOpen;
+    private string _searchQuery = string.Empty;
+    private int _currentSearchMatchIndex = -1;
+    private List<SpecificationRowViewModel> _searchMatches = new();
 
     public TableEditorViewModel()
     {
         Rows = new ObservableCollection<SpecificationRowViewModel>();
 
-        InsertRowCommand          = new RelayCommand(InsertRow);
-        DeleteRowCommand          = new RelayCommand(DeleteSelectedRow, () => SelectedRow != null);
-        DuplicateRowCommand       = new RelayCommand(DuplicateSelectedRow, () => SelectedRow != null);
-        MoveRowUpCommand          = new RelayCommand(MoveSelectedRowUp, CanMoveRowUp);
-        MoveRowDownCommand        = new RelayCommand(MoveSelectedRowDown, CanMoveRowDown);
-        AddSectionHeaderCommand    = new RelayCommand(AddSectionHeaderByParameter);
-        AddBlankRowCommand         = new RelayCommand(AddBlankRow);
-        AddReserveRowCommand       = new RelayCommand(AddReserveRow);
-        ToggleRowLockCommand       = new RelayCommand(ToggleRowLock);
-        TogglePositionLockCommand  = new RelayCommand(TogglePositionLockOnSelectedRow, () => SelectedRow != null && SelectedRow.Kind == RowKind.Component);
-        OpenSelectedModelCommand   = new RelayCommand(OpenSelectedModel, CanOpenSelectedCadFile);
-        OpenSelectedDrawingCommand = new RelayCommand(OpenSelectedDrawing, CanOpenSelectedCadFile);
-        RevealSelectedFileCommand  = new RelayCommand(RevealSelectedFile, CanOpenSelectedCadFile);
-        SortAllSectionsCommand     = new RelayCommand(SortAllSections);
-        WrapLongLinesCommand       = new RelayCommand(WrapLongLines);
-        RenumberCommand            = new RelayCommand(RenumberPositions);
-        FormatSpecificationCommand = new RelayCommand(FormatSpecification);
-        UndoCommand               = new RelayCommand(Undo, () => CanUndo);
-        RedoCommand               = new RelayCommand(Redo, () => CanRedo);
-        ClearAllCommand           = new RelayCommand(ClearAllRows);
+        InsertRowCommand                = new RelayCommand(InsertRow);
+        InsertManualBreakCommand        = new RelayCommand(InsertManualBreakRow, CanInsertManualBreak);
+        DeleteRowCommand                = new RelayCommand(DeleteSelectedRow, HasAnySelectedRow);
+        DuplicateRowCommand             = new RelayCommand(DuplicateSelectedRow, () => SelectedRow != null);
+        MoveRowUpCommand                = new RelayCommand(MoveSelectedRowUp, CanMoveRowUp);
+        MoveRowDownCommand              = new RelayCommand(MoveSelectedRowDown, CanMoveRowDown);
+        AddSectionHeaderCommand         = new RelayCommand(AddSectionHeaderByParameter);
+        MoveSelectedToSectionCommand    = new RelayCommand(MoveSelectedRowsToSectionByParameter, _ => HasAnySelectedRow());
+        AddBlankRowCommand              = new RelayCommand(AddBlankRow);
+        AddReserveRowCommand            = new RelayCommand(AddReserveRow);
+        ToggleRowLockCommand            = new RelayCommand(ToggleRowLock);
+        TogglePositionLockCommand       = new RelayCommand(TogglePositionLockOnSelectedRow, CanTogglePositionLock);
+        CopyRowsCommand                 = new RelayCommand(CopySelectedRowsToClipboard, HasAnySelectedRow);
+        PasteRowsCommand                = new RelayCommand(PasteRowsFromClipboard);
+        OpenSearchCommand               = new RelayCommand(OpenSearch);
+        CloseSearchCommand              = new RelayCommand(CloseSearch);
+        FindNextCommand                 = new RelayCommand(FindNextMatch, () => _searchMatches.Count > 0);
+        FindPrevCommand                 = new RelayCommand(FindPreviousMatch, () => _searchMatches.Count > 0);
+        OpenSelectedModelCommand        = new RelayCommand(OpenSelectedModel, CanOpenSelectedCadFile);
+        OpenSelectedDrawingCommand      = new RelayCommand(OpenSelectedDrawing, CanOpenSelectedCadFile);
+        RevealSelectedFileCommand       = new RelayCommand(RevealSelectedFile, CanOpenSelectedCadFile);
+        SortAllSectionsCommand          = new RelayCommand(SortAllSections);
+        WrapLongLinesCommand            = new RelayCommand(WrapLongLines);
+        RenumberCommand                 = new RelayCommand(RenumberPositions);
+        FormatSpecificationCommand      = new RelayCommand(FormatSpecification);
+        UndoCommand                     = new RelayCommand(Undo, () => CanUndo);
+        RedoCommand                     = new RelayCommand(Redo, () => CanRedo);
+        ClearAllCommand                 = new RelayCommand(ClearAllRows);
     }
 
     public event EventHandler? RowsChanged;
+    public event EventHandler? ExecutionConfigurationsChanged;
+    public event Action<SpecificationRowViewModel>? ScrollToRowRequested;
+    public event Action<SpecificationRowViewModel, string>? EditCellRequested;
+
+    public SpecificationFormType FormType { get; private set; } = SpecificationFormType.Single;
+    public IReadOnlyList<ConfigurationData> ExecutionConfigurations { get; private set; } = Array.Empty<ConfigurationData>();
+
+    /// <summary>Устанавливает форму спецификации и список исполнений для отображения колонок Варианта Б.</summary>
+    public void SetGroupConfigurationMode(SpecificationFormType formType, IReadOnlyList<ConfigurationData>? configurations)
+    {
+        FormType = formType;
+        ExecutionConfigurations = configurations?.Where(c => c.IncludeInSpecification).ToList()
+            ?? (IReadOnlyList<ConfigurationData>)Array.Empty<ConfigurationData>();
+        ExecutionConfigurationsChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     public ObservableCollection<SpecificationRowViewModel> Rows { get; }
 
@@ -462,20 +538,80 @@ public class TableEditorViewModel : ViewModelBase
     /// <summary>
     /// Уведомляет UI об обновлении локализованной информации о выбранной строке.
     /// </summary>
-    public void RefreshLanguage() => OnPropertyChanged(nameof(SelectedPositionInfo));
+    public void RefreshLanguage()
+    {
+        OnPropertyChanged(nameof(SelectedPositionInfo));
+        OnPropertyChanged(nameof(SearchResultText));
+    }
 
     public int TotalRowsCount => Rows.Count;
 
+    public bool IsSearchOpen
+    {
+        get => _isSearchOpen;
+        set
+        {
+            if (SetField(ref _isSearchOpen, value))
+            {
+                if (!value)
+                {
+                    SearchQuery = string.Empty;
+                }
+            }
+        }
+    }
+
+    public string SearchQuery
+    {
+        get => _searchQuery;
+        set
+        {
+            if (SetField(ref _searchQuery, value))
+            {
+                UpdateSearchMatches(scrollToFirst: true);
+            }
+        }
+    }
+
+    public string SearchResultText
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(SearchQuery))
+            {
+                return string.Empty;
+            }
+
+            if (_searchMatches.Count == 0)
+            {
+                var loc = LocalizationManager.Instance;
+                return loc.GetString("Search.NoMatches", loc.IsRussian ? "Не найдено" : "No matches");
+            }
+
+            return $"{_currentSearchMatchIndex + 1} / {_searchMatches.Count}";
+        }
+    }
+
+    public bool HasSearchMatches => _searchMatches.Count > 0;
+
     public ICommand InsertRowCommand { get; }
+    public ICommand InsertManualBreakCommand { get; }
     public ICommand DeleteRowCommand { get; }
     public ICommand DuplicateRowCommand { get; }
     public ICommand MoveRowUpCommand { get; }
     public ICommand MoveRowDownCommand { get; }
     public ICommand AddSectionHeaderCommand { get; }
+    public ICommand MoveSelectedToSectionCommand { get; }
     public ICommand AddBlankRowCommand { get; }
     public ICommand AddReserveRowCommand { get; }
     public ICommand ToggleRowLockCommand { get; }
     public ICommand TogglePositionLockCommand { get; }
+    public ICommand CopyRowsCommand { get; }
+    public ICommand PasteRowsCommand { get; }
+    public ICommand OpenSearchCommand { get; }
+    public ICommand CloseSearchCommand { get; }
+    public ICommand FindNextCommand { get; }
+    public ICommand FindPrevCommand { get; }
     public ICommand OpenSelectedModelCommand { get; }
     public ICommand OpenSelectedDrawingCommand { get; }
     public ICommand RevealSelectedFileCommand { get; }
@@ -494,7 +630,31 @@ public class TableEditorViewModel : ViewModelBase
     public void UpdateSelectedRows(IEnumerable<SpecificationRowViewModel> selectedRows)
     {
         SelectedRows = selectedRows?.ToList() ?? new List<SpecificationRowViewModel>();
+        RaiseCommandStates();
     }
+
+    private IReadOnlyList<SpecificationRowViewModel> GetEffectiveSelectedRows()
+    {
+        if (SelectedRows.Count > 0)
+        {
+            var selectedSet = new HashSet<SpecificationRowViewModel>(SelectedRows);
+            var ordered = Rows.Where(selectedSet.Contains).ToList();
+            if (ordered.Count > 0)
+            {
+                return ordered;
+            }
+        }
+
+        return SelectedRow != null ? new[] { SelectedRow } : Array.Empty<SpecificationRowViewModel>();
+    }
+
+    private bool HasAnySelectedRow() => SelectedRow != null || SelectedRows.Count > 0;
+
+    private bool CanTogglePositionLock() =>
+        GetEffectiveSelectedRows().Any(r => r.Kind == RowKind.Component);
+
+    private bool CanInsertManualBreak() =>
+        SelectedRow != null && SelectedRow.Kind is RowKind.Component or RowKind.WrappedContinuation;
 
     /// <summary>Пакетно записывает значения «Обозначение» и «Наименование» в указанные строки за один шаг Undo.</summary>
     public void ApplyFileNamePropertiesToRows(IEnumerable<(SpecificationRowViewModel Row, string Designation, string Name)> updates)
@@ -578,17 +738,116 @@ public class TableEditorViewModel : ViewModelBase
         InsertAtSelected(copy);
     }
 
-    /// <summary>Удаляет выделенную строку таблицы.</summary>
+    /// <summary>Удаляет выделенную строку или пакет выделенных строк таблицы.</summary>
     public void DeleteSelectedRow()
     {
-        if (SelectedRow == null) return;
+        var targets = GetEffectiveSelectedRows();
+        if (targets.Count == 0) return;
         PushUndoSnapshot();
 
-        int index = Rows.IndexOf(SelectedRow);
-        DetachRow(SelectedRow);
-        Rows.Remove(SelectedRow);
+        int firstIndex = Rows.IndexOf(targets[0]);
+        foreach (var target in targets)
+        {
+            DetachRow(target);
+            Rows.Remove(target);
+        }
 
-        SelectedRow = Rows.Count > 0 ? Rows[Math.Min(index, Rows.Count - 1)] : null;
+        SelectedRows = Array.Empty<SpecificationRowViewModel>();
+        SelectedRow = Rows.Count > 0 ? Rows[Math.Clamp(firstIndex, 0, Rows.Count - 1)] : null;
+        NotifyRowsChanged();
+    }
+
+    /// <summary>Вставляет строку ручного переноса (<see cref="RowKind.WrappedContinuation"/>) ниже текущей строки.</summary>
+    public void InsertManualBreakRow()
+    {
+        if (SelectedRow == null || SelectedRow.Kind is not (RowKind.Component or RowKind.WrappedContinuation))
+        {
+            return;
+        }
+
+        PushUndoSnapshot();
+        var cont = new SpecificationRowViewModel
+        {
+            Kind = RowKind.WrappedContinuation,
+            SectionType = SelectedRow.SectionType,
+            Section = SelectedRow.Section,
+            IsManualWrap = true,
+            IsModified = true
+        };
+        InsertAtSelected(cont);
+        EditCellRequested?.Invoke(cont, nameof(SpecificationRowViewModel.Name));
+    }
+
+    /// <summary>
+    /// Разделяет текст редактируемой ячейки по позиции каретки на текущую строку и новую строку ручного переноса.
+    /// </summary>
+    public void SplitCellToManualContinuation(
+        SpecificationRowViewModel row,
+        string? columnBindingPath,
+        string? fullText,
+        int caretIndex)
+    {
+        if (row.Kind is not (RowKind.Component or RowKind.WrappedContinuation))
+        {
+            return;
+        }
+
+        var text = fullText ?? string.Empty;
+        var safeCaret = Math.Clamp(caretIndex, 0, text.Length);
+        var leftText = text[..safeCaret].TrimEnd();
+        var rightText = text[safeCaret..].TrimStart();
+
+        PushUndoSnapshot();
+        _suppressCellNotifications = true;
+        try
+        {
+            switch (columnBindingPath)
+            {
+                case nameof(SpecificationRowViewModel.Designation):
+                    row.Designation = leftText;
+                    break;
+                case nameof(SpecificationRowViewModel.Note):
+                    row.Note = leftText;
+                    break;
+                default:
+                    row.Name = leftText;
+                    break;
+            }
+            row.IsModified = true;
+        }
+        finally
+        {
+            _suppressCellNotifications = false;
+        }
+
+        var cont = new SpecificationRowViewModel
+        {
+            Kind = RowKind.WrappedContinuation,
+            SectionType = row.SectionType,
+            Section = row.Section,
+            IsManualWrap = true,
+            IsModified = true
+        };
+
+        switch (columnBindingPath)
+        {
+            case nameof(SpecificationRowViewModel.Designation):
+                cont.Designation = rightText;
+                break;
+            case nameof(SpecificationRowViewModel.Note):
+                cont.Note = rightText;
+                break;
+            default:
+                cont.Name = rightText;
+                break;
+        }
+
+        AttachRow(cont);
+        int idx = Rows.IndexOf(row);
+        int insertIndex = idx >= 0 ? idx + 1 : Rows.Count;
+        Rows.Insert(insertIndex, cont);
+        SelectedRow = cont;
+        RecomputeRowSections();
         NotifyRowsChanged();
     }
 
@@ -628,6 +887,84 @@ public class TableEditorViewModel : ViewModelBase
 
         var header = SpecificationRowViewModel.CreateHeader(secType);
         InsertAtSelected(header);
+    }
+
+    /// <summary>Перемещает выделенные строки в указанный раздел ЕСКД (создавая заголовок раздела при необходимости).</summary>
+    public void MoveSelectedRowsToSectionByParameter(object? parameter)
+    {
+        var secType = parameter switch
+        {
+            SectionType st => st,
+            string s when SectionTypeExtensions.TryParseSection(s, out var parsed) => parsed,
+            _ => SectionType.Parts
+        };
+        MoveSelectedRowsToSection(secType);
+    }
+
+    /// <summary>Пакетно переносит выделенные строки в указанный раздел ЕСКД за один шаг Undo.</summary>
+    public void MoveSelectedRowsToSection(SectionType targetSection)
+    {
+        var targets = GetEffectiveSelectedRows()
+            .Where(r => !r.IsSectionHeader)
+            .ToList();
+        if (targets.Count == 0) return;
+
+        PushUndoSnapshot();
+        RecomputeRowSections();
+
+        foreach (var row in targets)
+        {
+            Rows.Remove(row);
+        }
+
+        int headerIdx = -1;
+        for (int i = 0; i < Rows.Count; i++)
+        {
+            if (Rows[i].IsSectionHeader && Rows[i].SectionType == targetSection)
+            {
+                headerIdx = i;
+                break;
+            }
+        }
+
+        if (headerIdx < 0)
+        {
+            var insertHeaderIdx = Rows.Count;
+            for (int i = 0; i < Rows.Count; i++)
+            {
+                if (Rows[i].IsSectionHeader && (int)Rows[i].SectionType > (int)targetSection)
+                {
+                    insertHeaderIdx = i;
+                    break;
+                }
+            }
+
+            var header = SpecificationRowViewModel.CreateHeader(targetSection);
+            AttachRow(header);
+            Rows.Insert(insertHeaderIdx, header);
+            headerIdx = insertHeaderIdx;
+        }
+
+        int insertIdx = headerIdx + 1;
+        while (insertIdx < Rows.Count && !Rows[insertIdx].IsSectionHeader)
+        {
+            insertIdx++;
+        }
+
+        while (insertIdx > headerIdx + 1 && Rows[insertIdx - 1].Kind == RowKind.Blank)
+        {
+            insertIdx--;
+        }
+
+        foreach (var row in targets)
+        {
+            row.SectionType = targetSection;
+            row.IsModified = true;
+            Rows.Insert(insertIdx++, row);
+        }
+
+        SelectedRow = targets[0];
+        NotifyRowsChanged();
     }
 
     /// <summary>
@@ -735,23 +1072,40 @@ public class TableEditorViewModel : ViewModelBase
         InsertAtSelected(reserve);
     }
 
-    /// <summary>Переключает защиту строки замком (<c>IsRowLocked</c>) от автоочистки и автонумерации.</summary>
+    /// <summary>Переключает защиту строки замком (<c>IsRowLocked</c>) для выбранной строки или группы выделенных строк.</summary>
     public void ToggleRowLock(object? parameter)
     {
-        var target = parameter as SpecificationRowViewModel ?? SelectedRow;
-        if (target == null) return;
+        var targets = parameter is SpecificationRowViewModel explicitRow
+            ? new[] { explicitRow }
+            : GetEffectiveSelectedRows();
+        if (targets.Count == 0) return;
+
         PushUndoSnapshot();
-        target.IsRowLocked = !target.IsRowLocked;
+        bool lockTarget = targets.Any(r => !r.IsRowLocked);
+        foreach (var row in targets)
+        {
+            row.IsRowLocked = lockTarget;
+        }
+
         OnPropertyChanged(nameof(SelectedPositionInfo));
         NotifyRowsChanged();
     }
 
-    /// <summary>Переключает фиксацию номера позиции для выделенной строки компонента.</summary>
+    /// <summary>Переключает фиксацию номера позиции для выбранной строки или группы выделенных компонентов.</summary>
     public void TogglePositionLockOnSelectedRow()
     {
-        if (SelectedRow == null || SelectedRow.Kind != RowKind.Component) return;
+        var targets = GetEffectiveSelectedRows()
+            .Where(r => r.Kind == RowKind.Component)
+            .ToList();
+        if (targets.Count == 0) return;
+
         PushUndoSnapshot();
-        SelectedRow.IsPositionLocked = !SelectedRow.IsPositionLocked;
+        bool lockTarget = targets.Any(r => !r.IsPositionLocked);
+        foreach (var row in targets)
+        {
+            row.IsPositionLocked = lockTarget;
+        }
+
         OnPropertyChanged(nameof(SelectedPositionInfo));
         NotifyRowsChanged();
     }
@@ -803,9 +1157,10 @@ public class TableEditorViewModel : ViewModelBase
         RenumberRowsCore(sorted);
 
         var coreAfterNum = sorted.Select(r => r.ToCoreRow()).ToList();
-        var expanded = _formattingSettings.AutoWrapText
-            ? _wrappingService.ExpandWrappedRows(coreAfterNum, _blankDimensions)
-            : coreAfterNum;
+        var expanded = _wrappingService.ExpandWrappedRows(
+            coreAfterNum,
+            _blankDimensions,
+            manualBreaksOnly: !_formattingSettings.AutoWrapText);
         ReplaceAllRows(expanded.Select(SpecificationRowViewModel.FromCoreRow).ToList());
     }
 
@@ -841,10 +1196,23 @@ public class TableEditorViewModel : ViewModelBase
         NotifyRowsChanged();
     }
 
-    private static string JoinTrimmedSegment(string existing, string continuation) =>
-        string.IsNullOrWhiteSpace(existing)
-            ? continuation.Trim()
-            : $"{existing.Trim()} {continuation.Trim()}";
+    private static string JoinTrimmedSegment(string existing, string continuation, bool manualBreak = false)
+    {
+        var trimmedCont = continuation.Trim();
+        if (string.IsNullOrWhiteSpace(existing))
+        {
+            return trimmedCont;
+        }
+
+        if (string.IsNullOrWhiteSpace(trimmedCont))
+        {
+            return existing.Trim();
+        }
+
+        return manualBreak
+            ? $"{existing.Trim()} | {trimmedCont}"
+            : $"{existing.Trim()} {trimmedCont}";
+    }
 
     private static List<SpecificationRowViewModel> CollapseWrappedContinuations(IEnumerable<SpecificationRowViewModel> sourceRows)
     {
@@ -854,19 +1222,20 @@ public class TableEditorViewModel : ViewModelBase
             if (row.Kind == RowKind.WrappedContinuation && result.Count > 0 && result[^1].Kind == RowKind.Component)
             {
                 var parent = result[^1];
+                var manual = row.IsManualWrap;
                 if (!string.IsNullOrWhiteSpace(row.Designation))
                 {
-                    parent.Designation = JoinTrimmedSegment(parent.Designation, row.Designation);
+                    parent.Designation = JoinTrimmedSegment(parent.Designation, row.Designation, manual);
                 }
 
                 if (!string.IsNullOrWhiteSpace(row.Name))
                 {
-                    parent.Name = JoinTrimmedSegment(parent.Name, row.Name);
+                    parent.Name = JoinTrimmedSegment(parent.Name, row.Name, manual);
                 }
 
                 if (!string.IsNullOrWhiteSpace(row.Note))
                 {
-                    parent.Note = JoinTrimmedSegment(parent.Note, row.Note);
+                    parent.Note = JoinTrimmedSegment(parent.Note, row.Note, manual);
                 }
             }
             else
@@ -876,6 +1245,190 @@ public class TableEditorViewModel : ViewModelBase
         }
 
         return result;
+    }
+
+    /// <summary>Открывает панель быстрого поиска по таблице (<c>Ctrl+F</c>).</summary>
+    public void OpenSearch()
+    {
+        IsSearchOpen = true;
+        UpdateSearchMatches(scrollToFirst: true);
+    }
+
+    /// <summary>Закрывает панель быстрого поиска.</summary>
+    public void CloseSearch()
+    {
+        IsSearchOpen = false;
+    }
+
+    /// <summary>Переходит к следующему найденному совпадению (<c>F3</c>).</summary>
+    public void FindNextMatch()
+    {
+        if (_searchMatches.Count == 0) return;
+        _currentSearchMatchIndex = (_currentSearchMatchIndex + 1) % _searchMatches.Count;
+        FocusCurrentSearchMatch();
+    }
+
+    /// <summary>Переходит к предыдущему найденному совпадению (<c>Shift+F3</c>).</summary>
+    public void FindPreviousMatch()
+    {
+        if (_searchMatches.Count == 0) return;
+        _currentSearchMatchIndex = (_currentSearchMatchIndex - 1 + _searchMatches.Count) % _searchMatches.Count;
+        FocusCurrentSearchMatch();
+    }
+
+    private void UpdateSearchMatches(bool scrollToFirst)
+    {
+        var q = (SearchQuery ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(q))
+        {
+            _searchMatches = new List<SpecificationRowViewModel>();
+            _currentSearchMatchIndex = -1;
+        }
+        else
+        {
+            _searchMatches = Rows
+                .Where(r => RowMatchesQuery(r, q))
+                .ToList();
+            _currentSearchMatchIndex = _searchMatches.Count > 0 ? 0 : -1;
+        }
+
+        OnPropertyChanged(nameof(SearchResultText));
+        OnPropertyChanged(nameof(HasSearchMatches));
+        (FindNextCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (FindPrevCommand as RelayCommand)?.RaiseCanExecuteChanged();
+
+        if (scrollToFirst && _currentSearchMatchIndex >= 0)
+        {
+            FocusCurrentSearchMatch();
+        }
+    }
+
+    private void FocusCurrentSearchMatch()
+    {
+        if (_currentSearchMatchIndex < 0 || _currentSearchMatchIndex >= _searchMatches.Count)
+        {
+            return;
+        }
+
+        var row = _searchMatches[_currentSearchMatchIndex];
+        SelectedRow = row;
+        ScrollToRowRequested?.Invoke(row);
+        OnPropertyChanged(nameof(SearchResultText));
+    }
+
+    private static bool RowMatchesQuery(SpecificationRowViewModel row, string query) =>
+        row.Position.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || row.Designation.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || row.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || row.Note.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || row.Format.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || row.Zone.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || row.Quantity.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Копирует выделенные строки таблицы в буфер обмена в формате TSV.</summary>
+    public void CopySelectedRowsToClipboard()
+    {
+        var targets = GetEffectiveSelectedRows();
+        if (targets.Count == 0) return;
+
+        var text = SerializeRowsToClipboardText(targets);
+        try
+        {
+            System.Windows.Clipboard.SetText(text);
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Warn(nameof(TableEditorViewModel), "Не удалось записать строки в буфер обмена.", ex);
+        }
+    }
+
+    /// <summary>Вставляет строки из буфера обмена (включая таблицы из Excel/TSV).</summary>
+    public void PasteRowsFromClipboard()
+    {
+        string text;
+        try
+        {
+            if (!System.Windows.Clipboard.ContainsText()) return;
+            text = System.Windows.Clipboard.GetText();
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Warn(nameof(TableEditorViewModel), "Не удалось прочитать буфер обмена.", ex);
+            return;
+        }
+
+        PasteRowsFromText(text);
+    }
+
+    /// <summary>Форматирует список строк в табулированный текст TSV для буфера обмена.</summary>
+    public static string SerializeRowsToClipboardText(IEnumerable<SpecificationRowViewModel> rows)
+    {
+        var lines = new List<string>();
+        foreach (var row in rows)
+        {
+            lines.Add(string.Join('\t',
+                row.Format ?? string.Empty,
+                row.Zone ?? string.Empty,
+                row.Position ?? string.Empty,
+                row.Designation ?? string.Empty,
+                row.Name ?? string.Empty,
+                row.Quantity ?? string.Empty,
+                row.Note ?? string.Empty));
+        }
+
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    /// <summary>Разбирает TSV-текст из буфера обмена (или Excel) в строки спецификации.</summary>
+    public static List<SpecificationRowViewModel> ParseRowsFromClipboardText(string? text, SectionType defaultSection)
+    {
+        var parsed = new List<SpecificationRowViewModel>();
+        if (string.IsNullOrWhiteSpace(text)) return parsed;
+
+        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        foreach (var rawLine in lines)
+        {
+            if (string.IsNullOrWhiteSpace(rawLine)) continue;
+            var cols = rawLine.Split('\t');
+            var row = cols.Length switch
+            {
+                >= 7 => SpecificationRowViewModel.CreateRow(cols[0].Trim(), cols[1].Trim(), cols[2].Trim(), cols[3].Trim(), cols[4].Trim(), cols[5].Trim(), cols[6].Trim(), defaultSection.GetRussianTitle()),
+                >= 4 => SpecificationRowViewModel.CreateRow(string.Empty, string.Empty, string.Empty, cols[0].Trim(), cols[1].Trim(), cols[2].Trim(), cols[3].Trim(), defaultSection.GetRussianTitle()),
+                3    => SpecificationRowViewModel.CreateRow(string.Empty, string.Empty, string.Empty, cols[0].Trim(), cols[1].Trim(), cols[2].Trim(), string.Empty, defaultSection.GetRussianTitle()),
+                2    => SpecificationRowViewModel.CreateRow(string.Empty, string.Empty, string.Empty, cols[0].Trim(), cols[1].Trim(), "1", string.Empty, defaultSection.GetRussianTitle()),
+                _    => SpecificationRowViewModel.CreateRow(string.Empty, string.Empty, string.Empty, string.Empty, cols[0].Trim(), "1", string.Empty, defaultSection.GetRussianTitle())
+            };
+            row.IsModified = true;
+            parsed.Add(row);
+        }
+
+        return parsed;
+    }
+
+    /// <summary>Вставляет разобранные из текста строки после текущей выделенной строки за один шаг Undo.</summary>
+    public int PasteRowsFromText(string? text)
+    {
+        var activeSection = ResolveActiveSection();
+        var newRows = ParseRowsFromClipboardText(text, activeSection);
+        if (newRows.Count == 0) return 0;
+
+        PushUndoSnapshot();
+        int insertIndex = SelectedRow != null ? Rows.IndexOf(SelectedRow) + 1 : Rows.Count;
+        if (insertIndex < 0 || insertIndex > Rows.Count)
+        {
+            insertIndex = Rows.Count;
+        }
+
+        foreach (var row in newRows)
+        {
+            AttachRow(row);
+            Rows.Insert(insertIndex++, row);
+        }
+
+        SelectedRow = newRows[^1];
+        RecomputeRowSections();
+        NotifyRowsChanged();
+        return newRows.Count;
     }
 
     private static List<SpecificationRowViewModel> NormalizeSectionSpacing(
@@ -1056,6 +1609,7 @@ public class TableEditorViewModel : ViewModelBase
         RaiseUndoRedoState();
 
         var flat = document.GetAllFlatRows();
+        SetGroupConfigurationMode(document.FormType, document.Configurations);
         ReplaceAllRows(flat.Select(SpecificationRowViewModel.FromCoreRow).ToList());
     }
 
@@ -1073,15 +1627,32 @@ public class TableEditorViewModel : ViewModelBase
         SpecificationSection? activeSection = null;
         foreach (var coreRow in flatCoreRows)
         {
-            if (coreRow.Kind == RowKind.SectionHeader)
+            if (coreRow.Kind == RowKind.VariableDataHeader)
             {
-                activeSection = document.GetOrCreateSection(coreRow.Section);
-                if (!string.IsNullOrWhiteSpace(coreRow.Name))
+                activeSection = new SpecificationSection
                 {
-                    activeSection.Title = coreRow.Name;
+                    SectionType = SectionType.Kits,
+                    IsVariableDataSection = true,
+                    Title = string.IsNullOrWhiteSpace(coreRow.Name) ? "Переменные данные для исполнений" : coreRow.Name
+                };
+                document.Sections.Add(activeSection);
+            }
+            else if (coreRow.Kind == RowKind.SectionHeader)
+            {
+                if (activeSection?.IsVariableDataSection == true)
+                {
+                    activeSection.Rows.Add(coreRow);
+                }
+                else
+                {
+                    activeSection = document.GetOrCreateSection(coreRow.Section);
+                    if (!string.IsNullOrWhiteSpace(coreRow.Name))
+                    {
+                        activeSection.Title = coreRow.Name;
+                    }
                 }
             }
-            else if (coreRow.Kind is RowKind.Component or RowKind.WrappedContinuation or RowKind.ConfigurationHeader or RowKind.VariableDataHeader)
+            else if (coreRow.Kind is RowKind.Component or RowKind.WrappedContinuation or RowKind.ConfigurationHeader)
             {
                 activeSection ??= document.GetOrCreateSection(coreRow.Section);
                 activeSection.Rows.Add(coreRow);
@@ -1134,13 +1705,17 @@ public class TableEditorViewModel : ViewModelBase
         var current = SectionType.Documentation;
         foreach (var row in Rows)
         {
-            if (row.IsSectionHeader)
+            if (row.Kind == RowKind.SectionHeader)
             {
                 if (SectionTypeExtensions.TryParseSection(row.Name, out var parsed))
                 {
                     row.SectionType = parsed;
                 }
 
+                current = row.SectionType;
+            }
+            else if (row.IsSectionHeader)
+            {
                 current = row.SectionType;
             }
             else
@@ -1210,6 +1785,10 @@ public class TableEditorViewModel : ViewModelBase
     {
         UpdateRowNumbers();
         RaiseCommandStates();
+        if (IsSearchOpen)
+        {
+            UpdateSearchMatches(scrollToFirst: false);
+        }
         RowsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1242,10 +1821,13 @@ public class TableEditorViewModel : ViewModelBase
 
     private void RaiseCommandStates()
     {
+        (InsertManualBreakCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (DeleteRowCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (DuplicateRowCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (MoveRowUpCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (MoveRowDownCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (MoveSelectedToSectionCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (CopyRowsCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (TogglePositionLockCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (OpenSelectedModelCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (OpenSelectedDrawingCommand as RelayCommand)?.RaiseCanExecuteChanged();

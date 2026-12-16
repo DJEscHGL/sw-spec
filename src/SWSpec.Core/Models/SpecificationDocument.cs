@@ -79,7 +79,7 @@ public sealed class SpecificationDocument
     /// </summary>
     public SpecificationSection GetOrCreateSection(SectionType sectionType)
     {
-        var existing = Sections.FirstOrDefault(s => s.SectionType == sectionType);
+        var existing = Sections.FirstOrDefault(s => !s.IsVariableDataSection && s.SectionType == sectionType);
         if (existing != null)
         {
             return existing;
@@ -101,7 +101,7 @@ public sealed class SpecificationDocument
     public IReadOnlyList<SpecificationSection> GetOrderedNonEmptySections() =>
         Sections
             .Where(s => s.Rows.Count > 0)
-            .OrderBy(s => (int)s.SectionType)
+            .OrderBy(s => s.SortOrder)
             .ToList();
 
     /// <summary>
@@ -117,7 +117,17 @@ public sealed class SpecificationDocument
         var flat = new List<SpecificationRow>();
         foreach (var section in GetOrderedNonEmptySections())
         {
-            flat.Add(SpecificationRow.CreateSectionHeader(section.SectionType, section.Title, Language));
+            if (section.IsVariableDataSection)
+            {
+                if (section.Rows.FirstOrDefault()?.Kind != RowKind.VariableDataHeader)
+                {
+                    flat.Add(SpecificationRow.CreateVariableDataHeader(section.Title));
+                }
+            }
+            else
+            {
+                flat.Add(SpecificationRow.CreateSectionHeader(section.SectionType, section.Title, Language));
+            }
             flat.AddRange(section.Rows);
         }
 

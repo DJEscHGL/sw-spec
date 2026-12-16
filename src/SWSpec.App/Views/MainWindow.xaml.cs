@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private readonly string _ipcFilePath;
     private readonly SpecificationDataGrid _specDataGridControl;
     private readonly SpecificationSheetViewer _sheetViewerControl;
+    private WindowState _lastNonMinimizedWindowState = WindowState.Maximized;
 
     /// <summary>
     /// Экземпляр табличного редактора спецификации в текущей рабочей области.
@@ -49,6 +50,14 @@ public partial class MainWindow : Window
 
         SourceInitialized += (_, _) =>
             ThemeManager.ApplyTitleBarTheme(this, ThemeManager.Instance.CurrentTheme != AppTheme.Light);
+
+        StateChanged += (_, _) =>
+        {
+            if (WindowState != WindowState.Minimized)
+            {
+                _lastNonMinimizedWindowState = WindowState;
+            }
+        };
 
         Activated += (_, _) =>
         {
@@ -113,6 +122,10 @@ public partial class MainWindow : Window
         if (DataContext is MainViewModel vm)
         {
             vm.RefreshCadStatus();
+            if (ShowInTaskbar && _startupAction == null)
+            {
+                vm.RecoverAutosaveDraftsIfPresent();
+            }
         }
 
         _ipcTimer.Start();
@@ -158,7 +171,7 @@ public partial class MainWindow : Window
             {
                 if (WindowState == WindowState.Minimized)
                 {
-                    WindowState = WindowState.Normal;
+                    WindowState = _lastNonMinimizedWindowState;
                 }
                 Activate();
                 Focus();
@@ -222,6 +235,7 @@ public partial class MainWindow : Window
             }
 
             vm.SaveUserWorkspaceState();
+            vm.CleanupAutosaveOnExit();
         }
     }
 
@@ -247,14 +261,14 @@ public partial class MainWindow : Window
         SpecDataGridControl.ScrollToRow(row);
     }
 
-    private void OnSelectConfigurationsRequested(object? sender, EventArgs e)
+    private async void OnSelectConfigurationsRequested(object? sender, EventArgs e)
     {
         if (DataContext is not MainViewModel vm) return;
 
         var configs = vm.DocumentTree.Configurations;
         var active = vm.DocumentTree.SelectedConfiguration;
 
-        var selectorVm = new ConfigurationSelectorViewModel(configs, active);
+        var selectorVm = new ConfigurationSelectorViewModel(configs, active, vm.CurrentFormType);
         var dialog = new ConfigurationSelectorWindow(selectorVm)
         {
             Owner = this
@@ -262,8 +276,9 @@ public partial class MainWindow : Window
 
         if (dialog.ShowDialog() == true)
         {
-            var selected = selectorVm.GetSelectedConfigurationNames();
-            vm.ApplySelectedConfigurations(selected);
+            var selected = selectorVm.GetSelectedConfigurations();
+            var formType = selectorVm.GetEffectiveFormType();
+            await vm.ReloadMissingConfigurationsAndApplyAsync(selected, formType).ConfigureAwait(true);
         }
     }
 
@@ -353,52 +368,31 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnRecentFilesButtonClick(object sender, RoutedEventArgs e)
+    private void OnDocumentTabMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (DataContext is not MainViewModel vm || sender is not FrameworkElement anchor)
+        if (DataContext is not MainViewModel vm || sender is not FrameworkElement fe || fe.DataContext is not DocumentTabViewModel tab)
         {
             return;
         }
 
-        var loc = LocalizationManager.Instance;
-        var menu = new System.Windows.Controls.ContextMenu
+        if (e.ChangedButton == MouseButton.Middle)
         {
-            PlacementTarget = anchor,
-            Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom
-        };
-
-        if (vm.RecentFiles.Count == 0)
-        {
-            menu.Items.Add(new System.Windows.Controls.MenuItem
-            {
-                Header = loc.GetString("Main.RecentEmpty", "Нет недавних файлов"),
-                IsEnabled = false
-            });
+            e.Handled = true;
+            vm.CloseTabCommand.Execute(tab);
         }
-        else
+        else if (e.ChangedButton == MouseButton.Left)
         {
-            foreach (var recent in vm.RecentFiles)
-            {
-                var item = new System.Windows.Controls.MenuItem
-                {
-                    Header = recent.FileName,
-                    ToolTip = recent.FilePath,
-                    Command = vm.OpenRecentFileCommand,
-                    CommandParameter = recent.FilePath
-                };
-                menu.Items.Add(item);
-            }
-
-            menu.Items.Add(new System.Windows.Controls.Separator());
-            menu.Items.Add(new System.Windows.Controls.MenuItem
-            {
-                Header = loc.GetString("Main.ClearRecent", "Очистить список"),
-                Command = vm.ClearRecentFilesCommand
-            });
+            vm.ActiveTab = tab;
         }
+    }
 
-        anchor.ContextMenu = menu;
-        menu.IsOpen = true;
+    private void OnDocumentTabCloseClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && sender is FrameworkElement fe && fe.DataContext is DocumentTabViewModel tab)
+        {
+            e.Handled = true;
+            vm.CloseTabCommand.Execute(tab);
+        }
     }
 
     private void OnOpenSettingsClick(object sender, RoutedEventArgs e)

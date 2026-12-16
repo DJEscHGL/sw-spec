@@ -277,6 +277,7 @@ public sealed class ConfigurationProcessor
         var variableContainer = new SpecificationSection
         {
             SectionType            = SectionType.Kits,
+            IsVariableDataSection  = true,
             Title                  = document.Language.StartsWith("en", StringComparison.OrdinalIgnoreCase)
                 ? "Variable data for configurations"
                 : "Переменные данные для исполнений",
@@ -377,10 +378,13 @@ public sealed class ConfigurationProcessor
             note: noteText,
             sourceComponentId: agg.Item.Id);
 
-        row.NumericQuantity   = qty > 0 ? qty : null;
-        row.GroupKey          = agg.GroupKey;
-        row.PositionDirective = agg.Item.PositionDirective;
-        row.IsPositionLocked  = agg.Item.IsPositionLocked;
+        row.NumericQuantity    = qty > 0 ? qty : null;
+        row.GroupKey           = agg.GroupKey;
+        row.PositionDirective  = agg.Item.PositionDirective;
+        row.IsPositionLocked   = agg.Item.IsPositionLocked;
+        row.CadFilePath        = agg.Item.FilePath;
+        row.CadConfiguration   = agg.Item.ConfigurationName;
+        row.IsSolidWorksLinked = !string.IsNullOrWhiteSpace(agg.Item.FilePath);
         return row;
     }
 
@@ -393,9 +397,16 @@ public sealed class ConfigurationProcessor
         {
             var colKey = cfg.GetColumnHeader();
             var qty = agg.QuantitiesByConfig.TryGetValue(colKey, out var q) ? q : 0.0;
-            row.ConfigurationQuantities[colKey] = qty > 0.0
-                ? FormatNumeric(qty)
-                : "-";
+            if (agg.Section == SectionType.Documentation)
+            {
+                row.ConfigurationQuantities[colKey] = string.Empty;
+            }
+            else
+            {
+                row.ConfigurationQuantities[colKey] = qty > 0.0
+                    ? FormatNumeric(qty)
+                    : "-";
+            }
         }
 
         return row;

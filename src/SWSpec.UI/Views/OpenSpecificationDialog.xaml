@@ -1,0 +1,184 @@
+<Window x:Class="SWSpec.UI.Views.OpenSpecificationDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:svc="clr-namespace:SWSpec.UI.Services"
+        Title="{Binding [Dialogs.OpenRecentTitle], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+        Width="560"
+        SizeToContent="Height"
+        MaxHeight="560"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        Icon="pack://application:,,,/SWSpec.UI;component/Assets/Icons/SWSpec.ico"
+        FontFamily="Segoe UI Variable Text, Segoe UI Variable, Segoe UI"
+        Background="{DynamicResource Brush.Window.Background}"
+        Foreground="{DynamicResource Brush.Text.Primary}">
+
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/SWSpec.UI;component/Styles/Styles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <Style x:Key="Style.RecentFileRowButton" TargetType="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="Padding" Value="10,8" />
+                <Setter Property="Margin" Value="0,0,0,4" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd"
+                                    Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    CornerRadius="6"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.WinUI.SubtleFillHover}" />
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.WinUI.CardBorder}" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Brush.WinUI.SubtleFillPressed}" />
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <StackPanel Margin="22,18,22,18">
+        <!-- Заголовок окна -->
+        <DockPanel Margin="0,0,0,12">
+            <Border DockPanel.Dock="Left"
+                    Width="40" Height="40"
+                    CornerRadius="8"
+                    Margin="0,0,12,0"
+                    Background="{DynamicResource Brush.WinUI.CardBackground}"
+                    BorderBrush="{DynamicResource Brush.WinUI.CardBorder}"
+                    BorderThickness="1">
+                <Viewbox Width="22" Height="22">
+                    <Canvas Width="24" Height="24">
+                        <Path Data="M3,6.5 A1.5,1.5 0 0,1 4.5,5 H9.5 L11.5,7.5 H19.5 A1.5,1.5 0 0,1 21,9 V18.5 A1.5,1.5 0 0,1 19.5,20 H4.5 A1.5,1.5 0 0,1 3,18.5 Z"
+                              Fill="{DynamicResource Brush.Icon.WarningFill}" Stroke="{DynamicResource Brush.Icon.Warning}" StrokeThickness="1.6" StrokeLineJoin="Round" />
+                        <Path Data="M3,10.5 H21"
+                              Stroke="{DynamicResource Brush.Icon.Warning}" StrokeThickness="1.4" />
+                    </Canvas>
+                </Viewbox>
+            </Border>
+
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock Text="{Binding [Dialogs.OpenRecentTitle], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                           FontSize="17"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource Brush.Text.Primary}" />
+                <TextBlock Text="{Binding [Dialogs.OpenRecentSubtitle], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                           FontSize="12"
+                           Foreground="{DynamicResource Brush.Text.Secondary}"
+                           Margin="0,2,0,0" />
+            </StackPanel>
+        </DockPanel>
+
+        <!-- Блок недавних файлов (WinUI 3 Card) -->
+        <Border Style="{StaticResource Style.WinUI.Card}" Padding="12" Margin="0,0,0,16">
+            <StackPanel>
+                <DockPanel Margin="2,0,2,8">
+                    <Button x:Name="BtnClearRecent"
+                            DockPanel.Dock="Right"
+                            Content="{Binding [Main.ClearRecent], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                            Style="{StaticResource Style.SecondaryButton}"
+                            Height="26"
+                            Padding="10,0"
+                            FontSize="11.5"
+                            Click="OnClearRecentClick" />
+                    <TextBlock Text="{Binding [Dialogs.OpenRecentSection], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource Brush.Text.Secondary}"
+                               VerticalAlignment="Center" />
+                </DockPanel>
+
+                <ScrollViewer MaxHeight="270" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Grid>
+                        <ItemsControl x:Name="RecentFilesList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource Style.RecentFileRowButton}"
+                                            Tag="{Binding FilePath}"
+                                            ToolTip="{Binding FilePath}"
+                                            Click="OnRecentItemClick">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <Viewbox Grid.Column="0" Width="20" Height="20" Margin="0,0,10,0" VerticalAlignment="Center">
+                                                <Canvas Width="24" Height="24">
+                                                    <Path Data="M6,3 H14.5 L19,7.5 V20 A1.5,1.5 0 0,1 17.5,21.5 H6 A1.5,1.5 0 0,1 4.5,20 V4.5 A1.5,1.5 0 0,1 6,3 Z"
+                                                          Fill="{DynamicResource Brush.Icon.AccentFill}" Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.5" StrokeLineJoin="Round" />
+                                                    <Path Data="M14.5,3 V7.5 H19 M8,12 H16 M8,15.5 H14"
+                                                          Stroke="{DynamicResource Brush.Icon.Accent}" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                                </Canvas>
+                                            </Viewbox>
+
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding FileName}"
+                                                           FontSize="13"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource Brush.Text.Primary}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding DirectoryPath}"
+                                                           FontSize="11.5"
+                                                           Foreground="{DynamicResource Brush.Text.Secondary}"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Margin="0,1,0,0" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock x:Name="TxtEmptyState"
+                                   Text="{Binding [Main.RecentEmpty], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                                   FontSize="12.5"
+                                   Foreground="{DynamicResource Brush.Text.Secondary}"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   Margin="0,28"
+                                   Visibility="Collapsed" />
+                    </Grid>
+                </ScrollViewer>
+            </StackPanel>
+        </Border>
+
+        <!-- Кнопки действий -->
+        <DockPanel LastChildFill="False">
+            <Button x:Name="BtnBrowseFile"
+                    DockPanel.Dock="Left"
+                    Content="{Binding [Dialogs.OpenBrowseFileBtn], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                    Style="{StaticResource Style.AccentButton}"
+                    MinWidth="150"
+                    IsDefault="True"
+                    Click="OnBrowseFileClick" />
+            <Button x:Name="BtnCancel"
+                    DockPanel.Dock="Right"
+                    Content="{Binding [Dialogs.OpenCancelBtn], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                    Style="{StaticResource Style.SecondaryButton}"
+                    MinWidth="104"
+                    IsCancel="True" />
+        </DockPanel>
+    </StackPanel>
+</Window>

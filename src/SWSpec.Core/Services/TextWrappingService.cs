@@ -62,15 +62,30 @@ public sealed class TextWrappingService
         string? text,
         double columnWidthMm,
         double fontHeightMm = 3.5,
-        double horizontalPaddingMm = 2.0)
+        double horizontalPaddingMm = 2.0) =>
+        WrapTextWithBreakFlags(text, columnWidthMm, fontHeightMm, horizontalPaddingMm, manualBreaksOnly: false)
+            .Select(x => x.Line)
+            .ToList();
+
+    /// <summary>
+    /// Разбивает текст на строки, возвращая признак принудительного (ручного) переноса (<c>|</c> или <c>\n</c>).
+    /// </summary>
+    public IReadOnlyList<(string Line, bool IsManualBreakStart)> WrapTextWithBreakFlags(
+        string? text,
+        double columnWidthMm,
+        double fontHeightMm = 3.5,
+        double horizontalPaddingMm = 2.0,
+        bool manualBreaksOnly = false)
     {
         if (string.IsNullOrEmpty(text))
         {
-            return new[] { string.Empty };
+            return new[] { (string.Empty, false) };
         }
 
         var safetyMarginMm = fontHeightMm > 0 ? fontHeightMm * CharSafetyMarginRatio : 0.0;
-        var availableWidth = Math.Max(4.0, columnWidthMm - horizontalPaddingMm - safetyMarginMm);
+        var availableWidth = manualBreaksOnly
+            ? double.PositiveInfinity
+            : Math.Max(4.0, columnWidthMm - horizontalPaddingMm - safetyMarginMm);
         var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
 
         // Преобразуем ## -> временный маркер, одиночный # -> неразрывный пробел
@@ -80,36 +95,51 @@ public sealed class TextWrappingService
             .Replace(NonBreakingMarker, InternalNbsp);
 
         var forcedSegments = processed.Split(new[] { HardBreakChar, '\n' }, StringSplitOptions.None);
-        var resultLines = new List<string>();
+        var resultLines = new List<(string Line, bool IsManualBreakStart)>();
 
-        foreach (var segment in forcedSegments)
+        for (var segIdx = 0; segIdx < forcedSegments.Length; segIdx++)
         {
+            var segment = forcedSegments[segIdx];
+            var isManualSegment = segIdx > 0;
             var trimmedSegment = segment.Trim();
             if (trimmedSegment.Length == 0)
             {
-                // Если пользователь явно задал перенос «|», сохраняем пустую строку сегмента только между непустыми, иначе пропускаем лишний хвост
+                // Если пользователь явно задал перенос «|», сохраняем пустую строку сегмента только между непустыми
                 if (forcedSegments.Length > 1)
                 {
-                    resultLines.Add(string.Empty);
+                    resultLines.Add((string.Empty, isManualSegment));
                 }
 
                 continue;
             }
 
-            WrapSegment(trimmedSegment, availableWidth, fontHeightMm, resultLines);
+            if (double.IsPositiveInfinity(availableWidth))
+            {
+                resultLines.Add((trimmedSegment, isManualSegment));
+            }
+            else
+            {
+                var segmentLines = new List<string>();
+                WrapSegment(trimmedSegment, availableWidth, fontHeightMm, segmentLines);
+                for (var idx = 0; idx < segmentLines.Count; idx++)
+                {
+                    resultLines.Add((segmentLines[idx], isManualSegment && idx == 0));
+                }
+            }
         }
 
         if (resultLines.Count == 0)
         {
-            return new[] { string.Empty };
+            return new[] { (string.Empty, false) };
         }
 
         // Возвращаем неразрывные пробелы в обычные пробелы и восстанавливаем ## -> #
         for (var i = 0; i < resultLines.Count; i++)
         {
-            resultLines[i] = resultLines[i]
+            var cleaned = resultLines[i].Line
                 .Replace(InternalNbsp, ' ')
                 .Replace(literalHashToken, '#');
+            resultLines[i] = (cleaned, resultLines[i].IsManualBreakStart);
         }
 
         return resultLines;
@@ -184,11 +214,13 @@ public sealed class TextWrappingService
     /// <summary>
     /// Разворачивает строки раздела с длинными значениями граф «Обозначение», «Наименование», «Примечание»
     /// в основную строку + строки продолжения (<see cref="RowKind.WrappedContinuation"/>).
+    /// При <paramref name="manualBreaksOnly"/> разворачиваются только явные ручные переносы (<c>|</c> или <c>\n</c>).
     /// </summary>
     public List<SpecificationRow> ExpandWrappedRows(
         IEnumerable<SpecificationRow> rows,
         BlankDimensionsConfig? dimensions = null,
-        double fontHeightMm = 3.5)
+        double fontHeightMm = 3.5,
+        bool manualBreaksOnly = false)
     {
         ArgumentNullException.ThrowIfNull(rows);
 
@@ -207,38 +239,49 @@ public sealed class TextWrappingService
                 continue;
             }
 
-            var desigLines = WrapText(row.Designation, desigWidth, fontHeightMm);
-            var nameLines = WrapText(row.Name, nameWidth, fontHeightMm);
-            var noteLines = WrapText(row.Note, noteWidth, fontHeightMm);
+            var desigWrapped = WrapTextWithBreakFlags(row.Designation, desigWidth, fontHeightMm, manualBreaksOnly: manualBreaksOnly);
+            var nameWrapped  = WrapTextWithBreakFlags(row.Name, nameWidth, fontHeightMm, manualBreaksOnly: manualBreaksOnly);
+            var noteWrapped  = WrapTextWithBreakFlags(row.Note, noteWidth, fontHeightMm, manualBreaksOnly: manualBreaksOnly);
 
-            var maxLines = Math.Max(desigLines.Count, Math.Max(nameLines.Count, noteLines.Count));
+            var maxLines = Math.Max(desigWrapped.Count, Math.Max(nameWrapped.Count, noteWrapped.Count));
             if (maxLines <= 1)
             {
                 var single = row.Clone();
-                single.Designation = desigLines[0];
-                single.Name = nameLines[0];
-                single.Note = noteLines[0];
+                single.Designation = desigWrapped[0].Line;
+                single.Name = nameWrapped[0].Line;
+                single.Note = noteWrapped[0].Line;
                 expanded.Add(single);
                 continue;
             }
 
             // Первая строка содержит все атрибуты (Формат, Зона, Поз., Кол., первую часть текстов)
             var head = row.Clone();
-            head.Designation = desigLines[0];
-            head.Name = nameLines[0];
-            head.Note = noteLines[0];
-            head.Cells["Name"] = SpecificationCell.Create("Name", row.Name, nameWidth, TextHorizontalAlignment.Left, lines: nameLines);
+            head.Designation = desigWrapped[0].Line;
+            head.Name = nameWrapped[0].Line;
+            head.Note = noteWrapped[0].Line;
+            head.Cells["Name"] = SpecificationCell.Create(
+                "Name",
+                row.Name,
+                nameWidth,
+                TextHorizontalAlignment.Left,
+                lines: nameWrapped.Select(x => x.Line).ToList());
             expanded.Add(head);
 
             // Строки продолжения (без дублирования Формата, Поз., Кол.)
             for (var lineIdx = 1; lineIdx < maxLines; lineIdx++)
             {
+                var isManualCont =
+                    (lineIdx < desigWrapped.Count && desigWrapped[lineIdx].IsManualBreakStart) ||
+                    (lineIdx < nameWrapped.Count && nameWrapped[lineIdx].IsManualBreakStart) ||
+                    (lineIdx < noteWrapped.Count && noteWrapped[lineIdx].IsManualBreakStart);
+
                 var cont = SpecificationRow.CreateContinuation(
                     section: row.Section,
-                    designation: lineIdx < desigLines.Count ? desigLines[lineIdx] : string.Empty,
-                    name: lineIdx < nameLines.Count ? nameLines[lineIdx] : string.Empty,
-                    note: lineIdx < noteLines.Count ? noteLines[lineIdx] : string.Empty,
-                    sourceComponentId: row.SourceComponentId);
+                    designation: lineIdx < desigWrapped.Count ? desigWrapped[lineIdx].Line : string.Empty,
+                    name: lineIdx < nameWrapped.Count ? nameWrapped[lineIdx].Line : string.Empty,
+                    note: lineIdx < noteWrapped.Count ? noteWrapped[lineIdx].Line : string.Empty,
+                    sourceComponentId: row.SourceComponentId,
+                    isManualWrap: isManualCont);
                 cont.GroupKey = row.GroupKey;
                 expanded.Add(cont);
             }

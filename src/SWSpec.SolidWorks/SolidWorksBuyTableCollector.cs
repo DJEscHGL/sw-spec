@@ -202,7 +202,19 @@ public sealed class SolidWorksBuyTableCollector
             return cached;
         }
 
-        var normalizedSection = NormalizeText(GetPropertyByApply(model, cfgName, "Раздел", configFirst: true));
+        string normalizedSection;
+        if (allowToolboxShortcut)
+        {
+            normalizedSection = NormalizeText(GetPropertyByApply(model, cfgName, "Раздел", configFirst: true));
+            if (string.IsNullOrWhiteSpace(normalizedSection))
+            {
+                normalizedSection = NormalizeText(GetPropertyByApply(model, cfgName, "Section", configFirst: true));
+            }
+        }
+        else
+        {
+            IsAllowedProductionSection(model, cfgName, out normalizedSection);
+        }
         var displayName = BuildDisplayName(comp, model, cfgName, allowToolboxShortcut);
         var isWelded = checkWeld && NormalizeText(GetPropertyByApply(model, cfgName, "Сварка", configFirst: true)) == "выбран";
 

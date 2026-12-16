@@ -35,7 +35,7 @@ public sealed class GeneralSettings
 public sealed class UpdateSettings
 {
     public bool AutoCheckOnStartup { get; set; } = true;
-    public int CheckFrequencyDays { get; set; } = 1;
+    public int CheckFrequencyDays { get; set; } = 0;
     public DateTime? LastCheckDate { get; set; }
     public string RepositoryOwner { get; set; } = "";
     public string RepositoryName { get; set; } = "";

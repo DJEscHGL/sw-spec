@@ -41,13 +41,12 @@ public class MainViewModel : ViewModelBase
     private AssemblyMergeService _mergeService = new();
     private readonly UpdateCheckerService _updateChecker = new();
     private readonly PreExportValidationService _preExportValidation = new();
+    private readonly AutosaveService _autosaveService = new();
+    private readonly System.Windows.Threading.DispatcherTimer? _autosaveTimer;
     private UserSettings _userSettings = new();
     private ICadBridgeService? _cadBridge;
-    private SpecificationDocument _document = new();
     private StampProfile _activeStampProfile = StampProfile.CreateDefaultWhiteLabel();
-    private string _currentFilePath = string.Empty;
-    private bool _isDirty;
-    private bool _isLoading;
+    private DocumentTabViewModel _activeTab = null!;
 
     private string _windowTitle = "SW-Specification";
     private string _activeTheme = "Dark";
@@ -58,7 +57,6 @@ public class MainViewModel : ViewModelBase
     private bool _isBusy;
     private double _progressPercent;
     private string _progressMessage = string.Empty;
-    private string _activeConfiguration = "По умолчанию (00)";
     private string _selectedStampProfileName = "default";
     private int _selectedTabIndex;
     private bool _isSplitViewEnabled;
@@ -72,59 +70,71 @@ public class MainViewModel : ViewModelBase
     {
         ConfigManager = TryCreateConfigManager();
 
-        DocumentTree = new DocumentTreeViewModel();
-        TableEditor  = new TableEditorViewModel();
-        SheetPreview = new SheetPreviewViewModel();
+        Tabs = new ObservableCollection<DocumentTabViewModel>();
         AvailableStampProfiles = new ObservableCollection<string>();
         RecentFiles = new ObservableCollection<RecentFileItem>();
 
-        LoadStampProfiles();
-        LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
-        ApplySavedSettings();
-        _statusMessage = Loc.GetString("Main.Ready", Loc.IsRussian ? "Готов к работе" : "Ready");
-        _activeConfiguration = Loc.GetString("Main.DefaultConfig", Loc.IsRussian ? "По умолчанию (00)" : "Default (00)");
-        _selectedPositionText = TableEditor.SelectedPositionInfo;
-
-        _activeTheme = ThemeManager.Instance.CurrentTheme.ToString();
-        ThemeManager.Instance.ThemeChanged += OnThemeChanged;
-
-        TableEditor.RowsChanged += OnTableRowsChanged;
-        TableEditor.PropertyChanged += OnTableEditorPropertyChanged;
-        DocumentTree.PropertyChanged += OnDocumentTreePropertyChanged;
-        DocumentTree.SectionNavigationRequested += OnSectionNavigationRequested;
-
-        // Команды файлов (.swspec v2.0)
-        NewCommand             = new RelayCommand(ExecuteNewDocument);
-        OpenCommand            = new RelayCommand(ExecuteOpenDocument);
-        OpenRecentFileCommand  = new RelayCommand(p => ExecuteOpenRecentFile(p as string ?? (p as RecentFileItem)?.FilePath));
-        ClearRecentFilesCommand = new RelayCommand(ExecuteClearRecentFiles, () => RecentFiles.Count > 0);
-        SaveCommand            = new RelayCommand(ExecuteSaveDocument);
-        SaveAsCommand          = new RelayCommand(ExecuteSaveAsDocument);
-        ExportPdfCommand       = new RelayCommand(ExecuteExportPdf);
-        EditStampCommand       = new RelayCommand(ExecuteEditStamp);
-
-        // Команды SolidWorks (чтение сборки, обновление выносок чертежа и макросы)
-        ReadAssemblyCommand           = new RelayCommand(async _ => await ExecuteReadAssemblyAsync().ConfigureAwait(true));
-        UpdateDrawingCommand          = new RelayCommand(async _ => await ExecuteUpdateDrawingAsync(null, false).ConfigureAwait(true));
+        // Команды SolidWorks (нужны при создании вкладок)
+        ReadAssemblyCommand              = new RelayCommand(async _ => await ExecuteReadAssemblyAsync().ConfigureAwait(true));
+        UpdateDrawingCommand             = new RelayCommand(async _ => await ExecuteUpdateDrawingAsync(null, false).ConfigureAwait(true));
         ApplyFileNameAsPropertiesCommand = new RelayCommand(async _ => await ExecuteApplyFileNameAsPropertiesAsync().ConfigureAwait(true));
         GenerateBuyTableCommand          = new RelayCommand(async _ => await ExecuteGenerateBuyTableAsync().ConfigureAwait(true));
         GenerateProductionTableCommand   = new RelayCommand(async _ => await ExecuteGenerateProductionTableAsync().ConfigureAwait(true));
         GenerateRoutingMatrixCommand     = new RelayCommand(async _ => await ExecuteGenerateRoutingMatrixAsync().ConfigureAwait(true));
-        TableEditor.ApplyFileNameAsPropertiesCommand = ApplyFileNameAsPropertiesCommand;
         SelectConfigurationsCommand      = new RelayCommand(_ => SelectConfigurationsRequested?.Invoke(this, EventArgs.Empty));
         AssignUnclassifiedToSectionCommand = new RelayCommand(ExecuteAssignUnclassifiedToSection);
         OpenTreeNodeModelCommand         = new RelayCommand(p => OpenCadNodeModel(p as DocumentSectionNode ?? DocumentTree.SelectedSection));
         OpenTreeNodeDrawingCommand       = new RelayCommand(p => OpenCadNodeDrawing(p as DocumentSectionNode ?? DocumentTree.SelectedSection));
         RevealTreeNodeFileCommand        = new RelayCommand(p => RevealCadNodeFile(p as DocumentSectionNode ?? DocumentTree.SelectedSection));
 
+        // Команды файлов (.swspec v2.0) и вкладок
+        NewCommand              = new RelayCommand(ExecuteNewDocument);
+        NewTabCommand           = new RelayCommand(ExecuteNewDocument);
+        SelectTabCommand        = new RelayCommand(p => { if (p is DocumentTabViewModel tab) ActiveTab = tab; });
+        CloseTabCommand         = new RelayCommand(p => ExecuteCloseTab(p as DocumentTabViewModel ?? ActiveTab));
+        NextTabCommand          = new RelayCommand(_ => CycleActiveTab(+1));
+        PrevTabCommand          = new RelayCommand(_ => CycleActiveTab(-1));
+        OpenCommand             = new RelayCommand(ExecuteOpenDocument);
+        OpenRecentFileCommand   = new RelayCommand(p => ExecuteOpenRecentFile(p as string ?? (p as RecentFileItem)?.FilePath));
+        ClearRecentFilesCommand = new RelayCommand(ExecuteClearRecentFiles, () => RecentFiles.Count > 0);
+        SaveCommand             = new RelayCommand(ExecuteSaveDocument);
+        SaveAsCommand           = new RelayCommand(ExecuteSaveAsDocument);
+        ExportPdfCommand        = new RelayCommand(ExecuteExportPdf);
+        PrintCommand            = new RelayCommand(ExecutePrintSpecification);
+        EditStampCommand        = new RelayCommand(ExecuteEditStamp);
+
         // Команды подсистемы обновлений
         CheckUpdatesCommand        = new RelayCommand(async _ => await CheckForUpdatesAsync(silent: false));
         InstallUpdateCommand       = new RelayCommand(async param => await ExecuteInstallUpdateAsync(param));
         DismissUpdateBannerCommand = new RelayCommand(_ => IsUpdateBannerVisible = false);
 
+        LoadStampProfiles();
+        var initialTab = CreateAndWireTab();
+        initialTab.IsActive = true;
+        _activeTab = initialTab;
+        Tabs.Add(initialTab);
+
+        LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
+        ApplySavedSettings();
+        _statusMessage = Loc.GetString("Main.Ready", Loc.IsRussian ? "Готов к работе" : "Ready");
+        _selectedPositionText = TableEditor.SelectedPositionInfo;
+
+        _activeTheme = ThemeManager.Instance.CurrentTheme.ToString();
+        ThemeManager.Instance.ThemeChanged += OnThemeChanged;
+
         SyncInitialData();
         UpdateWindowTitle();
         StartBackgroundUpdateCheck();
+
+        if (Application.Current != null)
+        {
+            _autosaveTimer = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(45)
+            };
+            _autosaveTimer.Tick += (_, _) => RunAutosavePass();
+            _autosaveTimer.Start();
+        }
     }
 
     /// <summary>Подключает реализацию моста интеграции с SolidWorks и обновляет статус соединения.</summary>
@@ -143,15 +153,66 @@ public class MainViewModel : ViewModelBase
 
     #region Свойства главного окна
 
+    private SpecificationDocument _document
+    {
+        get => ActiveTab.Document;
+        set => ActiveTab.Document = value;
+    }
+
+    private bool _isLoading
+    {
+        get => ActiveTab.IsLoading;
+        set => ActiveTab.IsLoading = value;
+    }
+
+    public ObservableCollection<DocumentTabViewModel> Tabs { get; }
+
+    public DocumentTabViewModel ActiveTab
+    {
+        get => _activeTab;
+        set
+        {
+            if (value == null || ReferenceEquals(_activeTab, value))
+            {
+                return;
+            }
+
+            if (_activeTab != null)
+            {
+                _activeTab.IsActive = false;
+            }
+
+            _activeTab = value;
+            _activeTab.IsActive = true;
+
+            OnPropertyChanged(nameof(ActiveTab));
+            OnPropertyChanged(nameof(DocumentTree));
+            OnPropertyChanged(nameof(TableEditor));
+            OnPropertyChanged(nameof(SheetPreview));
+            OnPropertyChanged(nameof(CurrentFilePath));
+            OnPropertyChanged(nameof(IsDirty));
+            OnPropertyChanged(nameof(ActiveConfiguration));
+            SelectedPositionText = TableEditor.SelectedPositionInfo;
+            StatusMessage = Loc.Format(
+                "Status.TableSummaryFmt",
+                Loc.IsRussian ? "Строк в таблице: {0} | Листов: {1}" : "Table rows: {0} | Sheets: {1}",
+                _activeTab.TableEditor.TotalRowsCount,
+                _activeTab.SheetPreview.TotalPages);
+            UpdateWindowTitle();
+        }
+    }
+
     public string WindowTitle { get => _windowTitle; set => SetField(ref _windowTitle, value); }
 
     public string CurrentFilePath
     {
-        get => _currentFilePath;
+        get => ActiveTab.CurrentFilePath;
         set
         {
-            if (SetField(ref _currentFilePath, value))
+            if (!string.Equals(ActiveTab.CurrentFilePath, value, StringComparison.Ordinal))
             {
+                ActiveTab.CurrentFilePath = value;
+                OnPropertyChanged();
                 UpdateWindowTitle();
             }
         }
@@ -159,11 +220,13 @@ public class MainViewModel : ViewModelBase
 
     public bool IsDirty
     {
-        get => _isDirty;
+        get => ActiveTab.IsDirty;
         set
         {
-            if (SetField(ref _isDirty, value))
+            if (ActiveTab.IsDirty != value)
             {
+                ActiveTab.IsDirty = value;
+                OnPropertyChanged();
                 UpdateWindowTitle();
             }
         }
@@ -233,7 +296,18 @@ public class MainViewModel : ViewModelBase
     public double ProgressPercent { get => _progressPercent; set => SetField(ref _progressPercent, value); }
     public string ProgressMessage { get => _progressMessage; set => SetField(ref _progressMessage, value); }
 
-    public string ActiveConfiguration { get => _activeConfiguration; set => SetField(ref _activeConfiguration, value); }
+    public string ActiveConfiguration
+    {
+        get => ActiveTab.ActiveConfiguration;
+        set
+        {
+            if (!string.Equals(ActiveTab.ActiveConfiguration, value, StringComparison.Ordinal))
+            {
+                ActiveTab.ActiveConfiguration = value;
+                OnPropertyChanged();
+            }
+        }
+    }
     public int SelectedTabIndex
     {
         get => _selectedTabIndex;
@@ -241,7 +315,7 @@ public class MainViewModel : ViewModelBase
         {
             if (SetField(ref _selectedTabIndex, value) && value == 1)
             {
-                SheetPreview.UpdateFromSpecification(TableEditor.Rows);
+                RefreshActiveSheetPreview();
             }
         }
     }
@@ -256,10 +330,15 @@ public class MainViewModel : ViewModelBase
         {
             if (SetField(ref _isSplitViewEnabled, value) && value)
             {
-                SheetPreview.UpdateFromSpecification(TableEditor.Rows);
+                RefreshActiveSheetPreview();
             }
         }
     }
+
+    public SpecificationFormType CurrentFormType => _document.FormType;
+
+    private void RefreshActiveSheetPreview() =>
+        SheetPreview.UpdateFromSpecification(TableEditor.Rows, _document.FormType, _document.Configurations);
 
     public string SelectedPositionText { get => _selectedPositionText; set => SetField(ref _selectedPositionText, value); }
 
@@ -320,19 +399,25 @@ public class MainViewModel : ViewModelBase
 
     #endregion
 
-    public DocumentTreeViewModel DocumentTree { get; }
-    public TableEditorViewModel TableEditor { get; }
-    public SheetPreviewViewModel SheetPreview { get; }
+    public DocumentTreeViewModel DocumentTree => ActiveTab.DocumentTree;
+    public TableEditorViewModel TableEditor => ActiveTab.TableEditor;
+    public SheetPreviewViewModel SheetPreview => ActiveTab.SheetPreview;
 
     #region Команды
 
     public ICommand NewCommand { get; }
+    public ICommand NewTabCommand { get; }
+    public ICommand SelectTabCommand { get; }
+    public ICommand CloseTabCommand { get; }
+    public ICommand NextTabCommand { get; }
+    public ICommand PrevTabCommand { get; }
     public ICommand OpenCommand { get; }
     public ICommand OpenRecentFileCommand { get; }
     public ICommand ClearRecentFilesCommand { get; }
     public ICommand SaveCommand { get; }
     public ICommand SaveAsCommand { get; }
     public ICommand ExportPdfCommand { get; }
+    public ICommand PrintCommand { get; }
     public ICommand EditStampCommand { get; }
 
     public ICommand ReadAssemblyCommand { get; }
@@ -416,9 +501,11 @@ public class MainViewModel : ViewModelBase
             }
 
             DocumentTree.RefreshFromMerge(TableEditor.Rows, result.UnclassifiedComponents);
-            SheetPreview.UpdateFromSpecification(TableEditor.Rows);
+            RefreshActiveSheetPreview();
+            ActiveTab.LastAssemblySnapshot = snapshot;
             IsSolidWorksConnected = !string.IsNullOrWhiteSpace(snapshot.SolidWorksVersion);
             IsDirty = true;
+            ActiveTab.NotifyTabMetadataChanged();
             UpdateWindowTitle();
         }
         finally
@@ -452,6 +539,8 @@ public class MainViewModel : ViewModelBase
         _document.Stamp = updatedStamp.Clone();
         SheetPreview.LoadFromStamp(_document.Stamp);
         IsDirty = true;
+        ActiveTab.NotifyTabMetadataChanged();
+        UpdateWindowTitle();
         StatusMessage = Loc.Format(
             "Status.StampUpdatedCodeFmt",
             Loc.IsRussian ? "Основная надпись обновлена ({0})" : "Title block updated ({0})",
@@ -493,7 +582,26 @@ public class MainViewModel : ViewModelBase
     /// </summary>
     public bool ConfirmDiscardUnsavedChanges()
     {
-        if (!IsDirty)
+        foreach (var tab in Tabs.ToList())
+        {
+            if (!tab.IsDirty)
+            {
+                continue;
+            }
+
+            ActiveTab = tab;
+            if (!ConfirmDiscardUnsavedChangesForTab(tab))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool ConfirmDiscardUnsavedChangesForTab(DocumentTabViewModel tab)
+    {
+        if (!tab.IsDirty)
         {
             return true;
         }
@@ -501,11 +609,12 @@ public class MainViewModel : ViewModelBase
         var loc = LocalizationManager.Instance;
         var isRu = !string.Equals(loc.CurrentLanguage, "en-US", StringComparison.OrdinalIgnoreCase);
         var title = loc.GetString("Dialogs.UnsavedTitle", isRu ? "Несохраненные изменения" : "Unsaved Changes");
-        var prompt = loc.GetString(
-            "Dialogs.UnsavedPrompt",
+        var prompt = loc.Format(
+            "Dialogs.UnsavedTabPromptFmt",
             isRu
-                ? "В текущей спецификации есть несохраненные изменения. Сохранить перед продолжением?"
-                : "The current specification has unsaved changes. Save before continuing?");
+                ? "Во вкладке «{0}» есть несохраненные изменения. Сохранить перед закрытием?"
+                : "Tab \"{0}\" has unsaved changes. Save before closing?",
+            tab.Title);
 
         var answer = ThemedMessageDialog.Show(
             prompt,
@@ -520,6 +629,7 @@ public class MainViewModel : ViewModelBase
 
         if (answer == MessageBoxResult.Yes)
         {
+            ActiveTab = tab;
             return SaveCurrentOrPrompt();
         }
 
@@ -528,9 +638,27 @@ public class MainViewModel : ViewModelBase
 
     /// <summary>
     /// Загружает документ из указанного файла <c>.swspec</c> с предварительной валидацией.
+    /// Переключается на уже открытую вкладку этого файла либо открывает его в новой/пустой вкладке.
     /// </summary>
     public bool OpenFile(string filePath)
     {
+        if (string.IsNullOrWhiteSpace(filePath)) return false;
+        var normalizedFull = filePath;
+        try { normalizedFull = Path.GetFullPath(filePath); } catch { }
+
+        var alreadyOpen = Tabs.FirstOrDefault(t =>
+            !string.IsNullOrWhiteSpace(t.CurrentFilePath) &&
+            string.Equals(SafeFullPath(t.CurrentFilePath), normalizedFull, StringComparison.OrdinalIgnoreCase));
+        if (alreadyOpen != null)
+        {
+            ActiveTab = alreadyOpen;
+            StatusMessage = Loc.Format(
+                "Status.SwitchedToTabFmt",
+                Loc.IsRussian ? "Переключение на открытую вкладку: {0}" : "Switched to open tab: {0}",
+                alreadyOpen.Title);
+            return true;
+        }
+
         var (loaded, validation) = _serializer.ValidateAndLoadFromFile(filePath);
         if (!validation.IsValid || loaded == null)
         {
@@ -544,6 +672,13 @@ public class MainViewModel : ViewModelBase
                 ThemedMessageButtons.Ok,
                 ThemedMessageKind.Error);
             return false;
+        }
+
+        if (!ActiveTab.IsPristineBlankDraft)
+        {
+            var newTab = CreateAndWireTab();
+            Tabs.Add(newTab);
+            ActiveTab = newTab;
         }
 
         LoadDocument(loaded, filePath);
@@ -581,9 +716,11 @@ public class MainViewModel : ViewModelBase
             SheetPreview.LoadFromStamp(_document.Stamp);
             TableEditor.LoadFromDocument(_document);
             DocumentTree.UpdateFromRows(TableEditor.Rows);
-            SheetPreview.UpdateFromSpecification(TableEditor.Rows);
+            RefreshActiveSheetPreview();
             CurrentFilePath = filePath ?? string.Empty;
             IsDirty = false;
+            ActiveTab.NotifyTabMetadataChanged();
+            UpdateWindowTitle();
         }
         finally
         {
@@ -604,6 +741,7 @@ public class MainViewModel : ViewModelBase
 
             CurrentFilePath = filePath;
             IsDirty = false;
+            _autosaveService.RemoveDraft(ActiveTab.TabId);
             RecordRecentFile(filePath);
             var saveDir = Path.GetDirectoryName(filePath);
             if (!string.IsNullOrWhiteSpace(saveDir))
@@ -637,16 +775,21 @@ public class MainViewModel : ViewModelBase
 
     private void OnLanguageChanged(object? sender, string newLang)
     {
-        DocumentTree.RefreshLanguage();
-        TableEditor.RefreshLanguage();
-        SheetPreview.RefreshLanguage();
-        SelectedPositionText = TableEditor.SelectedPositionInfo;
-
-        if (string.Equals(_activeConfiguration, "По умолчанию (00)", StringComparison.Ordinal) ||
-            string.Equals(_activeConfiguration, "Default (00)", StringComparison.Ordinal))
+        foreach (var tab in Tabs)
         {
-            ActiveConfiguration = Loc.GetString("Main.DefaultConfig", Loc.IsRussian ? "По умолчанию (00)" : "Default (00)");
+            tab.DocumentTree.RefreshLanguage();
+            tab.TableEditor.RefreshLanguage();
+            tab.SheetPreview.RefreshLanguage();
+            if (string.Equals(tab.ActiveConfiguration, "По умолчанию (00)", StringComparison.Ordinal) ||
+                string.Equals(tab.ActiveConfiguration, "Default (00)", StringComparison.Ordinal))
+            {
+                tab.ActiveConfiguration = Loc.GetString("Main.DefaultConfig", Loc.IsRussian ? "По умолчанию (00)" : "Default (00)");
+            }
+            tab.NotifyTabMetadataChanged();
         }
+
+        OnPropertyChanged(nameof(ActiveConfiguration));
+        SelectedPositionText = TableEditor.SelectedPositionInfo;
 
         if (string.Equals(_statusMessage, "Готов к работе", StringComparison.Ordinal) ||
             string.Equals(_statusMessage, "Ready", StringComparison.Ordinal))
@@ -659,36 +802,86 @@ public class MainViewModel : ViewModelBase
         UpdateWindowTitle();
     }
 
-    private void OnTableRowsChanged(object? sender, EventArgs e)
+    private void HandleTabRowsChanged(DocumentTabViewModel tab)
     {
-        DocumentTree.UpdateFromRows(TableEditor.Rows);
-        SheetPreview.UpdateFromSpecification(TableEditor.Rows);
-        if (!_isLoading)
+        tab.DocumentTree.UpdateFromRows(tab.TableEditor.Rows);
+        tab.SheetPreview.UpdateFromSpecification(tab.TableEditor.Rows, tab.Document.FormType, tab.Document.Configurations);
+        if (!tab.IsLoading)
         {
-            IsDirty = true;
-            StatusMessage = Loc.Format(
-                "Status.TableSummaryFmt",
-                Loc.IsRussian ? "Строк в таблице: {0} | Листов: {1}" : "Table rows: {0} | Sheets: {1}",
-                TableEditor.TotalRowsCount,
-                SheetPreview.TotalPages);
+            tab.IsDirty = true;
+            tab.NotifyTabMetadataChanged();
+            if (ReferenceEquals(tab, ActiveTab))
+            {
+                OnPropertyChanged(nameof(IsDirty));
+                UpdateWindowTitle();
+                StatusMessage = Loc.Format(
+                    "Status.TableSummaryFmt",
+                    Loc.IsRussian ? "Строк в таблице: {0} | Листов: {1}" : "Table rows: {0} | Sheets: {1}",
+                    tab.TableEditor.TotalRowsCount,
+                    tab.SheetPreview.TotalPages);
+            }
         }
     }
 
-    private void OnTableEditorPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    private DocumentTabViewModel CreateAndWireTab()
     {
-        if (e.PropertyName == nameof(TableEditor.SelectedRow))
+        var tab = new DocumentTabViewModel();
+        tab.TableEditor.ApplyFileNameAsPropertiesCommand = ApplyFileNameAsPropertiesCommand;
+        tab.TableEditor.RowsChanged += (_, _) => HandleTabRowsChanged(tab);
+        tab.TableEditor.PropertyChanged += (_, e) =>
         {
-            SelectedPositionText = TableEditor.SelectedPositionInfo;
+            if (ReferenceEquals(tab, ActiveTab) && e.PropertyName == nameof(TableEditorViewModel.SelectedRow))
+            {
+                SelectedPositionText = tab.TableEditor.SelectedPositionInfo;
+            }
+        };
+        tab.DocumentTree.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(DocumentTreeViewModel.SelectedConfiguration) &&
+                tab.DocumentTree.SelectedConfiguration != null)
+            {
+                tab.ActiveConfiguration = tab.DocumentTree.SelectedConfiguration;
+                if (ReferenceEquals(tab, ActiveTab))
+                {
+                    OnPropertyChanged(nameof(ActiveConfiguration));
+                }
+            }
+        };
+        tab.DocumentTree.SectionNavigationRequested += (_, sectionType) =>
+        {
+            if (ReferenceEquals(tab, ActiveTab))
+            {
+                OnSectionNavigationRequested(tab, sectionType);
+            }
+        };
+
+        if (ConfigManager != null)
+        {
+            try
+            {
+                var settings = ConfigManager.LoadSettings();
+                var groups = ConfigManager.LoadGroups();
+                var materials = ConfigManager.LoadMaterials();
+                var blankDims = ConfigManager.LoadBlankDimensions();
+                tab.TableEditor.ConfigureRuntimeConfigs(settings, groups, materials, blankDims);
+            }
+            catch
+            {
+                // Используем стандартные настройки при недоступности конфига.
+            }
         }
+
+        if (_userSettings.PreviewZoomPercent >= 25.0 && _userSettings.PreviewZoomPercent <= 400.0)
+        {
+            tab.SheetPreview.ZoomLevel = _userSettings.PreviewZoomPercent / 100.0;
+        }
+
+        return tab;
     }
 
-    private void OnDocumentTreePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    private static string SafeFullPath(string path)
     {
-        if (e.PropertyName == nameof(DocumentTree.SelectedConfiguration) &&
-            DocumentTree.SelectedConfiguration != null)
-        {
-            ActiveConfiguration = DocumentTree.SelectedConfiguration;
-        }
+        try { return Path.GetFullPath(path); } catch { return path; }
     }
 
     private void OnSectionNavigationRequested(object? sender, SectionType sectionType)
@@ -718,7 +911,7 @@ public class MainViewModel : ViewModelBase
             _activeStampProfile.ApplyTo(_document.Stamp, overwriteExisting: true);
             SheetPreview.LoadFromStamp(_document.Stamp);
             DocumentTree.UpdateFromRows(TableEditor.Rows);
-            SheetPreview.UpdateFromSpecification(TableEditor.Rows);
+            RefreshActiveSheetPreview();
             SelectedPositionText = TableEditor.SelectedPositionInfo;
         }
         finally
@@ -729,55 +922,137 @@ public class MainViewModel : ViewModelBase
 
     private void ExecuteNewDocument()
     {
-        if (!ConfirmDiscardUnsavedChanges()) return;
+        var newTab = CreateAndWireTab();
+        Tabs.Add(newTab);
+        ActiveTab = newTab;
+        ResetTabToBlank(newTab);
+        StatusMessage = Loc.GetString("Status.NewDoc", Loc.IsRussian ? "Создана новая спецификация" : "New specification created");
+    }
 
-        _isLoading = true;
+    private void ResetTabToBlank(DocumentTabViewModel tab)
+    {
+        tab.IsLoading = true;
         try
         {
-            _document = new SpecificationDocument
+            tab.Document = new SpecificationDocument
             {
                 ProfileName = _activeStampProfile.ProfileName,
                 Stamp       = new StampData { Name = "Спецификация" }
             };
-            _activeStampProfile.ApplyTo(_document.Stamp, overwriteExisting: true);
-            SheetPreview.LoadFromStamp(_document.Stamp);
-            TableEditor.ClearAllRows();
-            TableEditor.AddSectionHeaderByParameter(SectionType.Documentation);
-            TableEditor.AddBlankRow();
-            DocumentTree.RefreshFromMerge(TableEditor.Rows, Array.Empty<UnclassifiedComponentInfo>());
-            CurrentFilePath = string.Empty;
-            IsDirty = false;
+            _activeStampProfile.ApplyTo(tab.Document.Stamp, overwriteExisting: true);
+            tab.SheetPreview.LoadFromStamp(tab.Document.Stamp);
+            tab.TableEditor.ClearAllRows();
+            tab.TableEditor.AddSectionHeaderByParameter(SectionType.Documentation);
+            tab.TableEditor.AddBlankRow();
+            tab.DocumentTree.RefreshFromMerge(tab.TableEditor.Rows, Array.Empty<UnclassifiedComponentInfo>());
+            tab.CurrentFilePath = string.Empty;
+            tab.IsDirty = false;
+            tab.NotifyTabMetadataChanged();
         }
         finally
         {
-            _isLoading = false;
+            tab.IsLoading = false;
         }
 
-        StatusMessage = Loc.GetString("Status.NewDoc", Loc.IsRussian ? "Создана новая спецификация" : "New specification created");
+        if (ReferenceEquals(tab, ActiveTab))
+        {
+            OnPropertyChanged(nameof(CurrentFilePath));
+            OnPropertyChanged(nameof(IsDirty));
+            SelectedPositionText = TableEditor.SelectedPositionInfo;
+            UpdateWindowTitle();
+        }
+    }
+
+    public void ExecuteCloseTab(DocumentTabViewModel? targetTab = null)
+    {
+        var tab = targetTab ?? ActiveTab;
+        if (tab == null) return;
+
+        if (!ConfirmDiscardUnsavedChangesForTab(tab))
+        {
+            return;
+        }
+
+        if (Tabs.Count <= 1)
+        {
+            _autosaveService.RemoveDraft(tab.TabId);
+            ResetTabToBlank(tab);
+            return;
+        }
+
+        _autosaveService.RemoveDraft(tab.TabId);
+        var idx = Tabs.IndexOf(tab);
+        var wasActive = ReferenceEquals(tab, ActiveTab);
+        Tabs.Remove(tab);
+
+        if (wasActive && Tabs.Count > 0)
+        {
+            ActiveTab = Tabs[Math.Clamp(idx, 0, Tabs.Count - 1)];
+        }
+    }
+
+    private void CycleActiveTab(int delta)
+    {
+        if (Tabs.Count <= 1) return;
+        var curIdx = Tabs.IndexOf(ActiveTab);
+        var nextIdx = (curIdx + delta + Tabs.Count) % Tabs.Count;
+        ActiveTab = Tabs[nextIdx];
     }
 
     private void ExecuteOpenDocument()
     {
-        if (!ConfirmDiscardUnsavedChanges()) return;
-
-        var dialog = new OpenFileDialog
-        {
-            Title  = Loc.GetString("Dialogs.OpenSpecTitle", Loc.IsRussian ? "Открыть спецификацию (.swspec)" : "Open Specification (.swspec)"),
-            Filter = SwSpecFileFilter
-        };
-
         var initialDir = ResolveExistingDirectory(
             !string.IsNullOrWhiteSpace(CurrentFilePath) ? Path.GetDirectoryName(CurrentFilePath) : null,
             _userSettings.LastOpenedDirectory);
-        if (!string.IsNullOrWhiteSpace(initialDir))
+
+        string? chosenFilePath = null;
+        if (Application.Current != null)
         {
-            dialog.InitialDirectory = initialDir;
+            var dlg = new OpenSpecificationDialog(this, SwSpecFileFilter, initialDir)
+            {
+                Owner = Application.Current.MainWindow
+            };
+            if (dlg.ShowDialog() == true)
+            {
+                chosenFilePath = dlg.SelectedFilePath;
+            }
+        }
+        else
+        {
+            var dialog = new OpenFileDialog
+            {
+                Title  = Loc.GetString("Dialogs.OpenSpecTitle", Loc.IsRussian ? "Открыть спецификацию (.swspec)" : "Open Specification (.swspec)"),
+                Filter = SwSpecFileFilter
+            };
+            if (!string.IsNullOrWhiteSpace(initialDir))
+            {
+                dialog.InitialDirectory = initialDir;
+            }
+            if (dialog.ShowDialog() == true)
+            {
+                chosenFilePath = dialog.FileName;
+            }
         }
 
-        if (dialog.ShowDialog() == true)
+        if (string.IsNullOrWhiteSpace(chosenFilePath))
         {
-            OpenFile(dialog.FileName);
+            return;
         }
+
+        OpenFile(chosenFilePath);
+    }
+
+    internal void RemoveMissingRecentFile(string filePath)
+    {
+        var existing = RecentFiles.FirstOrDefault(r => string.Equals(r.FilePath, filePath, StringComparison.OrdinalIgnoreCase));
+        if (existing != null)
+        {
+            RecentFiles.Remove(existing);
+        }
+        _userSettings.RecentFiles.RemoveAll(p => string.Equals(p, filePath, StringComparison.OrdinalIgnoreCase));
+        OnPropertyChanged(nameof(HasRecentFiles));
+        (ClearRecentFilesCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        SaveUserWorkspaceState();
     }
 
     private void ExecuteOpenRecentFile(string? filePath)
@@ -785,11 +1060,7 @@ public class MainViewModel : ViewModelBase
         if (string.IsNullOrWhiteSpace(filePath)) return;
         if (!File.Exists(filePath))
         {
-            RecentFiles.Remove(RecentFiles.FirstOrDefault(r => string.Equals(r.FilePath, filePath, StringComparison.OrdinalIgnoreCase))!);
-            _userSettings.RecentFiles.RemoveAll(p => string.Equals(p, filePath, StringComparison.OrdinalIgnoreCase));
-            OnPropertyChanged(nameof(HasRecentFiles));
-            (ClearRecentFilesCommand as RelayCommand)?.RaiseCanExecuteChanged();
-            SaveUserWorkspaceState();
+            RemoveMissingRecentFile(filePath);
             ThemedMessageDialog.Show(
                 Loc.Format(
                     "Dialogs.RecentMissingFmt",
@@ -801,7 +1072,6 @@ public class MainViewModel : ViewModelBase
             return;
         }
 
-        if (!ConfirmDiscardUnsavedChanges()) return;
         OpenFile(filePath);
     }
 
@@ -944,6 +1214,142 @@ public class MainViewModel : ViewModelBase
         }
     }
 
+    /// <summary>Открывает системный диалог печати и выполняет векторную печать всех листов спецификации (<c>Ctrl+P</c>).</summary>
+    public void ExecutePrintSpecification()
+    {
+        try
+        {
+            SheetPreview.UpdateFromSpecification(TableEditor.Rows, _document.FormType, _document.Configurations);
+            var dialog = new System.Windows.Controls.PrintDialog();
+            if (dialog.ShowDialog() != true)
+            {
+                return;
+            }
+
+            var jobTitle = BuildDefaultDocumentFileBaseName();
+            var paginator = new SpecificationDocumentPaginator(SheetPreview);
+            dialog.PrintDocument(paginator, jobTitle);
+
+            StatusMessage = Loc.Format(
+                "Status.PrintedSheetsFmt",
+                Loc.IsRussian ? "Отправлено на печать: листов {0}" : "Sent to printer: {0} sheet(s)",
+                paginator.PageCount);
+        }
+        catch (Exception ex)
+        {
+            DiagnosticLog.Error("MainViewModel", "Ошибка прямой векторной печати спецификации.", ex);
+            ThemedMessageDialog.Show(
+                Loc.Format(
+                    "Dialogs.PrintErrorFmt",
+                    Loc.IsRussian ? "Ошибка печати:\n{0}" : "Printing failed:\n{0}",
+                    ex.Message),
+                Loc.GetString("Dialogs.PrintTitle", Loc.IsRussian ? "Печать спецификации" : "Print Specification"),
+                ThemedMessageButtons.Ok,
+                ThemedMessageKind.Error);
+        }
+    }
+
+    /// <summary>Сохраняет черновики всех изменённых вкладок в каталог автосохранения.</summary>
+    public int RunAutosavePass(AutosaveService? overrideService = null)
+    {
+        var svc = overrideService ?? _autosaveService;
+        int savedCount = 0;
+
+        foreach (var tab in Tabs)
+        {
+            if (!tab.IsDirty)
+            {
+                svc.RemoveDraft(tab.TabId);
+                continue;
+            }
+
+            try
+            {
+                tab.Document.Stamp = tab.SheetPreview.ExportToStamp();
+                tab.TableEditor.ExportToDocument(tab.Document);
+                svc.SaveDraft(tab.TabId, tab.Document, tab.CurrentFilePath, tab.Title);
+                savedCount++;
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Warn("Autosave", $"Не удалось сохранить черновик вкладки '{tab.Title}'.", ex);
+            }
+        }
+
+        return savedCount;
+    }
+
+    /// <summary>Проверяет наличие несохранённых черновиков после сбоя и предлагает их восстановить.</summary>
+    public int RecoverAutosaveDraftsIfPresent(AutosaveService? overrideService = null, bool? autoAcceptForTests = null)
+    {
+        var svc = overrideService ?? _autosaveService;
+        var drafts = svc.ListDrafts();
+        if (drafts.Count == 0)
+        {
+            return 0;
+        }
+
+        bool shouldRestore;
+        if (autoAcceptForTests.HasValue)
+        {
+            shouldRestore = autoAcceptForTests.Value;
+        }
+        else
+        {
+            var namesList = string.Join("\n• ", drafts.Take(6).Select(d => d.DisplayTitle));
+            var prompt = Loc.Format(
+                "Dialogs.AutosaveRecoverPromptFmt",
+                Loc.IsRussian
+                    ? "Обнаружены несохранённые черновики ({0}) после предыдущего сеанса:\n• {1}\n\nВосстановить их в редакторе?"
+                    : "Found {0} unsaved autosave draft(s) from a previous session:\n• {1}\n\nRestore them in the editor?",
+                drafts.Count,
+                namesList);
+            var title = Loc.GetString("Dialogs.AutosaveRecoverTitle", Loc.IsRussian ? "Восстановление черновиков" : "Recover Autosave Drafts");
+            var res = ThemedMessageDialog.Show(prompt, title, ThemedMessageButtons.YesNo, ThemedMessageKind.Question);
+            shouldRestore = res == MessageBoxResult.Yes;
+        }
+
+        if (!shouldRestore)
+        {
+            svc.ClearAllDrafts();
+            return 0;
+        }
+
+        int restored = 0;
+        foreach (var entry in drafts)
+        {
+            var doc = svc.LoadDraft(entry.TabId);
+            if (doc == null) continue;
+
+            var canReuseBlank = Tabs.Count == 1 &&
+                                !Tabs[0].IsDirty &&
+                                string.IsNullOrWhiteSpace(Tabs[0].CurrentFilePath) &&
+                                Tabs[0].TableEditor.Rows.All(r => r.Kind != RowKind.Component);
+            if (!canReuseBlank)
+            {
+                var newTab = CreateAndWireTab();
+                Tabs.Add(newTab);
+                ActiveTab = newTab;
+            }
+
+            LoadDocument(doc, entry.SourceFilePath);
+            IsDirty = true;
+            ActiveTab.NotifyTabMetadataChanged();
+            UpdateWindowTitle();
+            svc.RemoveDraft(entry.TabId);
+            restored++;
+        }
+
+        return restored;
+    }
+
+    /// <summary>Останавливает таймер и очищает черновики автосохранения при штатном закрытии приложения.</summary>
+    public void CleanupAutosaveOnExit(AutosaveService? overrideService = null)
+    {
+        _autosaveTimer?.Stop();
+        (overrideService ?? _autosaveService).ClearAllDrafts();
+    }
+
     /// <summary>Считывает активную сборку SolidWorks (включая выбор исполнений) и объединяет данные с таблицей.</summary>
     public async Task ExecuteReadAssemblyAsync(string? preferredPath = null)
     {
@@ -959,17 +1365,19 @@ public class MainViewModel : ViewModelBase
         }
 
         RefreshCadStatus();
+        (IReadOnlyList<ConfigurationData> Configs, SpecificationFormType FormType)? selection = null;
         IReadOnlyList<string>? chosenConfigs = null;
 
         var meta = await Task.Run(() => _cadBridge.TryGetMetadata(preferredPath)).ConfigureAwait(true);
         if (meta != null && meta.Ok && meta.Configurations.Count > 0)
         {
-            chosenConfigs = PromptConfigurationsSelection(meta.Configurations, meta.ActiveConfiguration);
-            if (chosenConfigs == null)
+            selection = PromptConfigurationsSelection(meta.Configurations, meta.ActiveConfiguration);
+            if (selection == null)
             {
                 StatusMessage = Loc.GetString("Status.ReadCancelled", Loc.IsRussian ? "Чтение сборки отменено" : "Assembly read cancelled");
                 return;
             }
+            chosenConfigs = selection.Value.Configs.Select(c => c.Name).ToList();
         }
         else if (meta != null && !meta.Ok && !string.IsNullOrWhiteSpace(meta.ErrorMessage))
         {
@@ -1013,7 +1421,7 @@ public class MainViewModel : ViewModelBase
 
             ProgressPercent = 90;
             ProgressMessage = Loc.GetString("Status.SwDistributing", Loc.IsRussian ? "Распределение по разделам и оформление..." : "Grouping into sections and formatting...");
-            ApplyCadSnapshotResult(res, chosenConfigs);
+            ApplyCadSnapshotResult(res, selection?.Configs, selection?.FormType ?? SpecificationFormType.Single);
             ProgressPercent = 100;
         }
         finally
@@ -1045,16 +1453,18 @@ public class MainViewModel : ViewModelBase
             return;
         }
 
+        (IReadOnlyList<ConfigurationData> Configs, SpecificationFormType FormType)? selection = null;
         IReadOnlyList<string>? chosenConfigs = null;
         if (loaded.PrimarySnapshot.Configurations.Count > 1)
         {
-            chosenConfigs = PromptConfigurationsSelection(loaded.PrimarySnapshot.Configurations, loaded.PrimarySnapshot.ActiveConfiguration);
-            if (chosenConfigs == null)
+            selection = PromptConfigurationsSelection(loaded.PrimarySnapshot.Configurations, loaded.PrimarySnapshot.ActiveConfiguration);
+            if (selection == null)
             {
                 StatusMessage = Loc.GetString("Status.ConfigsCancelled", Loc.IsRussian ? "Загрузка конфигураций отменена" : "Configuration loading cancelled");
                 return;
             }
 
+            chosenConfigs = selection.Value.Configs.Select(c => c.Name).ToList();
             var needReload = chosenConfigs.Any(c => !loaded.SnapshotsByConfig.ContainsKey(c));
             if (needReload)
             {
@@ -1078,7 +1488,7 @@ public class MainViewModel : ViewModelBase
             }
         }
 
-        ApplyCadSnapshotResult(loaded, chosenConfigs);
+        ApplyCadSnapshotResult(loaded, selection?.Configs, selection?.FormType ?? SpecificationFormType.Single);
     }
 
     /// <summary>Синхронизирует номера позиций на выносках (Balloons) открытого чертежа SolidWorks с таблицей.</summary>
@@ -1490,10 +1900,14 @@ public class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(AddInStatusText));
     }
 
-    private IReadOnlyList<string>? PromptConfigurationsSelection(IReadOnlyList<string> configs, string activeConfig)
+    private (IReadOnlyList<ConfigurationData> Configs, SpecificationFormType FormType)? PromptConfigurationsSelection(IReadOnlyList<string> configs, string activeConfig)
     {
-        if (configs == null || configs.Count == 0) return Array.Empty<string>();
-        var vm = new ConfigurationSelectorViewModel(configs, activeConfig);
+        if (configs == null || configs.Count == 0)
+        {
+            return (Array.Empty<ConfigurationData>(), SpecificationFormType.Single);
+        }
+
+        var vm = new ConfigurationSelectorViewModel(configs, activeConfig, _document.FormType);
         var dlg = new ConfigurationSelectorWindow(vm);
         var mainWin = Application.Current?.MainWindow;
         if (mainWin != null && mainWin.IsLoaded && mainWin.IsVisible)
@@ -1501,21 +1915,43 @@ public class MainViewModel : ViewModelBase
             dlg.Owner = mainWin;
         }
 
-        return dlg.ShowDialog() == true ? vm.GetSelectedConfigurationNames() : null;
+        return dlg.ShowDialog() == true
+            ? (vm.GetSelectedConfigurations(), vm.GetEffectiveFormType())
+            : null;
     }
 
-    private void ApplyCadSnapshotResult(CadReadAssemblyResponse readRes, IReadOnlyList<string>? chosenConfigs)
+    private void ApplyCadSnapshotResult(
+        CadReadAssemblyResponse readRes,
+        IReadOnlyList<ConfigurationData>? selectedConfigs,
+        SpecificationFormType chosenFormType = SpecificationFormType.Single)
     {
         if (readRes.PrimarySnapshot == null) return;
 
         var primary = readRes.PrimarySnapshot;
-        var cfgsToUse = (chosenConfigs != null && chosenConfigs.Count > 0)
-            ? chosenConfigs
-            : readRes.SelectedConfigurations;
+        ActiveTab.SnapshotsByConfig.Clear();
+        foreach (var kv in readRes.SnapshotsByConfig)
+        {
+            ActiveTab.SnapshotsByConfig[kv.Key] = kv.Value;
+        }
+        ActiveTab.LastAssemblySnapshot = primary;
+
+        var effectiveConfigs = selectedConfigs;
+        if ((effectiveConfigs == null || effectiveConfigs.Count == 0) && readRes.SelectedConfigurations.Count > 0)
+        {
+            effectiveConfigs = readRes.SelectedConfigurations
+                .Select((name, idx) => new ConfigurationData
+                {
+                    Name = name,
+                    Suffix = ConfigurationItemViewModel.InferSuffix(name, string.Equals(name, primary.ActiveConfiguration, StringComparison.OrdinalIgnoreCase), idx),
+                    IsBase = string.Equals(name, primary.ActiveConfiguration, StringComparison.OrdinalIgnoreCase) || idx == 0,
+                    IncludeInSpecification = true
+                })
+                .ToList();
+        }
 
         var selectedSnap = primary;
-        if (cfgsToUse != null && cfgsToUse.Count == 1 &&
-            readRes.SnapshotsByConfig.TryGetValue(cfgsToUse[0], out var singleSnap))
+        if (effectiveConfigs != null && effectiveConfigs.Count == 1 &&
+            readRes.SnapshotsByConfig.TryGetValue(effectiveConfigs[0].Name, out var singleSnap))
         {
             selectedSnap = singleSnap;
         }
@@ -1523,16 +1959,26 @@ public class MainViewModel : ViewModelBase
         ApplyAssemblySnapshot(selectedSnap);
         TableEditor.FormatSpecification();
 
-        if (cfgsToUse != null && cfgsToUse.Count > 0)
+        if (effectiveConfigs != null && effectiveConfigs.Count > 1)
         {
-            ApplySelectedConfigurations(cfgsToUse);
+            var effectiveForm = chosenFormType is SpecificationFormType.GroupVariantB or SpecificationFormType.GroupVariantG
+                ? chosenFormType
+                : SpecificationFormType.GroupVariantA;
+            ApplySelectedConfigurations(effectiveConfigs, effectiveForm);
             DocumentTree.SetConfigurations(
-                primary.Configurations.Count > 0 ? primary.Configurations : cfgsToUse,
-                cfgsToUse[0]);
+                primary.Configurations.Count > 0 ? primary.Configurations : effectiveConfigs.Select(c => c.Name).ToList(),
+                effectiveConfigs[0].Name);
+        }
+        else if (effectiveConfigs != null && effectiveConfigs.Count == 1)
+        {
+            ApplySelectedConfigurations(effectiveConfigs, SpecificationFormType.Single);
+            DocumentTree.SetConfigurations(
+                primary.Configurations.Count > 0 ? primary.Configurations : effectiveConfigs.Select(c => c.Name).ToList(),
+                effectiveConfigs[0].Name);
         }
 
         DocumentTree.UpdateFromRows(TableEditor.Rows);
-        SheetPreview.UpdateFromSpecification(TableEditor.Rows);
+        RefreshActiveSheetPreview();
         IsDirty = true;
         UpdateWindowTitle();
     }
@@ -1583,7 +2029,7 @@ public class MainViewModel : ViewModelBase
             var settings = ConfigManager.LoadSettings();
             IsSplitViewEnabled = settings.General.SplitViewTableAndPreview;
             ApplyRuntimeConfigs(settings);
-            SheetPreview.UpdateFromSpecification(TableEditor.Rows);
+            RefreshActiveSheetPreview();
         }
         catch (Exception ex)
         {
@@ -1618,7 +2064,10 @@ public class MainViewModel : ViewModelBase
         var blankDims = ConfigManager.LoadBlankDimensions();
 
         _mergeService.Configure(groups, mappings, materials);
-        TableEditor.ConfigureRuntimeConfigs(settings, groups, materials, blankDims);
+        foreach (var tab in Tabs)
+        {
+            tab.TableEditor.ConfigureRuntimeConfigs(settings, groups, materials, blankDims);
+        }
     }
 
     private void RecordRecentFile(string? filePath)
@@ -1836,41 +2285,280 @@ public class MainViewModel : ViewModelBase
     /// Применяет список выбранных пользователем конфигураций (исполнений) сборки:
     /// переключает между единичной (1 исполнение) и групповой (>1 исполнения) спецификацией.
     /// </summary>
+    public async Task ReloadMissingConfigurationsAndApplyAsync(
+        IReadOnlyList<ConfigurationData> selectedConfigs,
+        SpecificationFormType formType)
+    {
+        if (selectedConfigs == null || selectedConfigs.Count == 0) return;
+
+        var missing = selectedConfigs
+            .Where(c => !ActiveTab.SnapshotsByConfig.ContainsKey(c.Name))
+            .Select(c => c.Name)
+            .ToList();
+
+        if (missing.Count > 0 && _cadBridge != null && IsSolidWorksConnected &&
+            !string.IsNullOrWhiteSpace(_document.SourceAssemblyPath))
+        {
+            IsBusy = true;
+            ProgressPercent = 20;
+            ProgressMessage = Loc.GetString("Status.SwReadingConfigs", Loc.IsRussian ? "Чтение выбранных конфигураций..." : "Reading selected configurations...");
+            try
+            {
+                var reloaded = await _cadBridge.ReadAssemblyAsync(
+                    _document.SourceAssemblyPath,
+                    selectedConfigs.Select(c => c.Name).ToList(),
+                    null).ConfigureAwait(true);
+
+                if (reloaded.Ok)
+                {
+                    foreach (var kv in reloaded.SnapshotsByConfig)
+                    {
+                        ActiveTab.SnapshotsByConfig[kv.Key] = kv.Value;
+                    }
+                    if (reloaded.PrimarySnapshot != null)
+                    {
+                        ActiveTab.LastAssemblySnapshot = reloaded.PrimarySnapshot;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                DiagnosticLog.Warn("MainViewModel", "Не удалось дочитать недостающие конфигурации из SolidWorks.", ex);
+            }
+            finally
+            {
+                IsBusy = false;
+                ProgressPercent = 0;
+                ProgressMessage = string.Empty;
+            }
+        }
+
+        ApplySelectedConfigurations(selectedConfigs, formType);
+    }
+
     public void ApplySelectedConfigurations(IReadOnlyList<string> selectedConfigs)
     {
         if (selectedConfigs == null || selectedConfigs.Count == 0) return;
 
-        if (selectedConfigs.Count > 1)
+        var activeName = string.IsNullOrWhiteSpace(_document.ActiveConfiguration)
+            ? selectedConfigs[0]
+            : _document.ActiveConfiguration;
+
+        var models = selectedConfigs.Select((name, idx) => new ConfigurationData
         {
-            _document.FormType = SpecificationFormType.GroupVariantA;
-            _document.Configurations.Clear();
-            foreach (var cfg in selectedConfigs)
-            {
-                _document.Configurations.Add(new ConfigurationData
-                {
-                    Name = cfg,
-                    Suffix = cfg,
-                    IsBase = string.Equals(cfg, _document.ActiveConfiguration, StringComparison.OrdinalIgnoreCase),
-                    IncludeInSpecification = true
-                });
-            }
-            StatusMessage = Loc.Format(
-                "Status.GroupModeActiveFmt",
-                Loc.IsRussian ? "Включен режим групповой спецификации ({0} исполнений)" : "Group specification enabled ({0} executions)",
-                selectedConfigs.Count);
-        }
-        else
+            Name = name,
+            Suffix = ConfigurationItemViewModel.InferSuffix(name, string.Equals(name, activeName, StringComparison.OrdinalIgnoreCase), idx),
+            IsBase = string.Equals(name, activeName, StringComparison.OrdinalIgnoreCase) || idx == 0,
+            IncludeInSpecification = true
+        }).ToList();
+
+        var targetForm = models.Count > 1
+            ? (_document.FormType is SpecificationFormType.GroupVariantB or SpecificationFormType.GroupVariantG
+                ? _document.FormType
+                : SpecificationFormType.GroupVariantA)
+            : SpecificationFormType.Single;
+
+        ApplySelectedConfigurations(models, targetForm);
+    }
+
+    /// <summary>
+    /// Формирует единичную или групповую (Вариант А / Вариант Б по ГОСТ 2.106) спецификацию для выбранных исполнений.
+    /// </summary>
+    public void ApplySelectedConfigurations(
+        IReadOnlyList<ConfigurationData> selectedConfigs,
+        SpecificationFormType formType)
+    {
+        if (selectedConfigs == null || selectedConfigs.Count == 0) return;
+
+        var activeList = selectedConfigs
+            .Where(c => c != null && c.IncludeInSpecification)
+            .ToList();
+        if (activeList.Count == 0) return;
+
+        if (activeList.Count == 1 || formType == SpecificationFormType.Single)
         {
             _document.FormType = SpecificationFormType.Single;
-            _document.ActiveConfiguration = selectedConfigs[0];
+            _document.ActiveConfiguration = activeList[0].Name;
+            _document.Configurations = activeList;
+
+            if (ActiveTab.SnapshotsByConfig.TryGetValue(activeList[0].Name, out var singleSnap) &&
+                !ReferenceEquals(ActiveTab.LastAssemblySnapshot, singleSnap))
+            {
+                ApplyAssemblySnapshot(singleSnap);
+                TableEditor.FormatSpecification();
+            }
+
+            TableEditor.SetGroupConfigurationMode(SpecificationFormType.Single, _document.Configurations);
+            RefreshActiveSheetPreview();
+            DocumentTree.SetConfigurations(activeList.Select(c => c.Name).ToList(), activeList[0].Name);
+            TableEditor.NotifyDocumentModified();
             StatusMessage = Loc.Format(
                 "Status.ActiveConfigSetFmt",
                 Loc.IsRussian ? "Активная конфигурация: {0}" : "Active configuration: {0}",
-                selectedConfigs[0]);
+                activeList[0].Name);
+            return;
         }
 
-        DocumentTree.SetConfigurations(selectedConfigs, selectedConfigs[0]);
+        var effectiveForm = formType is SpecificationFormType.GroupVariantB or SpecificationFormType.GroupVariantG
+            ? formType
+            : SpecificationFormType.GroupVariantA;
+
+        var items = CollectGroupComponentItems(activeList);
+        if (items.Count > 0)
+        {
+            var classifier = new EskdClassifier(_mergeService.Groups, _mergeService.PropertyMappings, _mergeService.Materials);
+            var sorter = new SortEngine(_mergeService.Groups, _mergeService.Materials);
+            var processor = new ConfigurationProcessor(classifier, sorter);
+
+            var baseDesig = SheetPreview.DocumentDesignation;
+            var groupResult = processor.Process(items, activeList, effectiveForm, baseDesig);
+
+            _isLoading = true;
+            try
+            {
+                processor.ApplyToDocument(_document, groupResult);
+                new PositionNumberingService().NumberDocument(_document);
+                _document.Pages.Clear();
+                TableEditor.LoadFromDocument(_document);
+                TableEditor.ExportToDocument(_document);
+            }
+            finally
+            {
+                _isLoading = false;
+            }
+        }
+        else
+        {
+            _document.FormType = effectiveForm;
+            _document.Configurations = activeList;
+            TableEditor.SetGroupConfigurationMode(effectiveForm, activeList);
+        }
+
+        RefreshActiveSheetPreview();
+        DocumentTree.SetConfigurations(activeList.Select(c => c.Name).ToList(), activeList[0].Name);
+        DocumentTree.UpdateFromRows(TableEditor.Rows);
         TableEditor.NotifyDocumentModified();
+
+        StatusMessage = Loc.Format(
+            "Status.GroupModeActiveFmt",
+            Loc.IsRussian ? "Включен режим групповой спецификации ({0} исполнений)" : "Group specification enabled ({0} executions)",
+            activeList.Count);
+    }
+
+    private List<ComponentItem> CollectGroupComponentItems(IReadOnlyList<ConfigurationData> configs)
+    {
+        var aggregated = new Dictionary<string, ComponentItem>(StringComparer.OrdinalIgnoreCase);
+        bool hasMultiSnapshots = configs.Count > 0 &&
+                                 ActiveTab.SnapshotsByConfig.Count > 0 &&
+                                 configs.Any(c => ActiveTab.SnapshotsByConfig.ContainsKey(c.Name));
+
+        if (hasMultiSnapshots)
+        {
+            var stampBase = SheetPreview.ExportToStamp();
+            foreach (var cfg in configs)
+            {
+                if (!ActiveTab.SnapshotsByConfig.TryGetValue(cfg.Name, out var snap))
+                {
+                    if (ActiveTab.LastAssemblySnapshot == null) continue;
+                    snap = ActiveTab.LastAssemblySnapshot;
+                }
+
+                var (rows, _) = _mergeService.MergeFlatRows(
+                    Array.Empty<SpecificationRow>(),
+                    stampBase.Clone(),
+                    snap,
+                    _activeStampProfile,
+                    removeAllMissingCadComponents: true,
+                    manualSectionOverrides: _document.ManualSectionOverrides);
+
+                var colKey = cfg.GetColumnHeader();
+                foreach (var row in rows)
+                {
+                    if (row.Kind != RowKind.Component) continue;
+                    AddRowToGroupComponentPool(aggregated, row, colKey);
+                }
+            }
+        }
+        else
+        {
+            foreach (var vmRow in TableEditor.Rows)
+            {
+                if (vmRow.Kind != RowKind.Component) continue;
+                var core = vmRow.ToCoreRow();
+                if (core.ConfigurationQuantities.Count > 0)
+                {
+                    foreach (var cfg in configs)
+                    {
+                        var colKey = cfg.GetColumnHeader();
+                        var qtyStr = core.ConfigurationQuantities.TryGetValue(colKey, out var q) ? q : string.Empty;
+                        if (string.Equals(qtyStr, "-", StringComparison.Ordinal)) continue;
+                        var cloned = core.Clone();
+                        cloned.Quantity = qtyStr;
+                        AddRowToGroupComponentPool(aggregated, cloned, colKey);
+                    }
+                }
+                else
+                {
+                    foreach (var cfg in configs)
+                    {
+                        AddRowToGroupComponentPool(aggregated, core, cfg.GetColumnHeader());
+                    }
+                }
+            }
+        }
+
+        return aggregated.Values.ToList();
+    }
+
+    private static void AddRowToGroupComponentPool(
+        Dictionary<string, ComponentItem> pool,
+        SpecificationRow row,
+        string configHeader)
+    {
+        var desig = (row.Designation ?? string.Empty).Trim();
+        var name = (row.Name ?? string.Empty).Trim();
+        var note = (row.Note ?? string.Empty).Trim();
+        var key = $"{(int)row.Section}|{desig}|{name}|{note}";
+
+        if (!pool.TryGetValue(key, out var item))
+        {
+            item = new ComponentItem
+            {
+                Id = string.IsNullOrWhiteSpace(row.SourceComponentId) ? row.Id : row.SourceComponentId,
+                FilePath = row.CadFilePath ?? string.Empty,
+                ConfigurationName = row.CadConfiguration ?? string.Empty,
+                ExplicitSection = row.Section,
+                Format = row.Format ?? string.Empty,
+                Zone = row.Zone ?? string.Empty,
+                Designation = desig,
+                Name = name,
+                Unit = row.Unit ?? string.Empty,
+                Note = note,
+                PositionDirective = row.PositionDirective ?? string.Empty,
+                IsPositionLocked = row.IsPositionLocked,
+                HasDrawing = !string.Equals(row.Format, "БЧ", StringComparison.OrdinalIgnoreCase)
+            };
+            pool[key] = item;
+        }
+
+        double qty = 1.0;
+        if (!string.IsNullOrWhiteSpace(row.Quantity) &&
+            double.TryParse(row.Quantity.Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsed))
+        {
+            qty = parsed;
+        }
+        else if (row.NumericQuantity.HasValue)
+        {
+            qty = row.NumericQuantity.Value;
+        }
+        else if (row.Section == SectionType.Documentation && string.IsNullOrWhiteSpace(row.Quantity))
+        {
+            qty = 1.0;
+        }
+
+        item.ConfigurationQuantities[configHeader] = item.ConfigurationQuantities.TryGetValue(configHeader, out var prev)
+            ? prev + qty
+            : qty;
     }
 
     private static ConfigManager? TryCreateConfigManager()
@@ -2356,27 +3044,58 @@ public class MainViewModel : ViewModelBase
     private void StartBackgroundUpdateCheck()
     {
         var settings = ConfigManager?.LoadSettings() ?? new AppSettings();
-        if (!UpdateCheckerService.ShouldAutoCheckNow(settings.Updates, DateTime.UtcNow))
+        if (!settings.Updates.AutoCheckOnStartup)
+        {
+            DiagnosticLog.Info("Update", "Автопроверка обновлений при запуске отключена в настройках.");
+            return;
+        }
+
+        // Если пользователь не задал интервал > 1 дня вручную, проверяем при каждом запуске программы.
+        if (settings.Updates.CheckFrequencyDays > 1 &&
+            !UpdateCheckerService.ShouldAutoCheckNow(settings.Updates, DateTime.UtcNow))
         {
             return;
         }
 
         _ = Task.Run(async () =>
         {
-            await Task.Delay(2000).ConfigureAwait(false);
+            await Task.Delay(1500).ConfigureAwait(false);
 
             try
             {
                 var curVersion = GetCurrentAppVersion();
+                DiagnosticLog.Info("Update", $"Запуск фоновой проверки обновлений (текущая: v{curVersion}, канал: {settings.Updates.UpdateChannel}).");
                 var result = await _updateChecker.CheckForUpdatesAsync(curVersion, settings.Updates).ConfigureAwait(false);
+
+                if (result.IsSuccess)
+                {
+                    settings.Updates.LastCheckDate = DateTime.UtcNow;
+                    try
+                    {
+                        ConfigManager?.SaveSettings(settings);
+                    }
+                    catch (Exception saveEx)
+                    {
+                        DiagnosticLog.Warn("Update", "Не удалось сохранить дату автопроверки обновлений.", saveEx);
+                    }
+                }
+                else
+                {
+                    DiagnosticLog.Warn("Update", $"Фоновая проверка обновлений не удалась: {result.ErrorMessage}");
+                }
 
                 if (result.IsSuccess && result.IsUpdateAvailable)
                 {
+                    DiagnosticLog.Info("Update", $"Найдено обновление при запуске: v{result.LatestVersion}.");
                     Application.Current?.Dispatcher?.Invoke(() =>
                     {
                         AvailableUpdateResult = result;
                         AvailableUpdateVersion = result.LatestVersion;
                         IsUpdateBannerVisible = true;
+                        StatusMessage = Loc.Format(
+                            "Settings.UpdateAvailableFmt",
+                            Loc.IsRussian ? "Доступна новая версия: v{0}" : "New version available: v{0}",
+                            result.LatestVersion);
                     });
                 }
             }
@@ -2481,4 +3200,7 @@ public class MainViewModel : ViewModelBase
 /// <summary>
 /// Элемент списка недавно открытых спецификаций (<c>.swspec</c>).
 /// </summary>
-public sealed record RecentFileItem(string FilePath, string FileName);
+public sealed record RecentFileItem(string FilePath, string FileName)
+{
+    public string DirectoryPath => Path.GetDirectoryName(FilePath) ?? string.Empty;
+}

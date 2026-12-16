@@ -219,4 +219,18 @@ public sealed class Stage1And2FeaturesTests
             if (File.Exists(tempFile)) File.Delete(tempFile);
         }
     }
+
+    [Fact]
+    public void UpdateSettings_DefaultShouldCheckUpdatesOnEveryStartupEvenSameDay()
+    {
+        var now = DateTime.UtcNow;
+        var settings = new UpdateSettings
+        {
+            AutoCheckOnStartup = true,
+            LastCheckDate      = now.AddMinutes(-5)
+        };
+
+        settings.CheckFrequencyDays.Should().Be(0);
+        UpdateCheckerService.ShouldAutoCheckNow(settings, now).Should().BeTrue();
+    }
 }
