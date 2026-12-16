@@ -284,7 +284,9 @@ public partial class MainWindow : Window
 
     private void OnTreeSelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
-        if (DataContext is MainViewModel vm && e.NewValue is DocumentSectionNode sectionNode)
+        if (DataContext is MainViewModel vm &&
+            !vm.DocumentTree.IsSuppressingNavigation &&
+            e.NewValue is DocumentSectionNode sectionNode)
         {
             vm.DocumentTree.SelectedSection = sectionNode;
         }
@@ -296,6 +298,14 @@ public partial class MainWindow : Window
         {
             item.IsSelected = true;
             item.Focus();
+        }
+    }
+
+    private void OnTreeItemSelected(object sender, RoutedEventArgs e)
+    {
+        if (ReferenceEquals(sender, e.OriginalSource) && sender is System.Windows.Controls.TreeViewItem item)
+        {
+            item.BringIntoView();
         }
     }
 

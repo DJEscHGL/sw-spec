@@ -46,6 +46,9 @@ public sealed class SpecificationRow
     /// <summary>Если true, перенос строки создан пользователем вручную и сохраняется при переформировании спецификации.</summary>
     public bool IsManualWrap { get; set; }
 
+    /// <summary>Если true, раздел принудительно начинается с новой страницы спецификации.</summary>
+    public bool PageBreakBefore { get; set; }
+
     /// <summary>Графа «Обозначение».</summary>
     public string Designation { get; set; } = string.Empty;
 
@@ -195,6 +198,7 @@ public sealed class SpecificationRow
         IsPositionLocked        = IsPositionLocked,
         IsRowLocked             = IsRowLocked,
         IsManualWrap            = IsManualWrap,
+        PageBreakBefore         = PageBreakBefore,
         Designation             = Designation,
         Name                    = Name,
         Quantity                = Quantity,

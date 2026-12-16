@@ -291,7 +291,8 @@ public sealed class SwSpecFileSerializer
                 Section         = row.Section.ToString(),
                 Name            = row.Name ?? string.Empty,
                 ExecutionSuffix = NullIfEmpty(row.ExecutionSuffix),
-                IsRowLocked     = row.IsRowLocked ? true : null
+                IsRowLocked     = row.IsRowLocked ? true : null,
+                PageBreakBefore = row.PageBreakBefore ? true : null
             };
         }
 
@@ -499,7 +500,9 @@ public sealed class SwSpecFileSerializer
                     Kind            = rowKind,
                     Section         = currentSection,
                     Name            = rowDto.Name ?? string.Empty,
-                    ExecutionSuffix = rowDto.ExecutionSuffix
+                    ExecutionSuffix = rowDto.ExecutionSuffix,
+                    IsRowLocked     = rowDto.IsRowLocked ?? false,
+                    PageBreakBefore = rowDto.PageBreakBefore ?? false
                 };
                 flatRows.Add(headerRow);
 
@@ -860,6 +863,9 @@ public sealed class SwSpecFileSerializer
 
         [JsonPropertyName("is_manual_wrap")]
         public bool? IsManualWrap { get; set; }
+
+        [JsonPropertyName("page_break_before")]
+        public bool? PageBreakBefore { get; set; }
 
         [JsonPropertyName("designation")]
         public string? Designation { get; set; }

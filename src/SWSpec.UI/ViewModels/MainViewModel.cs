@@ -61,6 +61,7 @@ public class MainViewModel : ViewModelBase
     private int _selectedTabIndex;
     private bool _isSplitViewEnabled;
     private string _selectedPositionText = "Строка не выбрана";
+    private bool _isSyncingSelection;
 
     private bool _isUpdateBannerVisible;
     private string _availableUpdateVersion = string.Empty;
@@ -338,7 +339,7 @@ public class MainViewModel : ViewModelBase
     public SpecificationFormType CurrentFormType => _document.FormType;
 
     private void RefreshActiveSheetPreview() =>
-        SheetPreview.UpdateFromSpecification(TableEditor.Rows, _document.FormType, _document.Configurations);
+        SheetPreview.UpdateFromSpecification(TableEditor.Rows, _document.FormType, _document.Configurations, TableEditor.CurrentPaginationSettings);
 
     public string SelectedPositionText { get => _selectedPositionText; set => SetField(ref _selectedPositionText, value); }
 
@@ -805,7 +806,20 @@ public class MainViewModel : ViewModelBase
     private void HandleTabRowsChanged(DocumentTabViewModel tab)
     {
         tab.DocumentTree.UpdateFromRows(tab.TableEditor.Rows);
-        tab.SheetPreview.UpdateFromSpecification(tab.TableEditor.Rows, tab.Document.FormType, tab.Document.Configurations);
+        tab.SheetPreview.UpdateFromSpecification(tab.TableEditor.Rows, tab.Document.FormType, tab.Document.Configurations, tab.TableEditor.CurrentPaginationSettings);
+        if (!_isSyncingSelection)
+        {
+            _isSyncingSelection = true;
+            try
+            {
+                tab.DocumentTree.SelectNodeForRow(tab.TableEditor.SelectedRow);
+                tab.SheetPreview.HighlightRow(tab.TableEditor.SelectedRow, navigateToPage: false);
+            }
+            finally
+            {
+                _isSyncingSelection = false;
+            }
+        }
         if (!tab.IsLoading)
         {
             tab.IsDirty = true;
@@ -830,7 +844,23 @@ public class MainViewModel : ViewModelBase
         tab.TableEditor.RowsChanged += (_, _) => HandleTabRowsChanged(tab);
         tab.TableEditor.PropertyChanged += (_, e) =>
         {
-            if (ReferenceEquals(tab, ActiveTab) && e.PropertyName == nameof(TableEditorViewModel.SelectedRow))
+            if (e.PropertyName == nameof(TableEditorViewModel.SelectedRow) && !_isSyncingSelection)
+            {
+                _isSyncingSelection = true;
+                try
+                {
+                    tab.DocumentTree.SelectNodeForRow(tab.TableEditor.SelectedRow);
+                    tab.SheetPreview.HighlightRow(tab.TableEditor.SelectedRow, navigateToPage: true);
+                }
+                finally
+                {
+                    _isSyncingSelection = false;
+                }
+            }
+
+            if (ReferenceEquals(tab, ActiveTab) &&
+                (e.PropertyName == nameof(TableEditorViewModel.SelectedRow) ||
+                 e.PropertyName == nameof(TableEditorViewModel.SelectedPositionInfo)))
             {
                 SelectedPositionText = tab.TableEditor.SelectedPositionInfo;
             }
@@ -852,6 +882,13 @@ public class MainViewModel : ViewModelBase
             if (ReferenceEquals(tab, ActiveTab))
             {
                 OnSectionNavigationRequested(tab, sectionType);
+            }
+        };
+        tab.DocumentTree.RowNavigationRequested += (_, node) =>
+        {
+            if (ReferenceEquals(tab, ActiveTab))
+            {
+                OnRowNavigationRequested(tab, node);
             }
         };
 
@@ -889,12 +926,48 @@ public class MainViewModel : ViewModelBase
         var targetRow = TableEditor.FindSectionHeaderRow(sectionType);
         if (targetRow != null)
         {
-            TableEditor.SelectedRow = targetRow;
-            ScrollToRowRequested?.Invoke(this, targetRow);
+            _isSyncingSelection = true;
+            try
+            {
+                TableEditor.SelectedRow = targetRow;
+                ScrollToRowRequested?.Invoke(this, targetRow);
+                SheetPreview.HighlightRow(targetRow, navigateToPage: true);
+            }
+            finally
+            {
+                _isSyncingSelection = false;
+            }
+
             StatusMessage = Loc.Format(
                 "Status.NavSectionFmt",
                 Loc.IsRussian ? "Переход к разделу «{0}»" : "Navigated to section \"{0}\"",
                 sectionType.GetTitle(Loc.CurrentLanguage));
+        }
+    }
+
+    private void OnRowNavigationRequested(DocumentTabViewModel tab, DocumentSectionNode node)
+    {
+        var targetRow = tab.TableEditor.Rows.FirstOrDefault(r =>
+            !string.IsNullOrWhiteSpace(node.RowId) && string.Equals(r.Id, node.RowId, StringComparison.Ordinal))
+            ?? tab.TableEditor.Rows.FirstOrDefault(r =>
+                r.Kind == RowKind.Component &&
+                r.SectionType == node.SectionType &&
+                string.Equals(r.Name, node.ComponentName, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(r.Designation, node.Designation, StringComparison.OrdinalIgnoreCase));
+
+        if (targetRow != null)
+        {
+            _isSyncingSelection = true;
+            try
+            {
+                tab.TableEditor.SelectedRow = targetRow;
+                ScrollToRowRequested?.Invoke(this, targetRow);
+                tab.SheetPreview.HighlightRow(targetRow, navigateToPage: true);
+            }
+            finally
+            {
+                _isSyncingSelection = false;
+            }
         }
     }
 
@@ -943,7 +1016,6 @@ public class MainViewModel : ViewModelBase
             tab.SheetPreview.LoadFromStamp(tab.Document.Stamp);
             tab.TableEditor.ClearAllRows();
             tab.TableEditor.AddSectionHeaderByParameter(SectionType.Documentation);
-            tab.TableEditor.AddBlankRow();
             tab.DocumentTree.RefreshFromMerge(tab.TableEditor.Rows, Array.Empty<UnclassifiedComponentInfo>());
             tab.CurrentFilePath = string.Empty;
             tab.IsDirty = false;
@@ -1219,7 +1291,7 @@ public class MainViewModel : ViewModelBase
     {
         try
         {
-            SheetPreview.UpdateFromSpecification(TableEditor.Rows, _document.FormType, _document.Configurations);
+            SheetPreview.UpdateFromSpecification(TableEditor.Rows, _document.FormType, _document.Configurations, TableEditor.CurrentPaginationSettings);
             var dialog = new System.Windows.Controls.PrintDialog();
             if (dialog.ShowDialog() != true)
             {

@@ -32,7 +32,7 @@ public static class NativePdfExporter
         var fontMetrics = PdfVectorDocumentWriter.TrueTypeFontMetrics.Parse(ttfBytes);
 
         var rowVms = document.GetAllFlatRows().Select(SpecificationRowViewModel.FromCoreRow).ToList();
-        sheetVm.UpdateFromSpecification(rowVms, document.FormType, document.Configurations);
+        sheetVm.UpdateFromSpecification(rowVms, document.FormType, document.Configurations, document.Pagination);
 
         var pageRowSlices = new List<IReadOnlyList<SpecificationRowViewModel>>();
         if (document.Pages.Count > 0 && !sheetVm.IsVariantBMatrix)

@@ -79,6 +79,8 @@
                 </MenuItem>
                 <MenuItem Header="{Binding [ContextMenu.TogglePosLock], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                           Command="{Binding TogglePositionLockCommand}" />
+                <MenuItem Header="{Binding [ContextMenu.ToggleSectionPageBreak], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          Command="{Binding TogglePageBreakCommand}" />
                 <MenuItem Header="{Binding [ContextMenu.FileNameAsProp], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                           Command="{Binding ApplyFileNameAsPropertiesCommand}">
                     <MenuItem.Icon>
@@ -208,6 +210,11 @@
                                 <Setter Property="Foreground" Value="{DynamicResource Brush.Table.SectionRowForeground}" />
                                 <Setter Property="FontWeight" Value="Bold" />
                             </DataTrigger>
+                            <!-- Section forced to start on new page -->
+                            <DataTrigger Binding="{Binding PageBreakBefore}" Value="True">
+                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                <Setter Property="BorderThickness" Value="0,2,0,0" />
+                            </DataTrigger>
                             <!-- Blank Row Styling -->
                             <DataTrigger Binding="{Binding IsBlankRow}" Value="True">
                                 <Setter Property="Opacity" Value="0.6" />
@@ -216,10 +223,21 @@
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter Property="Background" Value="{DynamicResource Brush.Table.RowHover}" />
                             </Trigger>
+                            <!-- Selection border accent (combines with PageBreakBefore top line when needed) -->
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter Property="Background" Value="{DynamicResource Brush.Table.RowSelected}" />
                                 <Setter Property="Foreground" Value="{DynamicResource Brush.Table.RowSelectedForeground}" />
+                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                <Setter Property="BorderThickness" Value="3,0,0,0" />
                             </Trigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True" />
+                                    <Condition Binding="{Binding PageBreakBefore}" Value="True" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="BorderBrush" Value="{DynamicResource Brush.Accent}" />
+                                <Setter Property="BorderThickness" Value="3,2,0,0" />
+                            </MultiDataTrigger>
                         </Style.Triggers>
                     </Style>
                 </DataGrid.RowStyle>

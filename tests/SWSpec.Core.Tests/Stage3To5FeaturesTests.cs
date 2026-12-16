@@ -107,7 +107,7 @@ public sealed class Stage3To5FeaturesTests
     {
         var editor = new TableEditorViewModel();
         editor.ClearAllRows();
-        editor.AddSectionHeaderByParameter(SectionType.Parts);
+        editor.Rows.Add(SpecificationRowViewModel.CreateHeader(SectionType.Parts));
 
         var row = SpecificationRowViewModel.CreateRow("А4", "", "1", "АБВГ.711111.001", "Кронштейн сварной усиленный", "2", "", "Детали");
         editor.Rows.Add(row);
@@ -153,7 +153,7 @@ public sealed class Stage3To5FeaturesTests
     {
         var editor = new TableEditorViewModel();
         editor.ClearAllRows();
-        editor.AddSectionHeaderByParameter(SectionType.Parts);
+        editor.Rows.Add(SpecificationRowViewModel.CreateHeader(SectionType.Parts));
         var r1 = SpecificationRowViewModel.CreateRow("А4", "", "1", "Д-001", "Вал приводной", "1", "", "Детали");
         var r2 = SpecificationRowViewModel.CreateRow("А4", "", "2", "Д-002", "Фланец верхний", "2", "", "Детали");
         var r3 = SpecificationRowViewModel.CreateRow("А4", "", "3", "Д-003", "Вал ведомый", "1", "", "Детали");
@@ -401,5 +401,149 @@ public sealed class Stage3To5FeaturesTests
             if (File.Exists(tempPdfA)) File.Delete(tempPdfA);
             if (File.Exists(tempPdfB)) File.Delete(tempPdfB);
         }
+    }
+
+    [Fact]
+    public void SectionHeaders_MaterialsAndBlankEditing_ShouldFormatWithSpacingAndPreserveDataBelow()
+    {
+        var vm = new MainViewModel();
+        vm.TableEditor.ClearAllRows();
+        vm.TableEditor.AddSectionHeaderByParameter(SectionType.Parts);
+
+        // Автопромоут пустой стартовой строки при вводе текста
+        var starterRow = vm.TableEditor.SelectedRow!;
+        starterRow.Kind.Should().Be(RowKind.Blank);
+        starterRow.Name = "Втулка бронзовая";
+        starterRow.Quantity = "2";
+        starterRow.Kind.Should().Be(RowKind.Component);
+        starterRow.SectionType.Should().Be(SectionType.Parts);
+
+        // Добавляем раздел «Материалы» — должен появиться разделитель до, заголовок и пустая строка после
+        vm.TableEditor.AddSectionHeaderByParameter(SectionType.Materials);
+        var matHeaderIdx = vm.TableEditor.Rows
+            .Select((r, idx) => (r, idx))
+            .First(x => x.r.IsSectionHeader && x.r.SectionType == SectionType.Materials)
+            .idx;
+        matHeaderIdx.Should().BeGreaterThan(0);
+        vm.TableEditor.Rows[matHeaderIdx - 1].Kind.Should().Be(RowKind.Blank);
+        vm.TableEditor.Rows[matHeaderIdx + 1].Kind.Should().Be(RowKind.Blank);
+
+        // Вводим материал в выделенную строку под «Материалы»
+        var matRow = vm.TableEditor.SelectedRow!;
+        matRow.Name = "Сталь 45 ГОСТ 1050-88";
+        matRow.Note = "1.2 кг";
+        matRow.Kind.Should().Be(RowKind.Component);
+        matRow.SectionType.Should().Be(SectionType.Materials);
+        vm.SheetPreview.SheetRows.Should().Contain(r => r.Kind == RowKind.Component && r.Name == "Сталь 45 ГОСТ 1050-88");
+
+        // Вставка нового раздела НАД существующей строкой данных переносит секцию строки и сохраняет оформление
+        vm.TableEditor.SelectedRow = starterRow;
+        vm.TableEditor.AddSectionHeaderByParameter(SectionType.StandardProducts);
+        var stdHeaderIdx = vm.TableEditor.Rows
+            .Select((r, idx) => (r, idx))
+            .First(x => x.r.IsSectionHeader && x.r.SectionType == SectionType.StandardProducts)
+            .idx;
+        vm.TableEditor.Rows[stdHeaderIdx + 1].Kind.Should().Be(RowKind.Blank);
+
+        // Добавляем строку под «Стандартные изделия» и проверяем «Оформить» (FormatSpecification)
+        var extraRow = SpecificationRowViewModel.CreateRow("", "", "", "", "Болт М8х20", "4", "", "Стандартные изделия");
+        vm.TableEditor.Rows.Insert(stdHeaderIdx + 2, extraRow);
+        vm.TableEditor.FormatSpecification();
+
+        vm.TableEditor.Rows.Should().Contain(r => r.Kind == RowKind.Component && r.Name == "Сталь 45 ГОСТ 1050-88" && r.SectionType == SectionType.Materials);
+        vm.TableEditor.Rows.Should().Contain(r => r.Kind == RowKind.Component && r.Name == "Болт М8х20" && r.SectionType == SectionType.StandardProducts);
+        vm.SheetPreview.SheetRows.Should().Contain(r => r.Kind == RowKind.Component && r.Name == "Сталь 45 ГОСТ 1050-88");
+        vm.DocumentTree.Sections.First(s => s.SectionType == SectionType.Materials).ItemCount.Should().Be(1);
+    }
+
+    [Fact]
+    public void Pagination_ShouldPreventOrphanSectionHeadersAndSupportManualPageBreak()
+    {
+        var vm = new MainViewModel();
+        vm.TableEditor.ClearAllRows();
+        vm.TableEditor.Rows.Add(SpecificationRowViewModel.CreateHeader(SectionType.Parts));
+        vm.TableEditor.Rows.Add(SpecificationRowViewModel.CreateBlank(SectionType.Parts));
+        // 23 детали -> всего 25 строк на Листе 1 (1 свободная строка)
+        for (int i = 1; i <= 23; i++)
+        {
+            vm.TableEditor.Rows.Add(SpecificationRowViewModel.CreateRow("А4", "", i.ToString(), $"Д-{i:D3}", $"Деталь {i}", "1", "", "Детали"));
+        }
+
+        // Добавляем «Материалы» — без переноса заголовок оказался бы один внизу 1-го листа!
+        vm.TableEditor.Rows.Add(SpecificationRowViewModel.CreateBlank(SectionType.Parts));
+        var matHeader = SpecificationRowViewModel.CreateHeader(SectionType.Materials);
+        vm.TableEditor.Rows.Add(matHeader);
+        vm.TableEditor.Rows.Add(SpecificationRowViewModel.CreateBlank(SectionType.Materials));
+        vm.TableEditor.Rows.Add(SpecificationRowViewModel.CreateRow("", "", "24", "", "Сталь 45 ГОСТ 1050-88", "", "1.2 кг", "Материалы"));
+
+        vm.TableEditor.NotifyDocumentModified();
+
+        // Лист 1 не должен заканчиваться заголовком «Материалы»; заголовок и материал переносятся на Лист 2
+        vm.SheetPreview.TotalPages.Should().Be(2);
+        var sheet1 = vm.SheetPreview.GetRowsForSheet(1);
+        var sheet2 = vm.SheetPreview.GetRowsForSheet(2);
+        sheet1.Should().NotContain(r => r.IsSectionHeader && r.SectionType == SectionType.Materials);
+        sheet2[0].IsSectionHeader.Should().BeTrue();
+        sheet2[0].SectionType.Should().Be(SectionType.Materials);
+        sheet2.Should().Contain(r => r.Name == "Сталь 45 ГОСТ 1050-88");
+
+        // Ручной перенос другого раздела на новую страницу (PageBreakBefore) + round-trip .swspec
+        var vm2 = new MainViewModel();
+        vm2.TableEditor.ClearAllRows();
+        vm2.TableEditor.Rows.Add(SpecificationRowViewModel.CreateHeader(SectionType.Parts));
+        vm2.TableEditor.Rows.Add(SpecificationRowViewModel.CreateBlank(SectionType.Parts));
+        vm2.TableEditor.Rows.Add(SpecificationRowViewModel.CreateRow("А4", "", "1", "Д-001", "Деталь 1", "1", "", "Детали"));
+        vm2.TableEditor.Rows.Add(SpecificationRowViewModel.CreateBlank(SectionType.Parts));
+        var manualMatHeader = SpecificationRowViewModel.CreateHeader(SectionType.Materials);
+        vm2.TableEditor.Rows.Add(manualMatHeader);
+        vm2.TableEditor.Rows.Add(SpecificationRowViewModel.CreateBlank(SectionType.Materials));
+        var steelRow = SpecificationRowViewModel.CreateRow("", "", "2", "", "Сталь 45 ГОСТ 1050-88", "", "1.2 кг", "Материалы");
+        vm2.TableEditor.Rows.Add(steelRow);
+
+        // Вызываем команду со строки материала (должна найти родительский заголовок «Материалы»)
+        vm2.TableEditor.SelectedRow = steelRow;
+        vm2.TableEditor.TogglePageBreakCommand.Execute(null);
+        manualMatHeader.PageBreakBefore.Should().BeTrue();
+        vm2.SheetPreview.TotalPages.Should().Be(2);
+        vm2.SheetPreview.GetRowsForSheet(2)[0].SectionType.Should().Be(SectionType.Materials);
+
+        var doc = new SpecificationDocument();
+        vm2.TableEditor.ExportToDocument(doc);
+        var serializer = new SwSpecFileSerializer();
+        var roundtrip = serializer.Deserialize(serializer.Serialize(doc));
+        roundtrip.GetAllFlatRows()
+            .Should().ContainSingle(r => r.Kind == RowKind.SectionHeader && r.Section == SectionType.Materials && r.PageBreakBefore);
+    }
+
+    [Fact]
+    public void SelectionSync_ShouldHighlightAcrossTreeTableAndSheetPreview()
+    {
+        var vm = new MainViewModel();
+        vm.TableEditor.ClearAllRows();
+        vm.TableEditor.Rows.Add(SpecificationRowViewModel.CreateHeader(SectionType.Parts));
+        vm.TableEditor.Rows.Add(SpecificationRowViewModel.CreateBlank(SectionType.Parts));
+        for (int i = 1; i <= 26; i++)
+        {
+            vm.TableEditor.Rows.Add(SpecificationRowViewModel.CreateRow("А4", "", i.ToString(), $"Д-{i:D3}", $"Деталь {i}", "1", "", "Детали"));
+        }
+        vm.TableEditor.NotifyDocumentModified();
+
+        // Деталь 25 оказывается на Листе 2 (строка 27 в плоском списке)
+        var page2Row = vm.TableEditor.Rows.First(r => r.Name == "Деталь 25");
+
+        // Выделение строки в таблице -> подсвечивает узел в дереве и перелистывает превью на Лист 2 с HighlightedRowId
+        vm.TableEditor.SelectedRow = page2Row;
+        vm.SheetPreview.HighlightedRowId.Should().Be(page2Row.Id);
+        vm.SheetPreview.CurrentPage.Should().Be(2);
+        vm.DocumentTree.SelectedSection.Should().NotBeNull();
+        vm.DocumentTree.SelectedSection!.RowId.Should().Be(page2Row.Id);
+
+        // Выделение другого узла в дереве -> выделяет строку в таблице и перелистывает превью обратно на Лист 1
+        var partsNode = vm.DocumentTree.Sections.First(s => s.SectionType == SectionType.Parts);
+        var child1 = partsNode.Children.First(c => c.ComponentName == "Деталь 1");
+        vm.DocumentTree.SelectedSection = child1;
+        vm.TableEditor.SelectedRow!.Name.Should().Be("Деталь 1");
+        vm.SheetPreview.CurrentPage.Should().Be(1);
+        vm.SheetPreview.HighlightedRowId.Should().Be(vm.TableEditor.SelectedRow.Id);
     }
 }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Windows.Input;
+using SWSpec.Core.Configuration;
 using SWSpec.Core.Enums;
 using SWSpec.Core.Models;
 using SWSpec.Core.Services;
@@ -25,6 +26,8 @@ public class SheetPreviewViewModel : ViewModelBase
     private int _rowPageCount = 1;
     private double _zoomLevel = 1.0;
     private List<SpecificationRowViewModel> _allRows = new();
+    private List<List<SpecificationRowViewModel>> _paginatedRowPages = new() { new List<SpecificationRowViewModel>() };
+    private string? _highlightedRowId;
     private SpecificationFormType _formType = SpecificationFormType.Single;
     private IReadOnlyList<ConfigurationData> _executionConfigurations = Array.Empty<ConfigurationData>();
 
@@ -209,6 +212,43 @@ public class SheetPreviewViewModel : ViewModelBase
         FormType is SpecificationFormType.GroupVariantB or SpecificationFormType.GroupVariantG
         && ExecutionConfigurations.Count > 1;
 
+    /// <summary>Идентификатор выделенной строки для подсветки на листе 1:1 предпросмотра.</summary>
+    public string? HighlightedRowId
+    {
+        get => _highlightedRowId;
+        set => SetField(ref _highlightedRowId, value);
+    }
+
+    /// <summary>Подсвечивает указанную строку на векторном бланке 1:1 и при необходимости перелистывает на её страницу.</summary>
+    public void HighlightRow(SpecificationRowViewModel? row, bool navigateToPage = true)
+    {
+        if (row == null || row.IsBlankRow || row.IsReserveRow)
+        {
+            HighlightedRowId = null;
+            return;
+        }
+
+        HighlightedRowId = row.Id;
+
+        if (!navigateToPage)
+        {
+            return;
+        }
+
+        for (int p = 0; p < _paginatedRowPages.Count; p++)
+        {
+            if (_paginatedRowPages[p].Any(r => string.Equals(r.Id, row.Id, StringComparison.Ordinal)))
+            {
+                int targetSheet = p + 1;
+                if (CurrentPage != targetSheet)
+                {
+                    CurrentPage = targetSheet;
+                }
+                break;
+            }
+        }
+    }
+
     /// <summary>Возвращает набор колонок исполнений (до 10 штук по ГОСТ 2.106 Форма 1а) для указанного листа.</summary>
     public IReadOnlyList<ConfigurationData> GetExecutionColumnsForSheet(int sheetNumber)
     {
@@ -373,27 +413,39 @@ public class SheetPreviewViewModel : ViewModelBase
     /// <summary>Подгоняет лист целиком в видимую область просмотра.</summary>
     public void FitToPage() => ZoomLevel = 0.85;
 
-    /// <summary>Пересчитывает общее количество листов (26 строк на лист 1, 30 на последующих) и обновляет отображаемый срез.</summary>
+    /// <summary>Пересчитывает страницы с учётом правил ГОСТ 2.106 (без висячих заголовков, разрыва переносов и ручных разрывов страниц).</summary>
     public void UpdateFromSpecification(
         IEnumerable<SpecificationRowViewModel> rows,
         SpecificationFormType formType = SpecificationFormType.Single,
-        IReadOnlyList<ConfigurationData>? configurations = null)
+        IReadOnlyList<ConfigurationData>? configurations = null,
+        PaginationSettings? paginationSettings = null)
     {
         _allRows = rows.ToList();
         FormType = formType;
         ExecutionConfigurations = configurations?.Where(c => c.IncludeInSpecification).ToList()
             ?? (IReadOnlyList<ConfigurationData>)Array.Empty<ConfigurationData>();
 
-        if (_allRows.Count <= FirstSheetCapacity)
+        var coreList = new List<SpecificationRow>(_allRows.Count);
+        var byCore = new Dictionary<SpecificationRow, SpecificationRowViewModel>(_allRows.Count, ReferenceEqualityComparer.Instance);
+        foreach (var vmRow in _allRows)
         {
-            _rowPageCount = 1;
+            var core = vmRow.ToCoreRow();
+            coreList.Add(core);
+            byCore[core] = vmRow;
         }
-        else
+
+        var engine = new PaginationEngine(paginationSettings);
+        var corePages = engine.PaginateFlatRows(coreList, ExportToStamp());
+        _paginatedRowPages = corePages
+            .Select(p => p.Rows.Select(c => byCore[c]).ToList())
+            .ToList();
+
+        if (_paginatedRowPages.Count == 0)
         {
-            int remaining = _allRows.Count - FirstSheetCapacity;
-            int additionalPages = (int)Math.Ceiling((double)remaining / SubsequentSheetCapacity);
-            _rowPageCount = 1 + additionalPages;
+            _paginatedRowPages.Add(new List<SpecificationRowViewModel>());
         }
+
+        _rowPageCount = _paginatedRowPages.Count;
 
         int blockCount = IsVariantBMatrix
             ? Math.Max(1, (int)Math.Ceiling((double)ExecutionConfigurations.Count / ConfigurationProcessor.MaxColumnsPerVariantBBlock))
@@ -411,17 +463,15 @@ public class SheetPreviewViewModel : ViewModelBase
         int rowSheetNumber = ((clampedPage - 1) % basePages) + 1;
         bool isFirst = rowSheetNumber == 1;
         int targetCapacity = isFirst ? FirstSheetCapacity : SubsequentSheetCapacity;
-        int startIndex = isFirst
-            ? 0
-            : FirstSheetCapacity + (rowSheetNumber - 2) * SubsequentSheetCapacity;
-        int count = (startIndex < _allRows.Count)
-            ? Math.Min(targetCapacity, _allRows.Count - startIndex)
-            : 0;
+
+        var sourceSlice = (rowSheetNumber - 1) < _paginatedRowPages.Count
+            ? _paginatedRowPages[rowSheetNumber - 1]
+            : new List<SpecificationRowViewModel>();
 
         var slice = new List<SpecificationRowViewModel>(targetCapacity);
-        for (int i = 0; i < count; i++)
+        for (int i = 0; i < sourceSlice.Count && i < targetCapacity; i++)
         {
-            slice.Add(_allRows[startIndex + i]);
+            slice.Add(sourceSlice[i]);
         }
 
         while (slice.Count < targetCapacity)

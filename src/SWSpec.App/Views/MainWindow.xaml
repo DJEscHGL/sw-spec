@@ -822,6 +822,7 @@
                                     <Setter Property="ToolTipService.InitialShowDelay" Value="260" />
                                     <Setter Property="ToolTipService.ShowDuration" Value="15000" />
                                     <EventSetter Event="PreviewMouseRightButtonDown" Handler="OnTreeItemPreviewMouseRightButtonDown" />
+                                    <EventSetter Event="Selected" Handler="OnTreeItemSelected" />
                                     <EventSetter Event="MouseEnter" Handler="OnTreeNodeMouseEnter" />
                                     <EventSetter Event="ToolTipOpening" Handler="OnTreeNodeToolTipOpening" />
                                     <Style.Triggers>

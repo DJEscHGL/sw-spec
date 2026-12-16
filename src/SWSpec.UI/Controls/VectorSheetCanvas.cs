@@ -131,6 +131,6 @@ public sealed class VectorSheetCanvas : FrameworkElement
             ? _vm.SheetRows
             : Array.Empty<SpecificationRowViewModel>();
 
-        _template.RenderPage(dc, _gostTypeface, _vm, sheetRows, sheetNumber, totalSheets, Zoom, dpiX, dpiY, snapToPixels: true);
+        _template.RenderPage(dc, _gostTypeface, _vm, sheetRows, sheetNumber, totalSheets, Zoom, dpiX, dpiY, snapToPixels: true, showSelectionHighlight: true);
     }
 }

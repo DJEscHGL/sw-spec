@@ -68,6 +68,8 @@ public class DocumentSectionNode : ViewModelBase
 
     public bool IsUnclassifiedComponentNode => IsComponentNode && PlacementStatus == TreeItemPlacementStatus.Unclassified;
 
+    public string? RowId { get; set; }
+
     public string CadFilePath { get; set; } = string.Empty;
 
     public string CadConfiguration { get; set; } = string.Empty;
@@ -193,6 +195,10 @@ public class DocumentTreeViewModel : ViewModelBase
     private int _unclassifiedCount;
     private IReadOnlyList<UnclassifiedComponentInfo> _lastUnclassified = Array.Empty<UnclassifiedComponentInfo>();
     private readonly TreeNodePreviewProvider _previewProvider = new();
+    private bool _suppressSelectionNavigation;
+
+    /// <summary>Признак программного обновления/синхронизации выделения дерева (подавляет обратную навигацию).</summary>
+    public bool IsSuppressingNavigation => _suppressSelectionNavigation;
 
     public DocumentTreeViewModel()
     {
@@ -209,6 +215,11 @@ public class DocumentTreeViewModel : ViewModelBase
     /// </summary>
     public event EventHandler<SectionType>? SectionNavigationRequested;
 
+    /// <summary>
+    /// Событие навигации при выборе конкретного компонента в дереве.
+    /// </summary>
+    public event EventHandler<DocumentSectionNode>? RowNavigationRequested;
+
     public ObservableCollection<DocumentSectionNode> Sections { get; }
 
     public ObservableCollection<string> Configurations { get; }
@@ -220,11 +231,95 @@ public class DocumentTreeViewModel : ViewModelBase
         get => _selectedSection;
         set
         {
-            if (SetField(ref _selectedSection, value) && value != null && !value.IsUnclassifiedGroup &&
+            if (SetField(ref _selectedSection, value) &&
+                !_suppressSelectionNavigation &&
+                value != null &&
+                !value.IsUnclassifiedGroup &&
                 value.PlacementStatus != TreeItemPlacementStatus.Unclassified)
             {
-                SectionNavigationRequested?.Invoke(this, value.SectionType);
+                if (value.IsComponentNode)
+                {
+                    RowNavigationRequested?.Invoke(this, value);
+                }
+                else
+                {
+                    SectionNavigationRequested?.Invoke(this, value.SectionType);
+                }
             }
+        }
+    }
+
+    /// <summary>Синхронно выделяет в дереве узел, соответствующий строке таблицы, не вызывая обратную навигацию.</summary>
+    public void SelectNodeForRow(SpecificationRowViewModel? row)
+    {
+        _suppressSelectionNavigation = true;
+        try
+        {
+            DocumentSectionNode? matched = null;
+            DocumentSectionNode? matchedParent = null;
+
+            foreach (var sec in Sections)
+            {
+                sec.IsSelected = false;
+                foreach (var child in sec.Children)
+                {
+                    child.IsSelected = false;
+                }
+            }
+
+            if (row == null)
+            {
+                SetField(ref _selectedSection, null, nameof(SelectedSection));
+                return;
+            }
+
+            foreach (var sec in Sections)
+            {
+                if (!sec.IsSectionGroup) continue;
+
+                if (row.IsSectionHeader)
+                {
+                    if (sec.SectionType == row.SectionType)
+                    {
+                        matched = sec;
+                        break;
+                    }
+                    continue;
+                }
+
+                var childMatch = sec.Children.FirstOrDefault(c =>
+                    (!string.IsNullOrWhiteSpace(row.Id) && string.Equals(c.RowId, row.Id, StringComparison.Ordinal)) ||
+                    (sec.SectionType == row.SectionType &&
+                     string.Equals(c.ComponentName, row.Name, StringComparison.OrdinalIgnoreCase) &&
+                     string.Equals(c.Designation, row.Designation, StringComparison.OrdinalIgnoreCase)));
+
+                if (childMatch != null)
+                {
+                    matchedParent = sec;
+                    matched = childMatch;
+                    break;
+                }
+            }
+
+            if (matched == null && !row.IsSectionHeader)
+            {
+                matched = Sections.FirstOrDefault(s => s.IsSectionGroup && s.SectionType == row.SectionType);
+            }
+
+            if (matched != null)
+            {
+                if (matchedParent != null)
+                {
+                    matchedParent.IsExpanded = true;
+                }
+
+                matched.IsSelected = true;
+                SetField(ref _selectedSection, matched, nameof(SelectedSection));
+            }
+        }
+        finally
+        {
+            _suppressSelectionNavigation = false;
         }
     }
 
@@ -454,6 +549,32 @@ public class DocumentTreeViewModel : ViewModelBase
         IEnumerable<SpecificationRowViewModel> rows,
         IReadOnlyList<UnclassifiedComponentInfo>? unclassifiedComponents)
     {
+        _suppressSelectionNavigation = true;
+        try
+        {
+            RefreshFromMergeCore(rows, unclassifiedComponents);
+        }
+        finally
+        {
+            _suppressSelectionNavigation = false;
+        }
+    }
+
+    private void RefreshFromMergeCore(
+        IEnumerable<SpecificationRowViewModel> rows,
+        IReadOnlyList<UnclassifiedComponentInfo>? unclassifiedComponents)
+    {
+        // Сбрасываем выделение до Clear(), чтобы WPF TreeView не перебрасывал SelectedItem на родительский раздел
+        foreach (var sec in Sections)
+        {
+            sec.IsSelected = false;
+            foreach (var c in sec.Children)
+            {
+                c.IsSelected = false;
+            }
+        }
+        SetField(ref _selectedSection, null, nameof(SelectedSection));
+
         var rowList = rows.ToList();
         var unclassifiedList = unclassifiedComponents ?? Array.Empty<UnclassifiedComponentInfo>();
         _lastUnclassified = unclassifiedList;
@@ -500,6 +621,7 @@ public class DocumentTreeViewModel : ViewModelBase
                     isUnclassifiedGroup: false)
                 {
                     IsExpanded       = false,
+                    RowId            = row.Id,
                     CadFilePath      = row.CadFilePath,
                     CadConfiguration = row.CadConfiguration,
                     Designation      = row.Designation,

@@ -825,13 +825,19 @@ internal sealed class GostVectorSheetTemplate
         double zoom,
         double dpiX,
         double dpiY,
-        bool snapToPixels = true)
+        bool snapToPixels = true,
+        bool showSelectionHighlight = false)
     {
         double scale = PtToDipBase * zoom;
         double sheetW = snapToPixels ? Math.Round(PageWidthPt * scale) : PageWidthPt * scale;
         double sheetH = snapToPixels ? Math.Round(PageHeightPt * scale) : PageHeightPt * scale;
 
         dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, sheetW, sheetH));
+
+        if (showSelectionHighlight && vm != null && !string.IsNullOrEmpty(vm.HighlightedRowId))
+        {
+            DrawSelectionHighlightBand(dc, vm.HighlightedRowId, sheetRows, sheetNumber, scale);
+        }
 
         double thinDip;
         double thickDip;
@@ -896,6 +902,37 @@ internal sealed class GostVectorSheetTemplate
         {
             var run = texts[i];
             DrawVectorText(dc, typeface, run.Text, run.XPt, run.YBasePt, run.SizePt, run.Rotated, scale, dpiX);
+        }
+    }
+
+    private void DrawSelectionHighlightBand(
+        DrawingContext dc,
+        string highlightedRowId,
+        IReadOnlyList<SpecificationRowViewModel> sheetRows,
+        int sheetNumber,
+        double scale)
+    {
+        int maxRows = sheetNumber == 1 ? SheetPreviewViewModel.FirstSheetCapacity : SheetPreviewViewModel.SubsequentSheetCapacity;
+        int count = Math.Min(maxRows, sheetRows.Count);
+        var fillBrush = new SolidColorBrush(Color.FromArgb(46, 14, 165, 233));
+        fillBrush.Freeze();
+        var markerBrush = new SolidColorBrush(Color.FromArgb(225, 2, 132, 199));
+        markerBrush.Freeze();
+
+        for (int idx = 0; idx < count; idx++)
+        {
+            if (!string.Equals(sheetRows[idx].Id, highlightedRowId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            double x = 56.1 * scale;
+            double y = (RowY0 + idx * RowH) * scale;
+            double w = (575.3 - 56.1) * scale;
+            double h = RowH * scale;
+            dc.DrawRectangle(fillBrush, null, new Rect(x, y, w, h));
+            dc.DrawRectangle(markerBrush, null, new Rect(x, y, 2.8 * scale, h));
+            break;
         }
     }
 

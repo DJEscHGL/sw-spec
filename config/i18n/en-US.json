@@ -426,7 +426,8 @@
     "SelectedContFmt": "Continuation: {0}",
     "NoPosShort": "n/n",
     "PosFmt": "Pos. {0}",
-    "PosLockedSuffix": " [locked]"
+    "PosLockedSuffix": " [locked]",
+    "PageBreakSuffix": " [new page]"
   },
   "ContextMenu": {
     "InsertRow": "Insert row below",
@@ -441,6 +442,7 @@
     "InsertReserve": "Insert reserve row",
     "ToggleRowLock": "Lock / unlock row",
     "TogglePosLock": "Pin / unpin position number",
+    "ToggleSectionPageBreak": "Start section on new page",
     "MoveUp": "Move up (Alt+Up)",
     "MoveDown": "Move down (Alt+Down)",
     "FormatAll": "Sort -> Renumber -> Wrap",

@@ -426,7 +426,8 @@
     "SelectedContFmt": "Продолжение: {0}",
     "NoPosShort": "б/н",
     "PosFmt": "Поз. {0}",
-    "PosLockedSuffix": " [фикс.]"
+    "PosLockedSuffix": " [фикс.]",
+    "PageBreakSuffix": " [с новой стр.]"
   },
   "ContextMenu": {
     "InsertRow": "Вставить строку ниже",
@@ -441,6 +442,7 @@
     "InsertReserve": "Вставить резервную строку",
     "ToggleRowLock": "Заблокировать / разблокировать строку",
     "TogglePosLock": "Фиксировать / разблокировать позицию",
+    "ToggleSectionPageBreak": "Начать раздел с новой страницы",
     "MoveUp": "Переместить вверх (Alt+↑)",
     "MoveDown": "Переместить вниз (Alt+↓)",
     "FormatAll": "Сортировка → Нумерация → Перенос",

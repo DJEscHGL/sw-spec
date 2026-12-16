@@ -148,8 +148,8 @@ public sealed class PaginationEngine
     }
 
     /// <summary>
-    /// Разбивает уже готовый плоский список строк (например, загруженный из редактора или .swspec)
-    /// на листы 26 + 30 + 30... без изменения состава строк.
+    /// Разбивает плоский список строк (из редактора или .swspec) на листы 26 + 30 + 30...
+    /// с защитой от «висячих» заголовков разделов, разрыва перенесённых позиций и поддержкой ручного переноса раздела (<c>PageBreakBefore</c>).
     /// </summary>
     public List<SpecificationPage> PaginateFlatRows(
         IEnumerable<SpecificationRow> flatRows,
@@ -163,26 +163,73 @@ public sealed class PaginationEngine
 
         var allRows = flatRows.ToList();
         var pages = new List<SpecificationPage>();
+        var currentPage = CreatePage(1, maxSheet1, baseStamp);
+        pages.Add(currentPage);
 
-        var firstPage = CreatePage(1, maxSheet1, baseStamp);
-        var offset = 0;
-
-        while (offset < allRows.Count && firstPage.Rows.Count < maxSheet1)
+        for (var i = 0; i < allRows.Count; i++)
         {
-            firstPage.Rows.Add(allRows[offset++]);
-        }
+            var row = allRows[i];
 
-        pages.Add(firstPage);
-
-        while (offset < allRows.Count)
-        {
-            var nextPage = CreatePage(pages.Count + 1, maxSheetN, baseStamp);
-            while (offset < allRows.Count && nextPage.Rows.Count < maxSheetN)
+            // Не начинаем новый лист с межраздельной незаблокированной пустой строки перед заголовком раздела
+            if (currentPage.Rows.Count == 0 &&
+                row.Kind == RowKind.Blank &&
+                !row.IsRowLocked &&
+                i + 1 < allRows.Count &&
+                IsSectionHeaderRow(allRows[i + 1]))
             {
-                nextPage.Rows.Add(allRows[offset++]);
+                continue;
             }
 
-            pages.Add(nextPage);
+            if (row.PageBreakBefore && currentPage.Rows.Count > 0)
+            {
+                TrimTrailingUnlockedBlanks(currentPage);
+                if (currentPage.Rows.Count > 0)
+                {
+                    currentPage = CreatePage(pages.Count + 1, maxSheetN, baseStamp);
+                    pages.Add(currentPage);
+                }
+            }
+
+            if (IsSectionHeaderRow(row))
+            {
+                var sectionBlockNeeded = MeasureHeaderBlockHeight(allRows, i);
+                if (currentPage.Rows.Count > 0 &&
+                    sectionBlockNeeded <= maxSheetN &&
+                    currentPage.FreeRowsCount < sectionBlockNeeded)
+                {
+                    TrimTrailingUnlockedBlanks(currentPage);
+                    if (currentPage.Rows.Count > 0)
+                    {
+                        currentPage = CreatePage(pages.Count + 1, maxSheetN, baseStamp);
+                        pages.Add(currentPage);
+                    }
+                }
+            }
+            else if (row.Kind == RowKind.Component)
+            {
+                var compBlockHeight = 1;
+                while (i + compBlockHeight < allRows.Count &&
+                       allRows[i + compBlockHeight].Kind == RowKind.WrappedContinuation)
+                {
+                    compBlockHeight++;
+                }
+
+                if (currentPage.Rows.Count > 0 &&
+                    compBlockHeight <= maxSheetN &&
+                    currentPage.FreeRowsCount < compBlockHeight)
+                {
+                    currentPage = CreatePage(pages.Count + 1, maxSheetN, baseStamp);
+                    pages.Add(currentPage);
+                }
+            }
+
+            if (currentPage.FreeRowsCount == 0)
+            {
+                currentPage = CreatePage(pages.Count + 1, maxSheetN, baseStamp);
+                pages.Add(currentPage);
+            }
+
+            currentPage.Rows.Add(row);
         }
 
         var totalPages = pages.Count;
@@ -200,6 +247,50 @@ public sealed class PaginationEngine
         }
 
         return pages;
+    }
+
+    private static bool IsSectionHeaderRow(SpecificationRow row) =>
+        row.Kind is RowKind.SectionHeader or RowKind.VariableDataHeader or RowKind.ConfigurationHeader;
+
+    private static int MeasureHeaderBlockHeight(IReadOnlyList<SpecificationRow> rows, int headerIndex)
+    {
+        var height = 1;
+        var cursor = headerIndex + 1;
+
+        while (cursor < rows.Count && rows[cursor].Kind is RowKind.Blank or RowKind.Reserve)
+        {
+            height++;
+            cursor++;
+        }
+
+        if (cursor < rows.Count && !IsSectionHeaderRow(rows[cursor]))
+        {
+            // Обязательно вмещаем заголовок + отступ + хотя бы первый компонент целиком (с его переносами)
+            height++;
+            cursor++;
+            while (cursor < rows.Count && rows[cursor].Kind == RowKind.WrappedContinuation)
+            {
+                height++;
+                cursor++;
+            }
+        }
+        else
+        {
+            // Даже если в разделе ещё не заполнены строки, не оставляем одинокий заголовок в самом конце листа
+            height++;
+        }
+
+        return height;
+    }
+
+    private static void TrimTrailingUnlockedBlanks(SpecificationPage page)
+    {
+        while (page.Rows.Count > 0 &&
+               page.Rows[^1].Kind == RowKind.Blank &&
+               !page.Rows[^1].IsRowLocked)
+        {
+            page.Rows.RemoveAt(page.Rows.Count - 1);
+        }
     }
 
     /// <summary>

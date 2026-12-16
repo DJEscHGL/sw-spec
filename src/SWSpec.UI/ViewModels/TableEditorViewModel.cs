@@ -27,6 +27,7 @@ public class SpecificationRowViewModel : ViewModelBase
     private bool _isPositionLocked;
     private bool _isRowLocked;
     private bool _isManualWrap;
+    private bool _pageBreakBefore;
     private string _designation = string.Empty;
     private string _name = string.Empty;
     private string _quantity = string.Empty;
@@ -117,6 +118,12 @@ public class SpecificationRowViewModel : ViewModelBase
     {
         get => _isManualWrap;
         set => SetField(ref _isManualWrap, value, OnCellMutated);
+    }
+
+    public bool PageBreakBefore
+    {
+        get => _pageBreakBefore;
+        set => SetField(ref _pageBreakBefore, value, OnCellMutated);
     }
 
     public string Designation
@@ -217,9 +224,29 @@ public class SpecificationRowViewModel : ViewModelBase
 
     private void OnCellMutated()
     {
+        if (_kind is RowKind.Blank or RowKind.Reserve && HasAnyCellContent())
+        {
+            _kind = RowKind.Component;
+            OnPropertyChanged(nameof(Kind));
+            OnPropertyChanged(nameof(IsSectionHeader));
+            OnPropertyChanged(nameof(IsBlankRow));
+            OnPropertyChanged(nameof(IsReserveRow));
+            OnPropertyChanged(nameof(IsContinuationRow));
+        }
+
         IsModified = true;
         ContentEdited?.Invoke(this, EventArgs.Empty);
     }
+
+    private bool HasAnyCellContent() =>
+        !string.IsNullOrWhiteSpace(_format)
+        || !string.IsNullOrWhiteSpace(_zone)
+        || !string.IsNullOrWhiteSpace(_position)
+        || !string.IsNullOrWhiteSpace(_designation)
+        || !string.IsNullOrWhiteSpace(_name)
+        || !string.IsNullOrWhiteSpace(_quantity)
+        || !string.IsNullOrWhiteSpace(_unit)
+        || !string.IsNullOrWhiteSpace(_note);
 
     public SpecificationRowViewModel Clone() => new()
     {
@@ -233,6 +260,7 @@ public class SpecificationRowViewModel : ViewModelBase
         _isPositionLocked   = _isPositionLocked,
         _isRowLocked        = _isRowLocked,
         _isManualWrap       = _isManualWrap,
+        _pageBreakBefore    = _pageBreakBefore,
         _designation        = _designation,
         _name               = _name,
         _quantity           = _quantity,
@@ -269,6 +297,7 @@ public class SpecificationRowViewModel : ViewModelBase
             IsPositionLocked   = IsPositionLocked,
             IsRowLocked        = IsRowLocked,
             IsManualWrap       = IsManualWrap,
+            PageBreakBefore    = PageBreakBefore,
             Designation        = Designation,
             Name               = Name,
             Quantity           = Quantity,
@@ -302,6 +331,7 @@ public class SpecificationRowViewModel : ViewModelBase
             _isPositionLocked   = row.IsPositionLocked,
             _isRowLocked        = row.IsRowLocked,
             _isManualWrap       = row.IsManualWrap,
+            _pageBreakBefore    = row.PageBreakBefore,
             _designation        = row.Designation ?? string.Empty,
             _name               = row.Name ?? string.Empty,
             _quantity           = row.Quantity ?? string.Empty,
@@ -431,6 +461,7 @@ public class TableEditorViewModel : ViewModelBase
         AddReserveRowCommand            = new RelayCommand(AddReserveRow);
         ToggleRowLockCommand            = new RelayCommand(ToggleRowLock);
         TogglePositionLockCommand       = new RelayCommand(TogglePositionLockOnSelectedRow, CanTogglePositionLock);
+        TogglePageBreakCommand          = new RelayCommand(ToggleSectionPageBreak, CanToggleSectionPageBreak);
         CopyRowsCommand                 = new RelayCommand(CopySelectedRowsToClipboard, HasAnySelectedRow);
         PasteRowsCommand                = new RelayCommand(PasteRowsFromClipboard);
         OpenSearchCommand               = new RelayCommand(OpenSearch);
@@ -511,7 +542,10 @@ public class TableEditorViewModel : ViewModelBase
             }
             if (SelectedRow.IsSectionHeader)
             {
-                return loc.Format("Table.SelectedSectionFmt", isRu ? "Раздел: {0}" : "Section: {0}", SelectedRow.Name);
+                var breakMark = SelectedRow.PageBreakBefore
+                    ? loc.GetString("Table.PageBreakSuffix", isRu ? " [с новой стр.]" : " [new page]")
+                    : string.Empty;
+                return loc.Format("Table.SelectedSectionFmt", isRu ? "Раздел: {0}" : "Section: {0}", SelectedRow.Name) + breakMark;
             }
             if (SelectedRow.IsReserveRow)
             {
@@ -606,6 +640,7 @@ public class TableEditorViewModel : ViewModelBase
     public ICommand AddReserveRowCommand { get; }
     public ICommand ToggleRowLockCommand { get; }
     public ICommand TogglePositionLockCommand { get; }
+    public ICommand TogglePageBreakCommand { get; }
     public ICommand CopyRowsCommand { get; }
     public ICommand PasteRowsCommand { get; }
     public ICommand OpenSearchCommand { get; }
@@ -723,8 +758,27 @@ public class TableEditorViewModel : ViewModelBase
         PushUndoSnapshot();
         var targetSection = ResolveActiveSection();
         var defaultFmt = targetSection is SectionType.Parts or SectionType.AssemblyUnits ? "А4" : string.Empty;
-        var newRow = SpecificationRowViewModel.CreateRow(defaultFmt, "", "", "", "", "1", "", targetSection.GetRussianTitle(), isLinked: false);
-        InsertAtSelected(newRow);
+        var newRow = SpecificationRowViewModel.CreateRow(defaultFmt, "", "", "", "", targetSection is SectionType.Documentation or SectionType.Materials ? "" : "1", "", targetSection.GetRussianTitle(), isLinked: false);
+
+        AttachRow(newRow);
+        int insertIndex = SelectedRow != null ? Rows.IndexOf(SelectedRow) + 1 : Rows.Count;
+        if (insertIndex < 0 || insertIndex > Rows.Count)
+        {
+            insertIndex = Rows.Count;
+        }
+
+        if (SelectedRow != null && SelectedRow.IsSectionHeader)
+        {
+            while (insertIndex < Rows.Count && Rows[insertIndex].Kind == RowKind.Blank)
+            {
+                insertIndex++;
+            }
+        }
+
+        Rows.Insert(insertIndex, newRow);
+        SelectedRow = newRow;
+        RecomputeRowSections();
+        NotifyRowsChanged();
     }
 
     /// <summary>Дублирует выделенную строку с новым уникальным идентификатором.</summary>
@@ -874,7 +928,10 @@ public class TableEditorViewModel : ViewModelBase
         NotifyRowsChanged();
     }
 
-    /// <summary>Вставляет заголовок указанного раздела ЕСКД после текущей строки.</summary>
+    /// <summary>
+    /// Вставляет заголовок указанного раздела ЕСКД с полями оформления ГОСТ 2.106 (пустая строка до и после заголовка)
+    /// и автоматически переносит под него последующие строки данных при их наличии.
+    /// </summary>
     public void AddSectionHeaderByParameter(object? parameter)
     {
         PushUndoSnapshot();
@@ -885,8 +942,70 @@ public class TableEditorViewModel : ViewModelBase
             _ => SectionType.Parts
         };
 
+        int insertIndex = SelectedRow != null ? Rows.IndexOf(SelectedRow) + 1 : Rows.Count;
+        if (insertIndex < 0 || insertIndex > Rows.Count)
+        {
+            insertIndex = Rows.Count;
+        }
+
+        // Разделительная пустая строка перед разделом (если выше есть непустые строки)
+        int betweenCount = Math.Clamp(_paginationSettings.EmptyLinesBetweenSections, 1, 5);
+        if (insertIndex > 0 && Rows[insertIndex - 1].Kind is not (RowKind.Blank or RowKind.Reserve))
+        {
+            var prevSection = Rows[insertIndex - 1].SectionType;
+            for (int b = 0; b < betweenCount; b++)
+            {
+                var preBlank = SpecificationRowViewModel.CreateBlank(prevSection);
+                AttachRow(preBlank);
+                Rows.Insert(insertIndex++, preBlank);
+            }
+        }
+
         var header = SpecificationRowViewModel.CreateHeader(secType);
-        InsertAtSelected(header);
+        AttachRow(header);
+        Rows.Insert(insertIndex++, header);
+
+        // Обязательная пустая строка оформления после заголовка раздела по ГОСТ 2.106
+        int afterHeaderCount = Math.Clamp(_paginationSettings.EmptyLinesAfterHeader, 1, 5);
+        int existingBlanksAfter = 0;
+        for (int k = insertIndex; k < Rows.Count && Rows[k].Kind == RowKind.Blank; k++)
+        {
+            existingBlanksAfter++;
+        }
+
+        for (int b = existingBlanksAfter; b < afterHeaderCount; b++)
+        {
+            var afterBlank = SpecificationRowViewModel.CreateBlank(secType);
+            AttachRow(afterBlank);
+            Rows.Insert(insertIndex++, afterBlank);
+        }
+
+        // Проверяем, есть ли ниже строки данных этого блока (до следующего заголовка)
+        bool hasDataBelow = false;
+        for (int k = insertIndex; k < Rows.Count; k++)
+        {
+            if (Rows[k].IsSectionHeader) break;
+            if (Rows[k].Kind is RowKind.Component or RowKind.WrappedContinuation)
+            {
+                hasDataBelow = true;
+                break;
+            }
+        }
+
+        if (!hasDataBelow)
+        {
+            var editableBlank = SpecificationRowViewModel.CreateBlank(secType);
+            AttachRow(editableBlank);
+            Rows.Insert(insertIndex, editableBlank);
+            SelectedRow = editableBlank;
+        }
+        else
+        {
+            SelectedRow = header;
+        }
+
+        RecomputeRowSections();
+        NotifyRowsChanged();
     }
 
     /// <summary>Перемещает выделенные строки в указанный раздел ЕСКД (создавая заголовок раздела при необходимости).</summary>
@@ -939,10 +1058,21 @@ public class TableEditorViewModel : ViewModelBase
                 }
             }
 
+            if (insertHeaderIdx > 0 && Rows[insertHeaderIdx - 1].Kind is not (RowKind.Blank or RowKind.Reserve))
+            {
+                var preBlank = SpecificationRowViewModel.CreateBlank(Rows[insertHeaderIdx - 1].SectionType);
+                AttachRow(preBlank);
+                Rows.Insert(insertHeaderIdx++, preBlank);
+            }
+
             var header = SpecificationRowViewModel.CreateHeader(targetSection);
             AttachRow(header);
             Rows.Insert(insertHeaderIdx, header);
             headerIdx = insertHeaderIdx;
+
+            var afterBlank = SpecificationRowViewModel.CreateBlank(targetSection);
+            AttachRow(afterBlank);
+            Rows.Insert(headerIdx + 1, afterBlank);
         }
 
         int insertIdx = headerIdx + 1;
@@ -1106,6 +1236,41 @@ public class TableEditorViewModel : ViewModelBase
             row.IsPositionLocked = lockTarget;
         }
 
+        OnPropertyChanged(nameof(SelectedPositionInfo));
+        NotifyRowsChanged();
+    }
+
+    private SpecificationRowViewModel? FindOwningSectionHeader(SpecificationRowViewModel? fromRow)
+    {
+        if (fromRow == null) return null;
+        int startIdx = Rows.IndexOf(fromRow);
+        if (startIdx < 0) return null;
+
+        for (int i = startIdx; i >= 0; i--)
+        {
+            if (Rows[i].IsSectionHeader)
+            {
+                return Rows[i];
+            }
+        }
+
+        return null;
+    }
+
+    private bool CanToggleSectionPageBreak()
+    {
+        var header = FindOwningSectionHeader(SelectedRow);
+        return header != null && Rows.IndexOf(header) > 0;
+    }
+
+    /// <summary>Переключает перенос выбранного раздела на новую страницу бланка спецификации (<see cref="SpecificationRow.PageBreakBefore"/>).</summary>
+    public void ToggleSectionPageBreak()
+    {
+        var header = FindOwningSectionHeader(SelectedRow);
+        if (header == null) return;
+
+        PushUndoSnapshot();
+        header.PageBreakBefore = !header.PageBreakBefore;
         OnPropertyChanged(nameof(SelectedPositionInfo));
         NotifyRowsChanged();
     }
@@ -1702,7 +1867,9 @@ public class TableEditorViewModel : ViewModelBase
 
     private void RecomputeRowSections()
     {
-        var current = SectionType.Documentation;
+        var current = Rows.FirstOrDefault() is { IsSectionHeader: false } firstRow
+            ? firstRow.SectionType
+            : SectionType.Documentation;
         foreach (var row in Rows)
         {
             if (row.Kind == RowKind.SectionHeader)
@@ -1765,6 +1932,7 @@ public class TableEditorViewModel : ViewModelBase
     private void OnRowContentEdited(object? sender, EventArgs e)
     {
         if (_suppressCellNotifications) return;
+        RecomputeRowSections();
         OnPropertyChanged(nameof(SelectedPositionInfo));
         RowsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -1783,6 +1951,7 @@ public class TableEditorViewModel : ViewModelBase
 
     private void NotifyRowsChanged()
     {
+        RecomputeRowSections();
         UpdateRowNumbers();
         RaiseCommandStates();
         if (IsSearchOpen)
@@ -1829,6 +1998,7 @@ public class TableEditorViewModel : ViewModelBase
         (MoveSelectedToSectionCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (CopyRowsCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (TogglePositionLockCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (TogglePageBreakCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (OpenSelectedModelCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (OpenSelectedDrawingCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (RevealSelectedFileCommand as RelayCommand)?.RaiseCanExecuteChanged();
