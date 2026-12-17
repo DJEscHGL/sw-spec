@@ -4087,14 +4087,32 @@ namespace SWSpec.AddIn
             public bool IsWelded;
         }
 
+        private static bool IsBuyEnvelopeComp(IComponent2 comp)
+        {
+            if (comp == null) return false;
+            try { return comp.IsEnvelope(); }
+            catch { return false; }
+        }
+
+        private static string ResolveEffectiveCompConfigName(IComponent2 comp, ModelDoc2 model)
+        {
+            string cfgName = comp.ReferencedConfiguration ?? "";
+            if (string.IsNullOrEmpty(cfgName) && model.ConfigurationManager != null && model.ConfigurationManager.ActiveConfiguration != null)
+            {
+                cfgName = model.ConfigurationManager.ActiveConfiguration.Name ?? "";
+            }
+            return cfgName;
+        }
+
         private static void TraversePurchasedComp(IComponent2 comp, Dictionary<string, int> counts, Dictionary<string, BuyMetaCache> cache)
         {
             if (comp.GetSuppression() == (int)swComponentSuppressionState_e.swComponentSuppressed) return;
+            if (IsBuyEnvelopeComp(comp)) return;
             ModelDoc2 model = TryResolveCompModel(comp);
             if (model == null) return;
 
             int docType = model.GetType();
-            string cfgName = comp.ReferencedConfiguration ?? "";
+            string cfgName = ResolveEffectiveCompConfigName(comp, model);
             BuyMetaCache meta = GetOrReadBuyMeta(comp, model, cfgName, true, false, cache);
 
             if (meta.Section == "стандартные изделия" || meta.Section == "материалы" || meta.Section == "прочие изделия")
@@ -4124,25 +4142,32 @@ namespace SWSpec.AddIn
         private static void TraverseProductionComp(IComponent2 comp, Dictionary<string, int> counts, Dictionary<string, BuyMetaCache> cache)
         {
             if (comp.GetSuppression() == (int)swComponentSuppressionState_e.swComponentSuppressed) return;
+            if (IsBuyEnvelopeComp(comp)) return;
             ModelDoc2 model = TryResolveCompModel(comp);
             if (model == null) return;
 
             int docType = model.GetType();
-            string cfgName = comp.ReferencedConfiguration ?? "";
+            string cfgName = ResolveEffectiveCompConfigName(comp, model);
             BuyMetaCache meta = GetOrReadBuyMeta(comp, model, cfgName, false, docType == (int)swDocumentTypes_e.swDocASSEMBLY, cache);
 
             if (docType == (int)swDocumentTypes_e.swDocPART)
             {
-                if (meta.Section == "детали") IncrementBuyCount(counts, meta.DisplayName);
+                if (meta.Section == "детали" || meta.Section == "parts") IncrementBuyCount(counts, meta.DisplayName);
                 return;
             }
 
             if (docType == (int)swDocumentTypes_e.swDocASSEMBLY)
             {
-                if (meta.Section == "прочие изделия" || meta.Section == "стандартные изделия" || meta.Section == "материалы" || meta.Section == "комплекты") return;
-                if (meta.Section == "сборочные единицы" && meta.IsWelded)
+                if (meta.Section == "прочие изделия" || meta.Section == "прочие" || meta.Section == "other products" ||
+                    meta.Section == "стандартные изделия" || meta.Section == "стандартные" || meta.Section == "standard products" ||
+                    meta.Section == "материалы" || meta.Section == "materials" ||
+                    meta.Section == "комплекты" || meta.Section == "kits" ||
+                    meta.Section == "документация" || meta.Section == "documentation" ||
+                    meta.Section == "комплексы" || meta.Section == "complexes") return;
+                if ((meta.Section == "сборочные единицы" || meta.Section == "сборочные еденицы" || meta.Section == "assembly units") && meta.IsWelded)
                 {
                     IncrementBuyCount(counts, meta.DisplayName);
+                    return;
                 }
                 object[] kids = comp.GetChildren() as object[];
                 if (kids != null) { for (int i = 0; i < kids.Length; i++) { IComponent2 c = kids[i] as IComponent2; if (c != null) TraverseProductionComp(c, counts, cache); } }
@@ -4159,7 +4184,9 @@ namespace SWSpec.AddIn
                 ? NormalizeSectionKey(ReadFirstPropVal(model, cfgName, new string[] { "Раздел", "Section" }))
                 : ResolveEffectiveProductionSectionKey(model, cfgName);
             string disp = BuildBuyDisplayName(comp, model, cfgName, allowTb);
-            bool weld = checkWeld && string.Equals((GetPropVal(model, cfgName, "Сварка") ?? "").Trim(), "Выбран", StringComparison.OrdinalIgnoreCase);
+            string weldVal = GetPropVal(model, cfgName, "Сварка");
+            if (string.IsNullOrEmpty(weldVal)) weldVal = GetPropVal(model, cfgName, "Welding");
+            bool weld = checkWeld && IsRoutingChecked(weldVal);
 
             BuyMetaCache res = new BuyMetaCache();
             res.Section = sec;
@@ -4169,25 +4196,35 @@ namespace SWSpec.AddIn
             return res;
         }
 
+        private static string CleanSingleLineBuyText(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "";
+            string s = raw.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ').Replace('\u00A0', ' ').Trim();
+            while (s.IndexOf("  ", StringComparison.Ordinal) >= 0) s = s.Replace("  ", " ");
+            return s;
+        }
+
         private static string BuildBuyDisplayName(IComponent2 comp, ModelDoc2 model, string cfgName, bool allowTb)
         {
             if (allowTb && model.Extension != null)
             {
-                try { if (model.Extension.ToolboxPartType > 0 && !string.IsNullOrEmpty(cfgName)) return cfgName.Trim(); } catch { }
+                try { if (model.Extension.ToolboxPartType > 0 && !string.IsNullOrEmpty(cfgName)) return CleanSingleLineBuyText(cfgName); } catch { }
             }
 
-            string partName = GetPropVal(model, cfgName, "Наименование");
-            string desig = GetPropVal(model, cfgName, "обозначение");
-            if (string.IsNullOrEmpty(desig)) desig = GetPropVal(model, cfgName, "Обозначение");
+            string partName = CleanSingleLineBuyText(GetPropVal(model, cfgName, "Наименование"));
+            string desig = CleanSingleLineBuyText(GetPropVal(model, cfgName, "обозначение"));
+            if (string.IsNullOrEmpty(desig)) desig = CleanSingleLineBuyText(GetPropVal(model, cfgName, "Обозначение"));
 
             if (string.IsNullOrEmpty(partName))
             {
                 string raw = SafeGetModelPath(model);
                 if (string.IsNullOrEmpty(raw)) raw = comp.Name2 ?? "";
-                partName = Path.GetFileNameWithoutExtension(raw) ?? "";
+                partName = CleanSingleLineBuyText(Path.GetFileNameWithoutExtension(raw) ?? "");
             }
 
-            return !string.IsNullOrEmpty(desig) ? (desig + "_" + partName) : partName;
+            if (partName.Length > 0 && desig.Length > 0) return desig + "_" + partName;
+            if (partName.Length > 0) return partName;
+            return desig;
         }
 
         private static void IncrementBuyCount(Dictionary<string, int> counts, string key)
@@ -4391,7 +4428,7 @@ namespace SWSpec.AddIn
                 RoutingChildGroup agg = asms[i];
                 RoutingRowDto row = BuildRoutingRow(agg.Model, agg.ConfigName, level, agg.Quantity, true, rowCache);
                 rows.Add(row);
-                if (!string.Equals(row.Note, "Плата", StringComparison.Ordinal))
+                if (!string.Equals(row.Note, "Плата", StringComparison.OrdinalIgnoreCase))
                 {
                     TraverseRoutingChildren(agg.Component, level + 1, rows, rowCache, filterCache);
                 }
@@ -4503,7 +4540,9 @@ namespace SWSpec.AddIn
             r.Locksmith = IsRoutingChecked(GetPropVal(model, cfgName, "Слесар."));
             r.Turning = IsRoutingChecked(GetPropVal(model, cfgName, "Токар."));
             r.Milling = IsRoutingChecked(GetPropVal(model, cfgName, "Фрез."));
-            r.Welding = IsRoutingChecked(GetPropVal(model, cfgName, "Сварка"));
+            string weldProp = GetPropVal(model, cfgName, "Сварка");
+            if (string.IsNullOrEmpty(weldProp)) weldProp = GetPropVal(model, cfgName, "Welding");
+            r.Welding = IsRoutingChecked(weldProp);
             r.Print3D = IsRoutingChecked(GetPropVal(model, cfgName, "На 3D"));
             r.AssemblyOp = IsRoutingChecked(GetPropVal(model, cfgName, "Сборка"));
             r.Coating = coating;
@@ -4797,15 +4836,7 @@ namespace SWSpec.AddIn
 
         private static int CompareCompositeDisplayKeyEskd(string x, string y)
         {
-            string sx = (x ?? "").Trim();
-            string sy = (y ?? "").Trim();
-            int ix = sx.IndexOf('_');
-            int iy = sy.IndexOf('_');
-            string desigA = ix > 0 ? sx.Substring(0, ix).Trim() : "";
-            string nameA = ix > 0 ? sx.Substring(ix + 1).Trim() : sx;
-            string desigB = iy > 0 ? sy.Substring(0, iy).Trim() : "";
-            string nameB = iy > 0 ? sy.Substring(iy + 1).Trim() : sy;
-            return CompareByDesignationThenNameEskd(desigA, nameA, desigB, nameB);
+            return CompareNaturalEskd(x, y, true);
         }
 
         private static int CompareByDesignationThenNameEskd(string desigA, string nameA, string desigB, string nameB)
@@ -4814,19 +4845,29 @@ namespace SWSpec.AddIn
             bool emptyB = string.IsNullOrWhiteSpace(desigB);
             if (emptyA != emptyB) return emptyA ? 1 : -1;
 
-            int cmp = CompareNaturalEskd(desigA, desigB);
+            int cmp = CompareNaturalEskd(desigA, desigB, false);
             if (cmp != 0) return cmp;
-            return CompareNaturalEskd(nameA, nameB);
+            return CompareNaturalEskd(nameA, nameB, false);
         }
 
-        private static int GetNaturalTokenRank(char ch)
+        private static bool IsNaturalSeparator(char ch, bool underscoreAsSeparator)
         {
-            if (char.IsWhiteSpace(ch)) return 0;
+            return char.IsWhiteSpace(ch) || (underscoreAsSeparator && ch == '_');
+        }
+
+        private static int GetNaturalTokenRank(char ch, bool underscoreAsSeparator)
+        {
+            if (IsNaturalSeparator(ch, underscoreAsSeparator)) return 0;
             if (char.IsDigit(ch)) return 1;
             return 2;
         }
 
         private static int CompareNaturalEskd(string x, string y)
+        {
+            return CompareNaturalEskd(x, y, false);
+        }
+
+        private static int CompareNaturalEskd(string x, string y, bool underscoreAsSeparator)
         {
             string a = (x ?? "").Trim();
             string b = (y ?? "").Trim();
@@ -4836,14 +4877,14 @@ namespace SWSpec.AddIn
             int ib = 0;
             while (ia < a.Length && ib < b.Length)
             {
-                int rankA = GetNaturalTokenRank(a[ia]);
-                int rankB = GetNaturalTokenRank(b[ib]);
+                int rankA = GetNaturalTokenRank(a[ia], underscoreAsSeparator);
+                int rankB = GetNaturalTokenRank(b[ib], underscoreAsSeparator);
                 if (rankA != rankB) return rankA.CompareTo(rankB);
 
                 if (rankA == 0)
                 {
-                    while (ia < a.Length && char.IsWhiteSpace(a[ia])) ia++;
-                    while (ib < b.Length && char.IsWhiteSpace(b[ib])) ib++;
+                    while (ia < a.Length && IsNaturalSeparator(a[ia], underscoreAsSeparator)) ia++;
+                    while (ib < b.Length && IsNaturalSeparator(b[ib], underscoreAsSeparator)) ib++;
                     continue;
                 }
 
@@ -4875,18 +4916,42 @@ namespace SWSpec.AddIn
                 else
                 {
                     int startA = ia;
-                    while (ia < a.Length && !char.IsDigit(a[ia]) && !char.IsWhiteSpace(a[ia])) ia++;
+                    while (ia < a.Length && !char.IsDigit(a[ia]) && !IsNaturalSeparator(a[ia], underscoreAsSeparator)) ia++;
                     int startB = ib;
-                    while (ib < b.Length && !char.IsDigit(b[ib]) && !char.IsWhiteSpace(b[ib])) ib++;
+                    while (ib < b.Length && !char.IsDigit(b[ib]) && !IsNaturalSeparator(b[ib], underscoreAsSeparator)) ib++;
 
                     string textA = a.Substring(startA, ia - startA);
                     string textB = b.Substring(startB, ib - startB);
-                    int cmp = string.Compare(textA, textB, _ruCulture, CompareOptions.IgnoreCase);
+                    int cmp = CompareTextTokensEskd(textA, textB);
                     if (cmp != 0) return cmp;
                 }
             }
 
-            return a.Length.CompareTo(b.Length);
+            if (ia < a.Length) return 1;
+            if (ib < b.Length) return -1;
+            return 0;
+        }
+
+        private static int GetCharScriptRankEskd(char ch)
+        {
+            if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) return 1;
+            if ((ch >= 'А' && ch <= 'я') || ch == 'Ё' || ch == 'ё') return 2;
+            return char.IsLetter(ch) ? 3 : 0;
+        }
+
+        private static int CompareTextTokensEskd(string textA, string textB)
+        {
+            int len = Math.Min(textA.Length, textB.Length);
+            for (int i = 0; i < len; i++)
+            {
+                int scriptA = GetCharScriptRankEskd(textA[i]);
+                int scriptB = GetCharScriptRankEskd(textB[i]);
+                if (scriptA != scriptB) return scriptA.CompareTo(scriptB);
+
+                int cmp = _ruCulture.CompareInfo.Compare(textA, i, 1, textB, i, 1, CompareOptions.IgnoreCase);
+                if (cmp != 0) return cmp;
+            }
+            return textA.Length.CompareTo(textB.Length);
         }
 
         private static bool IsRoutingChecked(string val)

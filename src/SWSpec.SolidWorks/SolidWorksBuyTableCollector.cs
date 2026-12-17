@@ -106,7 +106,7 @@ public sealed class SolidWorksBuyTableCollector
         if (model == null) return;
 
         var docType = DetectDocType(comp, model);
-        var cfgName = comp.ReferencedConfiguration ?? string.Empty;
+        var cfgName = ResolveEffectiveConfigName(comp, model);
         var meta = GetOrReadMeta(comp, model, cfgName, allowToolboxShortcut: true, checkWeld: false, cache);
 
         if (meta.NormalizedSection is "стандартные изделия" or "материалы" or "прочие изделия")
@@ -142,12 +142,12 @@ public sealed class SolidWorksBuyTableCollector
         if (model == null) return;
 
         var docType = DetectDocType(comp, model);
-        var cfgName = comp.ReferencedConfiguration ?? string.Empty;
+        var cfgName = ResolveEffectiveConfigName(comp, model);
         var meta = GetOrReadMeta(comp, model, cfgName, allowToolboxShortcut: false, checkWeld: docType == (int)swDocumentTypes_e.swDocASSEMBLY, cache);
 
         if (docType == (int)swDocumentTypes_e.swDocPART)
         {
-            if (meta.NormalizedSection == "детали")
+            if (meta.NormalizedSection is "детали" or "parts")
             {
                 IncrementCount(counts, meta.DisplayName);
             }
@@ -157,9 +157,17 @@ public sealed class SolidWorksBuyTableCollector
 
         if (docType == (int)swDocumentTypes_e.swDocASSEMBLY)
         {
-            if (meta.NormalizedSection == "прочие изделия") return;
+            if (meta.NormalizedSection is "прочие изделия" or "прочие" or "other products" or
+                "стандартные изделия" or "стандартные" or "standard products" or
+                "материалы" or "materials" or
+                "комплекты" or "kits" or
+                "документация" or "documentation" or
+                "комплексы" or "complexes")
+            {
+                return;
+            }
 
-            if ((meta.NormalizedSection is "сборочные единицы" or "сборочные еденицы") && meta.IsWelded)
+            if (meta.NormalizedSection is "сборочные единицы" or "сборочные еденицы" or "assembly units" && meta.IsWelded)
             {
                 IncrementCount(counts, meta.DisplayName);
                 return;
@@ -216,18 +224,47 @@ public sealed class SolidWorksBuyTableCollector
             IsAllowedProductionSection(model, cfgName, out normalizedSection);
         }
         var displayName = BuildDisplayName(comp, model, cfgName, allowToolboxShortcut);
-        var isWelded = checkWeld && NormalizeText(GetPropertyByApply(model, cfgName, "Сварка", configFirst: true)) == "выбран";
+        var weldVal = GetPropertyByApply(model, cfgName, "Сварка", configFirst: true);
+        if (string.IsNullOrWhiteSpace(weldVal))
+        {
+            weldVal = GetPropertyByApply(model, cfgName, "Welding", configFirst: true);
+        }
+        var isWelded = checkWeld && IsCheckedFlag(weldVal);
 
         var result = new CachedComponentMeta(normalizedSection, displayName, isWelded);
         cache[cacheKey] = result;
         return result;
     }
 
+    private static string ResolveEffectiveConfigName(IComponent2 comp, IModelDoc2 model)
+    {
+        var cfgName = comp.ReferencedConfiguration ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(cfgName))
+        {
+            cfgName = model.ConfigurationManager?.ActiveConfiguration?.Name ?? string.Empty;
+        }
+        return cfgName;
+    }
+
+    private static bool IsCheckedFlag(string? value) =>
+        NormalizeText(value) is "выбран" or "да" or "yes" or "true" or "1" or "x" or "х";
+
+    private static string CleanSingleLine(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        var s = raw.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ').Replace('\u00A0', ' ').Trim();
+        while (s.Contains("  ", StringComparison.Ordinal))
+        {
+            s = s.Replace("  ", " ", StringComparison.Ordinal);
+        }
+        return s;
+    }
+
     private static string BuildDisplayName(IComponent2 comp, IModelDoc2 model, string cfgName, bool allowToolboxShortcut)
     {
         if (allowToolboxShortcut && IsToolboxPart(model) && !string.IsNullOrWhiteSpace(cfgName))
         {
-            return cfgName.Trim();
+            return CleanSingleLine(cfgName);
         }
 
         var partName = GetPropertyByApply(model, cfgName, "Наименование", configFirst: true);
@@ -242,8 +279,8 @@ public sealed class SolidWorksBuyTableCollector
             partName = GetFallbackName(comp, model);
         }
 
-        partName = partName.Trim();
-        designation = designation.Trim();
+        partName = CleanSingleLine(partName);
+        designation = CleanSingleLine(designation);
 
         if (partName.Length > 0 && designation.Length > 0) return $"{designation}_{partName}";
         if (partName.Length > 0) return partName;

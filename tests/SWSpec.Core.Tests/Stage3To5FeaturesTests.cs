@@ -850,5 +850,28 @@ public sealed class Stage3To5FeaturesTests
             "АБВГ.301182.001_Якорь",
             "АБВГ.301182.001-01_Адаптер",
             "АБВГ.301182.001-02_Кронштейн");
+
+        // 3. Строки с '_' внутри наименования не должны уходить выше латинских/кириллических позиций без '_'
+        var buyKeys = new[]
+        {
+            "Петля накладная Mesan_01",
+            "Амортизатор GS-1270",
+            "YB400",
+            "Microtest 6632 series",
+            "DIN-рейка 35x7,5",
+            "Петля накладная Mesan"
+        };
+        var sortedBuy = buyKeys
+            .OrderBy(k => k, Comparer<string>.Create(SortEngine.CompareCompositeDisplayKey))
+            .ToList();
+        sortedBuy.Should().ContainInOrder(
+            "DIN-рейка 35x7,5",
+            "Microtest 6632 series",
+            "YB400",
+            "Амортизатор GS-1270",
+            "Петля накладная Mesan",
+            "Петля накладная Mesan_01");
+
+        SortEngine.CompareNatural("A   B", "A B C").Should().BeLessThan(0);
     }
 }

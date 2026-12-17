@@ -172,7 +172,10 @@ public sealed class SortEngine
     /// Естественное (natural) сравнение строк с корректным числовым упорядочиванием
     /// (например, «АБВГ.002» &lt; «АБВГ.010», «Болт М6х20» &lt; «Болт М10х20»).
     /// </summary>
-    public static int CompareNatural(string? x, string? y)
+    public static int CompareNatural(string? x, string? y) =>
+        CompareNatural(x, y, underscoreAsSeparator: false);
+
+    public static int CompareNatural(string? x, string? y, bool underscoreAsSeparator)
     {
         var a = (x ?? string.Empty).Trim();
         var b = (y ?? string.Empty).Trim();
@@ -182,8 +185,10 @@ public sealed class SortEngine
             return 0;
         }
 
-        static int GetTokenRank(char ch) =>
-            char.IsWhiteSpace(ch) ? 0 : (char.IsDigit(ch) ? 1 : 2);
+        bool IsSeparator(char ch) => char.IsWhiteSpace(ch) || (underscoreAsSeparator && ch == '_');
+
+        int GetTokenRank(char ch) =>
+            IsSeparator(ch) ? 0 : (char.IsDigit(ch) ? 1 : 2);
 
         var ia = 0;
         var ib = 0;
@@ -198,8 +203,8 @@ public sealed class SortEngine
 
             if (rankA == 0)
             {
-                while (ia < a.Length && char.IsWhiteSpace(a[ia])) ia++;
-                while (ib < b.Length && char.IsWhiteSpace(b[ib])) ib++;
+                while (ia < a.Length && IsSeparator(a[ia])) ia++;
+                while (ib < b.Length && IsSeparator(b[ib])) ib++;
                 continue;
             }
 
@@ -239,15 +244,15 @@ public sealed class SortEngine
             else
             {
                 var startA = ia;
-                while (ia < a.Length && !char.IsDigit(a[ia]) && !char.IsWhiteSpace(a[ia])) ia++;
+                while (ia < a.Length && !char.IsDigit(a[ia]) && !IsSeparator(a[ia])) ia++;
 
                 var startB = ib;
-                while (ib < b.Length && !char.IsDigit(b[ib]) && !char.IsWhiteSpace(b[ib])) ib++;
+                while (ib < b.Length && !char.IsDigit(b[ib]) && !IsSeparator(b[ib])) ib++;
 
                 var textA = a.Substring(startA, ia - startA);
                 var textB = b.Substring(startB, ib - startB);
 
-                var cmp = string.Compare(textA, textB, RussianCulture, CompareOptions.IgnoreCase);
+                var cmp = CompareTextTokens(textA, textB);
                 if (cmp != 0)
                 {
                     return cmp;
@@ -255,28 +260,47 @@ public sealed class SortEngine
             }
         }
 
-        return a.Length.CompareTo(b.Length);
+        if (ia < a.Length) return 1;
+        if (ib < b.Length) return -1;
+        return 0;
+    }
+
+    private static int GetCharScriptRank(char ch)
+    {
+        if ((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')) return 1;
+        if ((ch >= 'А' && ch <= 'я') || ch == 'Ё' || ch == 'ё') return 2;
+        return char.IsLetter(ch) ? 3 : 0;
+    }
+
+    private static int CompareTextTokens(string textA, string textB)
+    {
+        var len = Math.Min(textA.Length, textB.Length);
+        for (var i = 0; i < len; i++)
+        {
+            var scriptA = GetCharScriptRank(textA[i]);
+            var scriptB = GetCharScriptRank(textB[i]);
+            if (scriptA != scriptB)
+            {
+                return scriptA.CompareTo(scriptB);
+            }
+
+            var cmp = string.Compare(textA, i, textB, i, 1, RussianCulture, CompareOptions.IgnoreCase);
+            if (cmp != 0)
+            {
+                return cmp;
+            }
+        }
+
+        return textA.Length.CompareTo(textB.Length);
     }
 
     /// <summary>
-    /// Сравнивает составные ключи вида <c>Обозначение_Наименование</c> по обозначению, затем по наименованию,
-    /// чтобы приставки исполнения (<c>-01</c>, <c>-02</c>) не оказывались выше базового обозначения из-за символа <c>_</c>.
+    /// Сравнивает отображаемые ключи вида <c>Обозначение_Наименование</c> или <c>Наименование</c> естественным порядком,
+    /// трактуя <c>_</c> как разделитель уровня пробела, чтобы позиции без обозначения не уступали строкам с <c>_</c>,
+    /// а базовое обозначение (<c>..._Якорь</c>) по-прежнему шло перед исполнениями (<c>...-01_Адаптер</c>).
     /// </summary>
-    public static int CompareCompositeDisplayKey(string? x, string? y)
-    {
-        static (string Desig, string Name) SplitComposite(string? raw)
-        {
-            var s = (raw ?? string.Empty).Trim();
-            var idx = s.IndexOf('_');
-            return idx > 0
-                ? (s[..idx].Trim(), s[(idx + 1)..].Trim())
-                : (string.Empty, s);
-        }
-
-        var (desigA, nameA) = SplitComposite(x);
-        var (desigB, nameB) = SplitComposite(y);
-        return CompareByDesignationThenName(desigA, nameA, string.Empty, desigB, nameB, string.Empty);
-    }
+    public static int CompareCompositeDisplayKey(string? x, string? y) =>
+        CompareNatural(x, y, underscoreAsSeparator: true);
 
     private int CompareItems(
         SectionType section,

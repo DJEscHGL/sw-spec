@@ -163,7 +163,7 @@ public sealed class SolidWorksRoutingMatrixCollector
             var row = BuildOrGetCachedRow(agg.Model, agg.ConfigName, level, agg.Quantity, isAssembly: true, rowTemplateCache);
             rows.Add(row);
 
-            if (!string.Equals(row.Note, "Плата", StringComparison.Ordinal))
+            if (!string.Equals(row.Note, "Плата", StringComparison.OrdinalIgnoreCase))
             {
                 TraverseChildren(agg.Component, level + 1, rows, rowTemplateCache, filterCache);
             }
@@ -202,6 +202,12 @@ public sealed class SolidWorksRoutingMatrixCollector
         var coatingChecked = IsChecked(GetPropertyByApply(model, cfgName, "Покрытие", configFirst: true))
                              || !string.IsNullOrWhiteSpace(coatingType);
 
+        var weldingRaw = GetPropertyByApply(model, cfgName, "Сварка", configFirst: true);
+        if (string.IsNullOrWhiteSpace(weldingRaw))
+        {
+            weldingRaw = GetPropertyByApply(model, cfgName, "Welding", configFirst: true);
+        }
+
         var template = new RoutingMatrixRow
         {
             Level = level,
@@ -214,7 +220,7 @@ public sealed class SolidWorksRoutingMatrixCollector
             Locksmith = IsChecked(GetPropertyByApply(model, cfgName, "Слесар.", configFirst: true)),
             Turning = !isAssembly && IsChecked(GetPropertyByApply(model, cfgName, "Токар.", configFirst: true)),
             Milling = !isAssembly && IsChecked(GetPropertyByApply(model, cfgName, "Фрез.", configFirst: true)),
-            Welding = IsChecked(GetPropertyByApply(model, cfgName, "Сварка", configFirst: true)),
+            Welding = IsChecked(weldingRaw),
             Print3D = !isAssembly && IsChecked(GetPropertyByApply(model, cfgName, "На 3D", configFirst: true)),
             AssemblyOp = isAssembly || IsChecked(GetPropertyByApply(model, cfgName, "Сборка", configFirst: true)),
             Coating = coatingChecked,
