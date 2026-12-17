@@ -31,6 +31,13 @@ public sealed class DocumentTabViewModel : ViewModelBase
         DocumentTree = new DocumentTreeViewModel();
         TableEditor  = new TableEditorViewModel();
         SheetPreview = new SheetPreviewViewModel();
+        SheetPreview.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(SheetPreviewViewModel.DocumentDesignation) or nameof(SheetPreviewViewModel.DocumentName))
+            {
+                NotifyTabMetadataChanged();
+            }
+        };
         SnapshotsByConfig = new Dictionary<string, SwAssemblySnapshot>(StringComparer.OrdinalIgnoreCase);
     }
 
@@ -104,19 +111,44 @@ public sealed class DocumentTabViewModel : ViewModelBase
         set => SetField(ref _activeConfiguration, value);
     }
 
-    /// <summary>Короткий заголовок вкладки (имя файла, обозначение документа или «Новый документ»).</summary>
+    /// <summary>Короткий заголовок вкладки (имя файла / обозначение + наименование документа или «Новый документ»).</summary>
     public string Title
     {
         get
         {
+            var desig = NormalizeSingleLine(SheetPreview?.DocumentDesignation);
+            var name = NormalizeSingleLine(SheetPreview?.DocumentName);
+            bool hasCustomName = !string.IsNullOrWhiteSpace(name) &&
+                                 !string.Equals(name, "Спецификация", StringComparison.OrdinalIgnoreCase) &&
+                                 !string.Equals(name, "Specification", StringComparison.OrdinalIgnoreCase);
+
             if (!string.IsNullOrWhiteSpace(CurrentFilePath))
             {
-                return Path.GetFileName(CurrentFilePath);
+                var fileName = Path.GetFileName(CurrentFilePath);
+                var fileStem = Path.GetFileNameWithoutExtension(CurrentFilePath);
+                if (hasCustomName && !fileStem.Contains(name, StringComparison.OrdinalIgnoreCase))
+                {
+                    return !string.IsNullOrWhiteSpace(desig) && !fileStem.Contains(desig, StringComparison.OrdinalIgnoreCase)
+                        ? $"{fileName} — {desig} {name}"
+                        : $"{fileName} — {name}";
+                }
+
+                return fileName;
             }
 
-            if (!string.IsNullOrWhiteSpace(SheetPreview?.DocumentDesignation))
+            if (!string.IsNullOrWhiteSpace(desig) && hasCustomName)
             {
-                return SheetPreview.DocumentDesignation.Trim();
+                return $"{desig} — {name}";
+            }
+
+            if (!string.IsNullOrWhiteSpace(desig))
+            {
+                return desig;
+            }
+
+            if (hasCustomName)
+            {
+                return name;
             }
 
             var loc = LocalizationManager.Instance;
@@ -126,7 +158,14 @@ public sealed class DocumentTabViewModel : ViewModelBase
 
     public string TitleWithDirty => IsDirty ? $"{Title} *" : Title;
 
-    public string ToolTipText => !string.IsNullOrWhiteSpace(CurrentFilePath) ? CurrentFilePath : Title;
+    public string ToolTipText => !string.IsNullOrWhiteSpace(CurrentFilePath)
+        ? $"{Title}\n{CurrentFilePath}"
+        : Title;
+
+    private static string NormalizeSingleLine(string? value) =>
+        string.IsNullOrWhiteSpace(value)
+            ? string.Empty
+            : string.Join(" ", value.Split(new[] { '\r', '\n', '\t', ' ' }, StringSplitOptions.RemoveEmptyEntries));
 
     /// <summary>Возвращает true, если вкладка представляет собой пустой немодифицированный черновик без файла.</summary>
     public bool IsPristineBlankDraft =>

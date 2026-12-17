@@ -182,23 +182,34 @@ public sealed class SortEngine
             return 0;
         }
 
+        static int GetTokenRank(char ch) =>
+            char.IsWhiteSpace(ch) ? 0 : (char.IsDigit(ch) ? 1 : 2);
+
         var ia = 0;
         var ib = 0;
         while (ia < a.Length && ib < b.Length)
         {
-            if (char.IsDigit(a[ia]) && char.IsDigit(b[ib]))
+            var rankA = GetTokenRank(a[ia]);
+            var rankB = GetTokenRank(b[ib]);
+            if (rankA != rankB)
+            {
+                return rankA.CompareTo(rankB);
+            }
+
+            if (rankA == 0)
+            {
+                while (ia < a.Length && char.IsWhiteSpace(a[ia])) ia++;
+                while (ib < b.Length && char.IsWhiteSpace(b[ib])) ib++;
+                continue;
+            }
+
+            if (rankA == 1)
             {
                 var startA = ia;
-                while (ia < a.Length && char.IsDigit(a[ia]))
-                {
-                    ia++;
-                }
+                while (ia < a.Length && char.IsDigit(a[ia])) ia++;
 
                 var startB = ib;
-                while (ib < b.Length && char.IsDigit(b[ib]))
-                {
-                    ib++;
-                }
+                while (ib < b.Length && char.IsDigit(b[ib])) ib++;
 
                 var numA = a.AsSpan(startA, ia - startA);
                 var numB = b.AsSpan(startB, ib - startB);
@@ -228,16 +239,10 @@ public sealed class SortEngine
             else
             {
                 var startA = ia;
-                while (ia < a.Length && !char.IsDigit(a[ia]))
-                {
-                    ia++;
-                }
+                while (ia < a.Length && !char.IsDigit(a[ia]) && !char.IsWhiteSpace(a[ia])) ia++;
 
                 var startB = ib;
-                while (ib < b.Length && !char.IsDigit(b[ib]))
-                {
-                    ib++;
-                }
+                while (ib < b.Length && !char.IsDigit(b[ib]) && !char.IsWhiteSpace(b[ib])) ib++;
 
                 var textA = a.Substring(startA, ia - startA);
                 var textB = b.Substring(startB, ib - startB);
@@ -251,6 +256,26 @@ public sealed class SortEngine
         }
 
         return a.Length.CompareTo(b.Length);
+    }
+
+    /// <summary>
+    /// Сравнивает составные ключи вида <c>Обозначение_Наименование</c> по обозначению, затем по наименованию,
+    /// чтобы приставки исполнения (<c>-01</c>, <c>-02</c>) не оказывались выше базового обозначения из-за символа <c>_</c>.
+    /// </summary>
+    public static int CompareCompositeDisplayKey(string? x, string? y)
+    {
+        static (string Desig, string Name) SplitComposite(string? raw)
+        {
+            var s = (raw ?? string.Empty).Trim();
+            var idx = s.IndexOf('_');
+            return idx > 0
+                ? (s[..idx].Trim(), s[(idx + 1)..].Trim())
+                : (string.Empty, s);
+        }
+
+        var (desigA, nameA) = SplitComposite(x);
+        var (desigB, nameB) = SplitComposite(y);
+        return CompareByDesignationThenName(desigA, nameA, string.Empty, desigB, nameB, string.Empty);
     }
 
     private int CompareItems(
@@ -365,7 +390,7 @@ public sealed class SortEngine
         return cmp != 0 ? cmp : CompareNatural(desigA, desigB);
     }
 
-    private static int CompareByDesignationThenName(
+    public static int CompareByDesignationThenName(
         string desigA, string nameA, string formatA,
         string desigB, string nameB, string formatB)
     {

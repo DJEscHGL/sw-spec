@@ -840,6 +840,13 @@ public class MainViewModel : ViewModelBase
     private DocumentTabViewModel CreateAndWireTab()
     {
         var tab = new DocumentTabViewModel();
+        tab.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(DocumentTabViewModel.Title) && ReferenceEquals(tab, ActiveTab))
+            {
+                UpdateWindowTitle();
+            }
+        };
         tab.TableEditor.ApplyFileNameAsPropertiesCommand = ApplyFileNameAsPropertiesCommand;
         tab.TableEditor.RowsChanged += (_, _) => HandleTabRowsChanged(tab);
         tab.TableEditor.PropertyChanged += (_, e) =>
@@ -2323,12 +2330,8 @@ public class MainViewModel : ViewModelBase
 
     private void UpdateWindowTitle()
     {
-        var newDocLabel = Loc.GetString("Main.NewDocumentTitle", Loc.IsRussian ? "Новый документ" : "New document");
-        var fileLabel = string.IsNullOrWhiteSpace(CurrentFilePath)
-            ? (string.IsNullOrWhiteSpace(SheetPreview?.DocumentDesignation) ? newDocLabel : SheetPreview.DocumentDesignation)
-            : Path.GetFileName(CurrentFilePath);
         var dirtyStar = IsDirty ? "*" : string.Empty;
-        WindowTitle = $"SW-Specification — [{fileLabel}{dirtyStar}]";
+        WindowTitle = $"SW-Specification — [{ActiveTab.Title}{dirtyStar}]";
     }
 
     private void LoadStampProfiles()

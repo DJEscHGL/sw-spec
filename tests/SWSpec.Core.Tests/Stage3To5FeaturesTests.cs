@@ -720,4 +720,135 @@ public sealed class Stage3To5FeaturesTests
             (ft.WidthIncludingTrailingWhitespace + tb.FontSize * 0.20).Should().BeLessThanOrEqualTo(262.0);
         });
     }
+
+    [Fact]
+    public void TabAndWindowTitle_ShouldIncludeDesignationAndDocumentName()
+    {
+        var vm = new MainViewModel();
+
+        // 1. Новый документ: без файла, только заглушка "Спецификация" -> "Новый документ"
+        vm.ActiveTab.Title.Should().Be("Новый документ");
+
+        // 2. После чтения сборки или заполнения штампа -> "Обозначение — Наименование"
+        vm.ApplyEditedStamp(new StampData
+        {
+            Designation = "АБВГ.301182.001",
+            Name = "Привод\nшарнирный"
+        });
+        vm.ActiveTab.Title.Should().Be("АБВГ.301182.001 — Привод шарнирный");
+        vm.WindowTitle.Should().Contain("АБВГ.301182.001 — Привод шарнирный");
+
+        // 3. Сохранённый файл только с обозначением в имени -> добавляется наименование
+        vm.CurrentFilePath = @"C:\Specs\АБВГ.301182.001.swspec";
+        vm.ActiveTab.Title.Should().Be("АБВГ.301182.001.swspec — Привод шарнирный");
+        vm.WindowTitle.Should().Contain("АБВГ.301182.001.swspec — Привод шарнирный");
+
+        // 4. Сохранённый файл уже содержит и обозначение, и наименование -> без дублирования
+        vm.CurrentFilePath = @"C:\Specs\сп_АБВГ.301182.001_Привод шарнирный.swspec";
+        vm.ActiveTab.Title.Should().Be("сп_АБВГ.301182.001_Привод шарнирный.swspec");
+    }
+
+    [Fact]
+    public void SpecificationSheetViewer_ShouldOpenInFitToPageModeByDefault()
+    {
+        RunSta(() =>
+        {
+            var previewVm = new SheetPreviewViewModel { ZoomLevel = 1.0 };
+            var viewer = new SpecificationSheetViewer
+            {
+                DataContext = previewVm,
+                Width = 900,
+                Height = 760
+            };
+
+            viewer.Measure(new System.Windows.Size(900, 760));
+            viewer.Arrange(new System.Windows.Rect(0, 0, 900, 760));
+            viewer.UpdateLayout();
+
+            // Прокачиваем очередь диспетчера (DispatcherPriority.Loaded)
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(
+                System.Windows.Threading.DispatcherPriority.ApplicationIdle,
+                () => frame.Continue = false);
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+
+            // В окне 900x760 лист А4 в режиме «Вписать» ограничивается по высоте (~0.58-0.64),
+            // а не по ширине (~1.07).
+            previewVm.ZoomLevel.Should().BeLessThan(0.75);
+            previewVm.ZoomLevel.Should().BeGreaterThanOrEqualTo(0.25);
+        });
+    }
+
+    [Fact]
+    public void RoutingMatrix_MaterialAndThicknessFormatting_ShouldCleanSwMarkupAndAppendThickness()
+    {
+        // 1. Очистка SolidWorks-разметки <FONT>/<STACK> и нераскрытых ссылок/заглушек
+        RoutingMatrixExcelWriter.CleanMaterialName("<не указано>").Should().BeEmpty();
+        RoutingMatrixExcelWriter.CleanMaterialName("Material <not specified>").Should().BeEmpty();
+        RoutingMatrixExcelWriter.CleanMaterialName("\"SW-Material@Деталь.SLDPRT\"").Should().BeEmpty();
+        RoutingMatrixExcelWriter.CleanMaterialName("$PRP:\"SW-Material\"").Should().BeEmpty();
+        RoutingMatrixExcelWriter.CleanMaterialName("<FONT size=3.5>Лист <STACK size=0.5>3<OVER>Ст3пс</STACK></FONT>")
+            .Should().Be("Лист 3 / Ст3пс");
+
+        // 2. Парсинг толщины из разных строковых форматов
+        RoutingMatrixExcelWriter.TryParseThicknessMm("2,5 мм", out var t1).Should().BeTrue();
+        t1.Should().BeApproximately(2.5, 0.001);
+        RoutingMatrixExcelWriter.TryParseThicknessMm("3.0 mm", out var t2).Should().BeTrue();
+        t2.Should().BeApproximately(3.0, 0.001);
+        RoutingMatrixExcelWriter.TryParseThicknessMm("$PRP:\"SW-Sheet Metal Thickness\"", out _).Should().BeFalse();
+
+        // 3. Форматирование материала с толщиной листа (целой, дробной и при отсутствии имени материала)
+        RoutingMatrixExcelWriter.FormatMaterialWithThickness("Лист Ст3пс", 3.0).Should().Be("Лист Ст3пс, S=3 мм");
+        RoutingMatrixExcelWriter.FormatMaterialWithThickness("Лист АМг2М", 1.5).Should().Be("Лист АМг2М, S=1.5 мм");
+        RoutingMatrixExcelWriter.FormatMaterialWithThickness("", 2.0).Should().Be("S=2 мм");
+        RoutingMatrixExcelWriter.FormatMaterialWithThickness("Лист Ст3пс, S=3 мм", 3.0).Should().Be("Лист Ст3пс, S=3 мм");
+    }
+
+    [Fact]
+    public void SortEngine_BaseDesignationWithoutSuffix_ShouldSortBeforeExecutionVariants()
+    {
+        // 1. В спецификации: базовое обозначение (и с кодом документа) идёт строго до -01, -02, -10
+        var engine = new SortEngine();
+        var docs = new[]
+        {
+            SpecificationRow.CreateComponent(SectionType.Documentation, "А1", "", "", "АБВГ.301182.001-02 СБ", "Сборочный чертеж"),
+            SpecificationRow.CreateComponent(SectionType.Documentation, "А1", "", "", "АБВГ.301182.001-01 СБ", "Сборочный чертеж"),
+            SpecificationRow.CreateComponent(SectionType.Documentation, "А1", "", "", "АБВГ.301182.001 СБ", "Сборочный чертеж")
+        };
+        var sortedDocs = engine.SortSectionRows(SectionType.Documentation, docs);
+        sortedDocs.Select(r => r.Designation).Should().ContainInOrder(
+            "АБВГ.301182.001 СБ",
+            "АБВГ.301182.001-01 СБ",
+            "АБВГ.301182.001-02 СБ");
+
+        var parts = new[]
+        {
+            SpecificationRow.CreateComponent(SectionType.Parts, "А4", "", "", "ДМТ-233.00.00.001-10", "Кронштейн"),
+            SpecificationRow.CreateComponent(SectionType.Parts, "А4", "", "", "ДМТ-233.00.00.001-01", "Кронштейн"),
+            SpecificationRow.CreateComponent(SectionType.Parts, "А4", "", "", "ДМТ-233.00.00.002", "Втулка"),
+            SpecificationRow.CreateComponent(SectionType.Parts, "А4", "", "", "ДМТ-233.00.00.001", "Кронштейн")
+        };
+        var sortedParts = engine.SortSectionRows(SectionType.Parts, parts);
+        sortedParts.Select(r => r.Designation).Should().ContainInOrder(
+            "ДМТ-233.00.00.001",
+            "ДМТ-233.00.00.001-01",
+            "ДМТ-233.00.00.001-10",
+            "ДМТ-233.00.00.002");
+
+        // 2. В производственной / покупной таблице (Обозначение_Наименование):
+        // ранее '-' (45) был меньше '_' (95), из-за чего -01 оказывался выше базового номера!
+        var compositeKeys = new[]
+        {
+            "АБВГ.301182.001-02_Кронштейн",
+            "АБВГ.301182.001-01_Адаптер",
+            "АБВГ.301182.001_Якорь"
+        };
+        var sortedComposite = compositeKeys
+            .OrderBy(k => k, Comparer<string>.Create(SortEngine.CompareCompositeDisplayKey))
+            .ToList();
+        sortedComposite.Should().ContainInOrder(
+            "АБВГ.301182.001_Якорь",
+            "АБВГ.301182.001-01_Адаптер",
+            "АБВГ.301182.001-02_Кронштейн");
+    }
 }

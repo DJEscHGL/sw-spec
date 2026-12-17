@@ -1,12 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -2808,7 +2810,8 @@ namespace SWSpec.AddIn
             if (!string.IsNullOrWhiteSpace(val))
             {
                 string trimmed = val.Trim();
-                if (!trimmed.StartsWith("$PRP", StringComparison.OrdinalIgnoreCase))
+                if (!trimmed.StartsWith("$PRP", StringComparison.OrdinalIgnoreCase) &&
+                    trimmed.IndexOf("SW-Material", StringComparison.OrdinalIgnoreCase) < 0)
                 {
                     return trimmed;
                 }
@@ -4052,7 +4055,7 @@ namespace SWSpec.AddIn
                 }
 
                 List<string> keys = new List<string>(counts.Keys);
-                keys.Sort(StringComparer.OrdinalIgnoreCase);
+                keys.Sort(CompareCompositeDisplayKeyEskd);
 
                 string asmTitle = Path.GetFileNameWithoutExtension(swModel.GetTitle() ?? "");
                 if (string.IsNullOrEmpty(asmTitle)) asmTitle = Path.GetFileNameWithoutExtension(asmPath);
@@ -4317,7 +4320,8 @@ namespace SWSpec.AddIn
             public ModelDoc2 Model;
             public string ConfigName = "";
             public bool IsAssembly;
-            public string SortKey = "";
+            public string Designation = "";
+            public string Name = "";
             public int Quantity;
         }
 
@@ -4358,13 +4362,16 @@ namespace SWSpec.AddIn
                 }
                 else
                 {
-                    RoutingRowDto tpl = BuildRoutingRow(childModel, cfgName, 0, 1, isAsm, rowCache);
+                    string desig;
+                    string itemName;
+                    ExtractRoutingDisplayParts(childModel, cfgName, out desig, out itemName);
                     agg = new RoutingChildGroup();
                     agg.Component = childComp;
                     agg.Model = childModel;
                     agg.ConfigName = cfgName;
                     agg.IsAssembly = isAsm;
-                    agg.SortKey = (tpl.DisplayName ?? "").ToUpperInvariant();
+                    agg.Designation = desig;
+                    agg.Name = itemName;
                     agg.Quantity = 1;
                     grouped[groupKey] = agg;
                 }
@@ -4376,8 +4383,8 @@ namespace SWSpec.AddIn
             {
                 if (g.IsAssembly) asms.Add(g); else parts.Add(g);
             }
-            asms.Sort(delegate(RoutingChildGroup a, RoutingChildGroup b) { return StringComparer.OrdinalIgnoreCase.Compare(a.SortKey, b.SortKey); });
-            parts.Sort(delegate(RoutingChildGroup a, RoutingChildGroup b) { return StringComparer.OrdinalIgnoreCase.Compare(a.SortKey, b.SortKey); });
+            asms.Sort(CompareRoutingChildGroup);
+            parts.Sort(CompareRoutingChildGroup);
 
             for (int i = 0; i < asms.Count; i++)
             {
@@ -4476,12 +4483,7 @@ namespace SWSpec.AddIn
             string mat = "";
             if (!isAsm)
             {
-                mat = GetPropVal(model, cfgName, "Материал");
-                string thk = GetPropVal(model, cfgName, "Толщина");
-                if (!string.IsNullOrEmpty(thk) && !string.IsNullOrEmpty(mat))
-                {
-                    mat = mat + " " + thk;
-                }
+                mat = GetRoutingMaterialValue(model, cfgName);
             }
 
             string coatingType = GetPropVal(model, cfgName, "Тип покрытия");
@@ -4511,6 +4513,380 @@ namespace SWSpec.AddIn
 
             cache[key] = r;
             return BuildRoutingRow(model, cfgName, level, qty, isAsm, cache);
+        }
+
+        private static readonly Regex _swStackTagRegex = new Regex(
+            @"<STACK[^>]*>(.*?)<OVER>(.*?)</STACK>",
+            RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
+
+        private static readonly Regex _swInlineTagRegex = new Regex(
+            @"</?(?:FONT|STACK|OVER|B|I|U|SUB|SUP|COLOR|SIZE|MOD-DIAM)\b[^>]*>",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static readonly Regex _alreadyHasThicknessRegex = new Regex(
+            @"(?:^|[\s,;])S\s*=\s*\d",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static string GetRoutingMaterialValue(ModelDoc2 model, string cfgName)
+        {
+            if (model == null || model.GetType() != (int)swDocumentTypes_e.swDocPART) return "";
+
+            string mat = ResolveRoutingPartMaterial(model, cfgName);
+            double thicknessMm = GetRoutingSheetMetalThicknessMm(model, cfgName);
+            return FormatRoutingMaterialWithThickness(mat, thicknessMm);
+        }
+
+        private static string ResolveRoutingPartMaterial(ModelDoc2 model, string cfgName)
+        {
+            CustomPropertyManager cfgMgr = null;
+            CustomPropertyManager globalMgr = null;
+            try
+            {
+                if (model.Extension != null)
+                {
+                    if (!string.IsNullOrWhiteSpace(cfgName)) cfgMgr = model.Extension.get_CustomPropertyManager(cfgName);
+                    globalMgr = model.Extension.get_CustomPropertyManager("");
+                }
+            }
+            catch { }
+
+            bool dummyExpr;
+            string cfgMat = ReadCleanRoutingMaterialProp(cfgMgr, "Материал", out dummyExpr);
+            if (string.IsNullOrEmpty(cfgMat)) cfgMat = ReadCleanRoutingMaterialProp(cfgMgr, "Material", out dummyExpr);
+            if (string.IsNullOrEmpty(cfgMat)) cfgMat = ReadCleanRoutingMaterialProp(cfgMgr, "SW-Material", out dummyExpr);
+            if (!string.IsNullOrEmpty(cfgMat)) return cfgMat;
+
+            bool isGlobalExpr = false;
+            string globalMat = ReadCleanRoutingMaterialProp(globalMgr, "Материал", out isGlobalExpr);
+            if (string.IsNullOrEmpty(globalMat))
+            {
+                bool isGlobalEnExpr;
+                globalMat = ReadCleanRoutingMaterialProp(globalMgr, "Material", out isGlobalEnExpr);
+                if (!string.IsNullOrEmpty(globalMat)) isGlobalExpr = isGlobalEnExpr;
+            }
+            if (!string.IsNullOrEmpty(globalMat) && !isGlobalExpr) return globalMat;
+
+            IPartDoc partDoc = model as IPartDoc;
+            if (partDoc != null)
+            {
+                try
+                {
+                    string dbName;
+                    string swMat = CleanRoutingMaterialText(partDoc.GetMaterialPropertyName2(cfgName ?? "", out dbName));
+                    if (!string.IsNullOrEmpty(swMat)) return swMat;
+                }
+                catch { }
+            }
+
+            if (!string.IsNullOrEmpty(globalMat)) return globalMat;
+            return ReadCleanRoutingMaterialProp(globalMgr, "SW-Material", out dummyExpr);
+        }
+
+        private static string ReadCleanRoutingMaterialProp(CustomPropertyManager mgr, string propName, out bool isSwMaterialExpr)
+        {
+            isSwMaterialExpr = false;
+            if (mgr == null || string.IsNullOrEmpty(propName)) return "";
+            string val = "", res = "";
+            bool wasResolved = false;
+            try
+            {
+                int status = mgr.Get5(propName, false, out val, out res, out wasResolved);
+                if (status == (int)swCustomInfoGetResult_e.swCustomInfoGetResult_NotPresent) return "";
+            }
+            catch
+            {
+                try { mgr.Get4(propName, false, out val, out res); } catch { }
+            }
+
+            isSwMaterialExpr = IsUnresolvedRoutingMaterialExpr(val);
+            string cleanRes = CleanRoutingMaterialText(res);
+            if (!string.IsNullOrEmpty(cleanRes)) return cleanRes;
+
+            if (!isSwMaterialExpr)
+            {
+                string cleanRaw = CleanRoutingMaterialText(val);
+                if (!string.IsNullOrEmpty(cleanRaw)) return cleanRaw;
+            }
+
+            return "";
+        }
+
+        private static bool IsUnresolvedRoutingMaterialExpr(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+            string t = raw.Trim().Trim('"');
+            return t.StartsWith("$PRP", StringComparison.OrdinalIgnoreCase) ||
+                   t.IndexOf("SW-Material", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static string CleanRoutingMaterialText(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return "";
+            string text = raw.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ').Replace('\u00A0', ' ').Trim();
+            if (IsUnresolvedRoutingMaterialExpr(text)) return "";
+
+            text = _swStackTagRegex.Replace(text, delegate(Match m)
+            {
+                return m.Groups[1].Value.Trim() + " / " + m.Groups[2].Value.Trim();
+            });
+            text = _swInlineTagRegex.Replace(text, "");
+
+            while (text.IndexOf("  ", StringComparison.Ordinal) >= 0)
+            {
+                text = text.Replace("  ", " ");
+            }
+
+            text = text.Trim();
+            if (text.Length == 0 ||
+                text == "-" ||
+                string.Equals(text, "<не указано>", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(text, "не указано", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(text, "Material <not specified>", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(text, "<not specified>", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(text, "not specified", StringComparison.OrdinalIgnoreCase))
+            {
+                return "";
+            }
+
+            return text;
+        }
+
+        private static double GetRoutingSheetMetalThicknessMm(ModelDoc2 model, string cfgName)
+        {
+            if (model == null || model.GetType() != (int)swDocumentTypes_e.swDocPART) return 0.0;
+
+            double featureThick = TryReadRoutingSheetMetalFeatureThicknessMm(model, cfgName);
+            if (featureThick > 0.0001) return featureThick;
+
+            string[] propNames = new string[]
+            {
+                "Толщина листового металла",
+                "Толщина",
+                "SW-Sheet Metal Thickness",
+                "Sheet Metal Thickness",
+                "Thickness"
+            };
+
+            for (int i = 0; i < propNames.Length; i++)
+            {
+                string raw = GetPropVal(model, cfgName, propNames[i]);
+                double parsed;
+                if (TryParseRoutingThicknessMm(raw, out parsed))
+                {
+                    return parsed;
+                }
+            }
+
+            return 0.0;
+        }
+
+        private static double TryReadRoutingSheetMetalFeatureThicknessMm(ModelDoc2 model, string cfgName)
+        {
+            double fallback = 0.0;
+            try
+            {
+                IFeature feat = model.FirstFeature() as IFeature;
+                while (feat != null)
+                {
+                    string typeName = feat.GetTypeName2() ?? "";
+                    if (string.Equals(typeName, "SheetMetal", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(typeName, "BaseFlange", StringComparison.OrdinalIgnoreCase))
+                    {
+                        double thk = ExtractRoutingFeatureThicknessMm(feat, typeName);
+                        if (thk > 0.0001)
+                        {
+                            if (!IsRoutingFeatureSuppressed(feat, cfgName)) return thk;
+                            if (fallback <= 0.0001) fallback = thk;
+                        }
+                    }
+
+                    feat = feat.GetNextFeature() as IFeature;
+                }
+            }
+            catch { }
+            return fallback;
+        }
+
+        private static double ExtractRoutingFeatureThicknessMm(IFeature feat, string typeName)
+        {
+            try
+            {
+                object def = feat.GetDefinition();
+                if (string.Equals(typeName, "SheetMetal", StringComparison.OrdinalIgnoreCase))
+                {
+                    ISheetMetalFeatureData sm = def as ISheetMetalFeatureData;
+                    if (sm != null && sm.Thickness > 0.0) return sm.Thickness * 1000.0;
+                }
+                else if (string.Equals(typeName, "BaseFlange", StringComparison.OrdinalIgnoreCase))
+                {
+                    IBaseFlangeFeatureData bf = def as IBaseFlangeFeatureData;
+                    if (bf != null && bf.Thickness > 0.0) return bf.Thickness * 1000.0;
+                }
+            }
+            catch { }
+            return 0.0;
+        }
+
+        private static bool IsRoutingFeatureSuppressed(IFeature feat, string cfgName)
+        {
+            if (string.IsNullOrWhiteSpace(cfgName)) return false;
+            try
+            {
+                bool[] flags = feat.IsSuppressed2((int)swInConfigurationOpts_e.swSpecifyConfiguration, new string[] { cfgName }) as bool[];
+                if (flags != null && flags.Length > 0) return flags[0];
+            }
+            catch { }
+            return false;
+        }
+
+        private static bool TryParseRoutingThicknessMm(string raw, out double thicknessMm)
+        {
+            thicknessMm = 0.0;
+            if (string.IsNullOrWhiteSpace(raw)) return false;
+
+            string t = raw.Trim();
+            if (t.StartsWith("$PRP", StringComparison.OrdinalIgnoreCase) ||
+                t.IndexOf("SW-Sheet Metal Thickness", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return false;
+            }
+
+            t = Regex.Replace(t, @"\s*(?:мм|mm)\b\.?", "", RegexOptions.IgnoreCase).Trim();
+            t = t.Replace(',', '.');
+            double parsed;
+            if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) && parsed > 0.0001)
+            {
+                thicknessMm = parsed;
+                return true;
+            }
+            return false;
+        }
+
+        private static string FormatRoutingMaterialWithThickness(string mat, double thicknessMm)
+        {
+            string clean = CleanRoutingMaterialText(mat);
+            if (thicknessMm <= 0.0001) return clean;
+            if (_alreadyHasThicknessRegex.IsMatch(clean)) return clean;
+
+            string thickStr = Math.Abs(thicknessMm - Math.Truncate(thicknessMm)) < 0.0001
+                ? ((long)Math.Truncate(thicknessMm)).ToString(CultureInfo.InvariantCulture)
+                : thicknessMm.ToString("0.##", CultureInfo.InvariantCulture);
+
+            return clean.Length > 0 ? (clean + ", S=" + thickStr + " мм") : ("S=" + thickStr + " мм");
+        }
+
+        private static readonly CultureInfo _ruCulture = CultureInfo.GetCultureInfo("ru-RU");
+
+        private static void ExtractRoutingDisplayParts(ModelDoc2 model, string cfgName, out string designation, out string name)
+        {
+            designation = GetPropVal(model, cfgName, "обозначение");
+            if (string.IsNullOrEmpty(designation)) designation = GetPropVal(model, cfgName, "Обозначение");
+            name = GetPropVal(model, cfgName, "Наименование");
+            if (string.IsNullOrEmpty(name)) name = Path.GetFileNameWithoutExtension(SafeGetModelPath(model)) ?? "";
+            designation = (designation ?? "").Trim();
+            name = (name ?? "").Trim();
+        }
+
+        private static int CompareRoutingChildGroup(RoutingChildGroup a, RoutingChildGroup b)
+        {
+            if (ReferenceEquals(a, b)) return 0;
+            if (a == null) return -1;
+            if (b == null) return 1;
+            return CompareByDesignationThenNameEskd(a.Designation, a.Name, b.Designation, b.Name);
+        }
+
+        private static int CompareCompositeDisplayKeyEskd(string x, string y)
+        {
+            string sx = (x ?? "").Trim();
+            string sy = (y ?? "").Trim();
+            int ix = sx.IndexOf('_');
+            int iy = sy.IndexOf('_');
+            string desigA = ix > 0 ? sx.Substring(0, ix).Trim() : "";
+            string nameA = ix > 0 ? sx.Substring(ix + 1).Trim() : sx;
+            string desigB = iy > 0 ? sy.Substring(0, iy).Trim() : "";
+            string nameB = iy > 0 ? sy.Substring(iy + 1).Trim() : sy;
+            return CompareByDesignationThenNameEskd(desigA, nameA, desigB, nameB);
+        }
+
+        private static int CompareByDesignationThenNameEskd(string desigA, string nameA, string desigB, string nameB)
+        {
+            bool emptyA = string.IsNullOrWhiteSpace(desigA);
+            bool emptyB = string.IsNullOrWhiteSpace(desigB);
+            if (emptyA != emptyB) return emptyA ? 1 : -1;
+
+            int cmp = CompareNaturalEskd(desigA, desigB);
+            if (cmp != 0) return cmp;
+            return CompareNaturalEskd(nameA, nameB);
+        }
+
+        private static int GetNaturalTokenRank(char ch)
+        {
+            if (char.IsWhiteSpace(ch)) return 0;
+            if (char.IsDigit(ch)) return 1;
+            return 2;
+        }
+
+        private static int CompareNaturalEskd(string x, string y)
+        {
+            string a = (x ?? "").Trim();
+            string b = (y ?? "").Trim();
+            if (a.Length == 0 && b.Length == 0) return 0;
+
+            int ia = 0;
+            int ib = 0;
+            while (ia < a.Length && ib < b.Length)
+            {
+                int rankA = GetNaturalTokenRank(a[ia]);
+                int rankB = GetNaturalTokenRank(b[ib]);
+                if (rankA != rankB) return rankA.CompareTo(rankB);
+
+                if (rankA == 0)
+                {
+                    while (ia < a.Length && char.IsWhiteSpace(a[ia])) ia++;
+                    while (ib < b.Length && char.IsWhiteSpace(b[ib])) ib++;
+                    continue;
+                }
+
+                if (rankA == 1)
+                {
+                    int startA = ia;
+                    while (ia < a.Length && char.IsDigit(a[ia])) ia++;
+                    int startB = ib;
+                    while (ib < b.Length && char.IsDigit(b[ib])) ib++;
+
+                    int nzA = startA;
+                    while (nzA < ia && a[nzA] == '0') nzA++;
+                    int nzB = startB;
+                    while (nzB < ib && b[nzB] == '0') nzB++;
+
+                    int lenA = ia - nzA;
+                    int lenB = ib - nzB;
+                    if (lenA != lenB) return lenA.CompareTo(lenB);
+
+                    for (int k = 0; k < lenA; k++)
+                    {
+                        if (a[nzA + k] != b[nzB + k]) return a[nzA + k].CompareTo(b[nzB + k]);
+                    }
+
+                    int rawLenA = ia - startA;
+                    int rawLenB = ib - startB;
+                    if (rawLenA != rawLenB) return rawLenA.CompareTo(rawLenB);
+                }
+                else
+                {
+                    int startA = ia;
+                    while (ia < a.Length && !char.IsDigit(a[ia]) && !char.IsWhiteSpace(a[ia])) ia++;
+                    int startB = ib;
+                    while (ib < b.Length && !char.IsDigit(b[ib]) && !char.IsWhiteSpace(b[ib])) ib++;
+
+                    string textA = a.Substring(startA, ia - startA);
+                    string textB = b.Substring(startB, ib - startB);
+                    int cmp = string.Compare(textA, textB, _ruCulture, CompareOptions.IgnoreCase);
+                    if (cmp != 0) return cmp;
+                }
+            }
+
+            return a.Length.CompareTo(b.Length);
         }
 
         private static bool IsRoutingChecked(string val)

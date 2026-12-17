@@ -75,7 +75,7 @@ public sealed class SolidWorksBuyTableCollector
         }
 
         var items = counts
-            .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(kv => kv.Key, Comparer<string>.Create(SortEngine.CompareCompositeDisplayKey))
             .Select(kv => new BuyTableItem(kv.Key, kv.Value))
             .ToList();
 

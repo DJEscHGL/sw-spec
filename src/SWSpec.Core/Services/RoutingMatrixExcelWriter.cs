@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using static SWSpec.Core.Services.OpenXmlSpreadsheetHelper;
 
@@ -421,5 +422,114 @@ public static class RoutingMatrixExcelWriter
         }
 
         return sb.ToString();
+    }
+
+    private static readonly Regex SwStackTagRegex = new(
+        @"<STACK[^>]*>(.*?)<OVER>(.*?)</STACK>",
+        RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
+
+    private static readonly Regex SwInlineTagRegex = new(
+        @"</?(?:FONT|STACK|OVER|B|I|U|SUB|SUP|COLOR|SIZE|MOD-DIAM)\b[^>]*>",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex AlreadyHasThicknessRegex = new(
+        @"(?:^|[\s,;])S\s*=\s*\d",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// Проверяет, представляет ли необработанная строка SolidWorks нераскрытую формулу ссылки на материал.
+    /// </summary>
+    public static bool IsUnresolvedMaterialExpression(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        var t = raw.Trim().Trim('"');
+        return t.StartsWith("$PRP", StringComparison.OrdinalIgnoreCase) ||
+               t.IndexOf("SW-Material", StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    /// <summary>
+    /// Очищает строку материала SolidWorks от разметки <c>&lt;FONT&gt;</c>/<c>&lt;STACK&gt;</c>,
+    /// заглушек вида <c>&lt;не указано&gt;</c> и лишних переносов строк.
+    /// </summary>
+    public static string CleanMaterialName(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+
+        var text = raw.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ').Replace('\u00A0', ' ').Trim();
+        if (IsUnresolvedMaterialExpression(text))
+        {
+            return string.Empty;
+        }
+
+        text = SwStackTagRegex.Replace(text, m => $"{m.Groups[1].Value.Trim()} / {m.Groups[2].Value.Trim()}");
+        text = SwInlineTagRegex.Replace(text, string.Empty);
+
+        while (text.Contains("  ", StringComparison.Ordinal))
+        {
+            text = text.Replace("  ", " ", StringComparison.Ordinal);
+        }
+
+        text = text.Trim();
+        if (text.Length == 0 ||
+            text == "-" ||
+            text.Equals("<не указано>", StringComparison.OrdinalIgnoreCase) ||
+            text.Equals("не указано", StringComparison.OrdinalIgnoreCase) ||
+            text.Equals("Material <not specified>", StringComparison.OrdinalIgnoreCase) ||
+            text.Equals("<not specified>", StringComparison.OrdinalIgnoreCase) ||
+            text.Equals("not specified", StringComparison.OrdinalIgnoreCase))
+        {
+            return string.Empty;
+        }
+
+        return text;
+    }
+
+    /// <summary>
+    /// Извлекает числовое значение толщины листа (в миллиметрах) из строкового свойства SolidWorks.
+    /// </summary>
+    public static bool TryParseThicknessMm(string? raw, out double thicknessMm)
+    {
+        thicknessMm = 0;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+
+        var t = raw.Trim();
+        if (t.StartsWith("$PRP", StringComparison.OrdinalIgnoreCase) ||
+            t.IndexOf("SW-Sheet Metal Thickness", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            return false;
+        }
+
+        t = Regex.Replace(t, @"\s*(?:мм|mm)\b\.?", string.Empty, RegexOptions.IgnoreCase).Trim();
+        t = t.Replace(',', '.');
+        if (double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) && parsed > 0.0001)
+        {
+            thicknessMm = parsed;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Объединяет наименование материала с толщиной листового металла в формате ГОСТ (<c>, S=3 мм</c>).
+    /// </summary>
+    public static string FormatMaterialWithThickness(string? material, double thicknessMm)
+    {
+        var cleanMat = CleanMaterialName(material);
+        if (thicknessMm <= 0.0001)
+        {
+            return cleanMat;
+        }
+
+        if (AlreadyHasThicknessRegex.IsMatch(cleanMat))
+        {
+            return cleanMat;
+        }
+
+        var thickStr = Math.Abs(thicknessMm - Math.Truncate(thicknessMm)) < 0.0001
+            ? ((long)Math.Truncate(thicknessMm)).ToString(CultureInfo.InvariantCulture)
+            : thicknessMm.ToString("0.##", CultureInfo.InvariantCulture);
+
+        return cleanMat.Length > 0 ? $"{cleanMat}, S={thickStr} мм" : $"S={thickStr} мм";
     }
 }
