@@ -55,14 +55,15 @@ public static class RoutingMatrixExcelWriter
         "Сварка", "На 3D", "Сборка", "Покрытие", "Тип покрытия", "Надпись", "Примечание"
     };
 
-    // Ширины в единицах OpenXML (с учётом +0.71 отступа Excel, чтобы заголовки помещались в одну строку без обрезки)
+    // Ширины в единицах OpenXML = пиксели / 7.0 (в Excel отображается -0.71: A-D=64px, E=286px, F=77px, G=242px,
+    // H-I=43px [5.43], J=56px, K=48px, L=44px, M=51px, N=43px, O=53px, P=72px, Q=247px, R=67px, S=242px)
     private static readonly double[] ColumnWidths =
     {
         9.14, 9.14, 9.14, 9.14, 40.86, // A..E (64px x4, 286px)
-        11.00, 30.86,                  // F (Кол-во 77px), G (Материал 216px)
-        7.14, 7.14, 8.86, 7.86, 7.29,  // H..L (Резка, Гибка, Слесар., Токар., Фрез.)
-        8.29, 7.29, 8.57, 11.00,       // M..P (Сварка, На 3D, Сборка, Покрытие)
-        27.86, 9.57, 34.57             // Q..S (Тип покрытия, Надпись, Примечание)
+        11.00, 34.57,                  // F (Кол-во 77px), G (Материал 242px)
+        6.14, 6.14, 8.00, 6.86, 6.29,  // H..L (Резка 43px, Гибка 43px, Слесар. 56px, Токар. 48px, Фрез. 44px)
+        7.29, 6.14, 7.57, 10.29,       // M..P (Сварка 51px, На 3D 43px, Сборка 53px, Покрытие 72px)
+        35.29, 9.57, 34.57             // Q..S (Тип покрытия 247px, Надпись 67px, Примечание 242px)
     };
 
     /// <summary>
@@ -148,9 +149,9 @@ public static class RoutingMatrixExcelWriter
             MakeBorder("thin", "medium", "thin", "thin"));       // 13
 
         var xfs = new XElement(MainNs + "cellXfs");
-        xfs.Add(MakeXf(0, 0, 0, 0, null, null, false));        // 0: default
-        xfs.Add(MakeXf(0, 1, 0, 2, "center", "center", true)); // 1: Header cell (bold 11pt, white bg, medium box)
-        xfs.Add(MakeXf(0, 0, 0, 2, "center", "center", true)); // 2: Vertical hierarchy bracket cell
+        xfs.Add(MakeXf(0, 0, 0, 0, null, null, false));         // 0: default
+        xfs.Add(MakeXf(0, 1, 0, 2, "center", "center", false)); // 1: Header cell (bold 11pt, single line, white bg, medium box)
+        xfs.Add(MakeXf(0, 0, 0, 2, "center", "center", true));  // 2: Vertical hierarchy bracket cell
 
         for (var fontId = 0; fontId < 3; fontId++)
         {
@@ -225,7 +226,7 @@ public static class RoutingMatrixExcelWriter
                 : MakeTextCell(refStr, text, 1));
         }
 
-        sheetData.Add(BuildRow(HeaderRow, 22, true, headerCells));
+        sheetData.Add(BuildRow(HeaderRow, 20, true, headerCells));
         merges.Add("A1:E1");
 
         var verticalMergeCellCoords = new HashSet<(int Row, int Col)>();
@@ -397,17 +398,18 @@ public static class RoutingMatrixExcelWriter
         var nameWidth = 0.0;
         for (var c = nameCol; c <= NameColLast; c++)
         {
-            nameWidth += ColumnWidths[c - 1];
+            nameWidth += Math.Max(1.0, ColumnWidths[c - 1] - 0.71);
         }
 
+        var nameChars = (int)Math.Max(10, Math.Round(nameWidth * (emphasize ? 1.12 : 1.22)));
         var maxLines = Math.Max(
-            EstimateWrappedLines(displayName, (int)Math.Max(10, nameWidth * 1.1)),
-            EstimateWrappedLines(row.Material, 29));
-        maxLines = Math.Max(maxLines, EstimateWrappedLines(row.CoatingType, 26));
-        maxLines = Math.Max(maxLines, EstimateWrappedLines(row.Note, 32));
+            EstimateWrappedLines(displayName, nameChars),
+            EstimateWrappedLines(row.Material, 39));
+        maxLines = Math.Max(maxLines, EstimateWrappedLines(row.CoatingType, 40));
+        maxLines = Math.Max(maxLines, EstimateWrappedLines(row.Note, 40));
 
         if (maxLines <= 1) return 15.0;
-        return maxLines * (emphasize ? 16.5 : 15.5);
+        return maxLines * (emphasize ? 16.0 : 15.0);
     }
 
     private static string ColLetter(int colIndex)

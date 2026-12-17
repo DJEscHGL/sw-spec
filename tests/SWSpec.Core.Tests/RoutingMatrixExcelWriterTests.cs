@@ -96,6 +96,24 @@ public sealed class RoutingMatrixExcelWriterTests
             GetCellText(bracketRow, "I4").Should().Be("X"); // Гибка
             GetCellText(bracketRow, "P4").Should().Be("X"); // Покрытие автоматически при заполненном Тип покрытия
             GetCellText(bracketRow, "Q4").Should().Be("Цинкование");
+
+            // Проверяем точные ширины столбцов в OpenXML (пиксели / 7.0, например H=43px -> 6.14 [в Excel 5,43])
+            var colWidths = wsDoc.Root.Element(ns + "cols")!
+                .Elements(ns + "col")
+                .ToDictionary(c => int.Parse(c.Attribute("min")!.Value), c => c.Attribute("width")!.Value);
+            colWidths[7].Should().Be("34.57");  // G (Материал: 242px)
+            colWidths[8].Should().Be("6.14");   // H (Резка: 43px -> 5,43)
+            colWidths[9].Should().Be("6.14");   // I (Гибка: 43px -> 5,43)
+            colWidths[10].Should().Be("8");     // J (Слесар.: 56px)
+            colWidths[14].Should().Be("6.14");  // N (На 3D: 43px)
+            colWidths[16].Should().Be("10.29"); // P (Покрытие: 72px)
+            colWidths[17].Should().Be("35.29"); // Q (Тип покрытия: 247px)
+            colWidths[18].Should().Be("9.57");  // R (Надпись: 67px)
+
+            // Заголовок таблицы (style 1) не должен иметь принудительный wrapText
+            var stylesDoc = XDocument.Load(archive.GetEntry("xl/styles.xml")!.Open());
+            var headerXf = stylesDoc.Root!.Element(ns + "cellXfs")!.Elements(ns + "xf").ElementAt(1);
+            headerXf.Element(ns + "alignment")!.Attribute("wrapText").Should().BeNull();
         }
         finally
         {
