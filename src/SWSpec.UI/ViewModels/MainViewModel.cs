@@ -1437,7 +1437,7 @@ public class MainViewModel : ViewModelBase
         }
 
         RefreshCadStatus();
-        (IReadOnlyList<ConfigurationData> Configs, SpecificationFormType FormType)? selection = null;
+        (IReadOnlyList<ConfigurationData> Configs, SpecificationFormType FormType, bool MergeCommonDocumentation)? selection = null;
         IReadOnlyList<string>? chosenConfigs = null;
 
         var meta = await Task.Run(() => _cadBridge.TryGetMetadata(preferredPath)).ConfigureAwait(true);
@@ -1493,7 +1493,11 @@ public class MainViewModel : ViewModelBase
 
             ProgressPercent = 90;
             ProgressMessage = Loc.GetString("Status.SwDistributing", Loc.IsRussian ? "Распределение по разделам и оформление..." : "Grouping into sections and formatting...");
-            ApplyCadSnapshotResult(res, selection?.Configs, selection?.FormType ?? SpecificationFormType.Single);
+            ApplyCadSnapshotResult(
+                res,
+                selection?.Configs,
+                selection?.FormType ?? SpecificationFormType.Single,
+                selection?.MergeCommonDocumentation ?? ActiveTab.MergeCommonDocumentation);
             ProgressPercent = 100;
         }
         finally
@@ -1525,7 +1529,7 @@ public class MainViewModel : ViewModelBase
             return;
         }
 
-        (IReadOnlyList<ConfigurationData> Configs, SpecificationFormType FormType)? selection = null;
+        (IReadOnlyList<ConfigurationData> Configs, SpecificationFormType FormType, bool MergeCommonDocumentation)? selection = null;
         IReadOnlyList<string>? chosenConfigs = null;
         if (loaded.PrimarySnapshot.Configurations.Count > 1)
         {
@@ -1560,7 +1564,11 @@ public class MainViewModel : ViewModelBase
             }
         }
 
-        ApplyCadSnapshotResult(loaded, selection?.Configs, selection?.FormType ?? SpecificationFormType.Single);
+        ApplyCadSnapshotResult(
+            loaded,
+            selection?.Configs,
+            selection?.FormType ?? SpecificationFormType.Single,
+            selection?.MergeCommonDocumentation ?? ActiveTab.MergeCommonDocumentation);
     }
 
     /// <summary>Синхронизирует номера позиций на выносках (Balloons) открытого чертежа SolidWorks с таблицей.</summary>
@@ -1972,14 +1980,14 @@ public class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(AddInStatusText));
     }
 
-    private (IReadOnlyList<ConfigurationData> Configs, SpecificationFormType FormType)? PromptConfigurationsSelection(IReadOnlyList<string> configs, string activeConfig)
+    private (IReadOnlyList<ConfigurationData> Configs, SpecificationFormType FormType, bool MergeCommonDocumentation)? PromptConfigurationsSelection(IReadOnlyList<string> configs, string activeConfig)
     {
         if (configs == null || configs.Count == 0)
         {
-            return (Array.Empty<ConfigurationData>(), SpecificationFormType.Single);
+            return (Array.Empty<ConfigurationData>(), SpecificationFormType.Single, false);
         }
 
-        var vm = new ConfigurationSelectorViewModel(configs, activeConfig, _document.FormType);
+        var vm = new ConfigurationSelectorViewModel(configs, activeConfig, _document.FormType, ActiveTab.MergeCommonDocumentation);
         var dlg = new ConfigurationSelectorWindow(vm);
         var mainWin = Application.Current?.MainWindow;
         if (mainWin != null && mainWin.IsLoaded && mainWin.IsVisible)
@@ -1988,14 +1996,15 @@ public class MainViewModel : ViewModelBase
         }
 
         return dlg.ShowDialog() == true
-            ? (vm.GetSelectedConfigurations(), vm.GetEffectiveFormType())
+            ? (vm.GetSelectedConfigurations(), vm.GetEffectiveFormType(), vm.MergeCommonDocumentation)
             : null;
     }
 
     private void ApplyCadSnapshotResult(
         CadReadAssemblyResponse readRes,
         IReadOnlyList<ConfigurationData>? selectedConfigs,
-        SpecificationFormType chosenFormType = SpecificationFormType.Single)
+        SpecificationFormType chosenFormType = SpecificationFormType.Single,
+        bool mergeCommonDocumentation = false)
     {
         if (readRes.PrimarySnapshot == null) return;
 
@@ -2036,14 +2045,14 @@ public class MainViewModel : ViewModelBase
             var effectiveForm = chosenFormType is SpecificationFormType.GroupVariantB or SpecificationFormType.GroupVariantG
                 ? chosenFormType
                 : SpecificationFormType.GroupVariantA;
-            ApplySelectedConfigurations(effectiveConfigs, effectiveForm);
+            ApplySelectedConfigurations(effectiveConfigs, effectiveForm, mergeCommonDocumentation);
             DocumentTree.SetConfigurations(
                 primary.Configurations.Count > 0 ? primary.Configurations : effectiveConfigs.Select(c => c.Name).ToList(),
                 effectiveConfigs[0].Name);
         }
         else if (effectiveConfigs != null && effectiveConfigs.Count == 1)
         {
-            ApplySelectedConfigurations(effectiveConfigs, SpecificationFormType.Single);
+            ApplySelectedConfigurations(effectiveConfigs, SpecificationFormType.Single, mergeCommonDocumentation);
             DocumentTree.SetConfigurations(
                 primary.Configurations.Count > 0 ? primary.Configurations : effectiveConfigs.Select(c => c.Name).ToList(),
                 effectiveConfigs[0].Name);
@@ -2359,7 +2368,8 @@ public class MainViewModel : ViewModelBase
     /// </summary>
     public async Task ReloadMissingConfigurationsAndApplyAsync(
         IReadOnlyList<ConfigurationData> selectedConfigs,
-        SpecificationFormType formType)
+        SpecificationFormType formType,
+        bool mergeCommonDocumentation = false)
     {
         if (selectedConfigs == null || selectedConfigs.Count == 0) return;
 
@@ -2405,7 +2415,7 @@ public class MainViewModel : ViewModelBase
             }
         }
 
-        ApplySelectedConfigurations(selectedConfigs, formType);
+        ApplySelectedConfigurations(selectedConfigs, formType, mergeCommonDocumentation);
     }
 
     public void ApplySelectedConfigurations(IReadOnlyList<string> selectedConfigs)
@@ -2430,7 +2440,7 @@ public class MainViewModel : ViewModelBase
                 : SpecificationFormType.GroupVariantA)
             : SpecificationFormType.Single;
 
-        ApplySelectedConfigurations(models, targetForm);
+        ApplySelectedConfigurations(models, targetForm, ActiveTab.MergeCommonDocumentation);
     }
 
     /// <summary>
@@ -2438,7 +2448,8 @@ public class MainViewModel : ViewModelBase
     /// </summary>
     public void ApplySelectedConfigurations(
         IReadOnlyList<ConfigurationData> selectedConfigs,
-        SpecificationFormType formType)
+        SpecificationFormType formType,
+        bool mergeCommonDocumentation = false)
     {
         if (selectedConfigs == null || selectedConfigs.Count == 0) return;
 
@@ -2446,6 +2457,8 @@ public class MainViewModel : ViewModelBase
             .Where(c => c != null && c.IncludeInSpecification)
             .ToList();
         if (activeList.Count == 0) return;
+
+        ActiveTab.MergeCommonDocumentation = mergeCommonDocumentation;
 
         if (activeList.Count == 1 || formType == SpecificationFormType.Single)
         {
@@ -2475,7 +2488,7 @@ public class MainViewModel : ViewModelBase
             ? formType
             : SpecificationFormType.GroupVariantA;
 
-        var items = CollectGroupComponentItems(activeList);
+        var items = CollectGroupComponentItems(activeList, mergeCommonDocumentation);
         if (items.Count > 0)
         {
             var classifier = new EskdClassifier(_mergeService.Groups, _mergeService.PropertyMappings, _mergeService.Materials);
@@ -2517,9 +2530,17 @@ public class MainViewModel : ViewModelBase
             activeList.Count);
     }
 
-    private List<ComponentItem> CollectGroupComponentItems(IReadOnlyList<ConfigurationData> configs)
+    private List<ComponentItem> CollectGroupComponentItems(
+        IReadOnlyList<ConfigurationData> configs,
+        bool mergeCommonDocumentation = false)
     {
         var aggregated = new Dictionary<string, ComponentItem>(StringComparer.OrdinalIgnoreCase);
+        var orderedConfigs = configs
+            .OrderBy(c => c.IsBase ? 0 : 1)
+            .ThenBy(c => c.Suffix, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var baseConfig = orderedConfigs.FirstOrDefault();
+
         bool hasMultiSnapshots = configs.Count > 0 &&
                                  ActiveTab.SnapshotsByConfig.Count > 0 &&
                                  configs.Any(c => ActiveTab.SnapshotsByConfig.ContainsKey(c.Name));
@@ -2527,7 +2548,7 @@ public class MainViewModel : ViewModelBase
         if (hasMultiSnapshots)
         {
             var stampBase = SheetPreview.ExportToStamp();
-            foreach (var cfg in configs)
+            foreach (var cfg in orderedConfigs)
             {
                 if (!ActiveTab.SnapshotsByConfig.TryGetValue(cfg.Name, out var snap))
                 {
@@ -2544,10 +2565,11 @@ public class MainViewModel : ViewModelBase
                     manualSectionOverrides: _document.ManualSectionOverrides);
 
                 var colKey = cfg.GetColumnHeader();
+                bool isBase = ReferenceEquals(cfg, baseConfig) || cfg.IsBase;
                 foreach (var row in rows)
                 {
                     if (row.Kind != RowKind.Component) continue;
-                    AddRowToGroupComponentPool(aggregated, row, colKey);
+                    AddRowToGroupComponentPool(aggregated, row, colKey, mergeCommonDocumentation, isBase);
                 }
             }
         }
@@ -2559,38 +2581,55 @@ public class MainViewModel : ViewModelBase
                 var core = vmRow.ToCoreRow();
                 if (core.ConfigurationQuantities.Count > 0)
                 {
-                    foreach (var cfg in configs)
+                    foreach (var cfg in orderedConfigs)
                     {
                         var colKey = cfg.GetColumnHeader();
                         var qtyStr = core.ConfigurationQuantities.TryGetValue(colKey, out var q) ? q : string.Empty;
                         if (string.Equals(qtyStr, "-", StringComparison.Ordinal)) continue;
                         var cloned = core.Clone();
                         cloned.Quantity = qtyStr;
-                        AddRowToGroupComponentPool(aggregated, cloned, colKey);
+                        AddRowToGroupComponentPool(aggregated, cloned, colKey, mergeCommonDocumentation, ReferenceEquals(cfg, baseConfig) || cfg.IsBase);
                     }
                 }
                 else
                 {
-                    foreach (var cfg in configs)
+                    foreach (var cfg in orderedConfigs)
                     {
-                        AddRowToGroupComponentPool(aggregated, core, cfg.GetColumnHeader());
+                        AddRowToGroupComponentPool(aggregated, core, cfg.GetColumnHeader(), mergeCommonDocumentation, ReferenceEquals(cfg, baseConfig) || cfg.IsBase);
                     }
                 }
+            }
+        }
+
+        if (mergeCommonDocumentation && aggregated.TryGetValue(SharedAssemblyDrawingPoolKey, out var sharedDoc))
+        {
+            foreach (var cfg in configs)
+            {
+                sharedDoc.ConfigurationQuantities[cfg.GetColumnHeader()] = 1.0;
             }
         }
 
         return aggregated.Values.ToList();
     }
 
+    private const string SharedAssemblyDrawingPoolKey = "DOC|SHARED_SB";
+
     private static void AddRowToGroupComponentPool(
         Dictionary<string, ComponentItem> pool,
         SpecificationRow row,
-        string configHeader)
+        string configHeader,
+        bool mergeCommonDocumentation = false,
+        bool isBaseConfig = false)
     {
         var desig = (row.Designation ?? string.Empty).Trim();
         var name = (row.Name ?? string.Empty).Trim();
         var note = (row.Note ?? string.Empty).Trim();
-        var key = $"{(int)row.Section}|{desig}|{name}|{note}";
+        bool isSharedAssemblyDrawing = mergeCommonDocumentation &&
+                                       row.Section == SectionType.Documentation &&
+                                       PreExportValidationService.IsAssemblyDrawingRow(row);
+        var key = isSharedAssemblyDrawing
+            ? SharedAssemblyDrawingPoolKey
+            : $"{(int)row.Section}|{desig}|{name}|{note}";
 
         if (!pool.TryGetValue(key, out var item))
         {
@@ -2611,6 +2650,23 @@ public class MainViewModel : ViewModelBase
                 HasDrawing = !string.Equals(row.Format, "БЧ", StringComparison.OrdinalIgnoreCase)
             };
             pool[key] = item;
+        }
+        else if (isSharedAssemblyDrawing)
+        {
+            if (isBaseConfig && !string.IsNullOrWhiteSpace(desig))
+            {
+                item.Designation = desig;
+                if (!string.IsNullOrWhiteSpace(row.Format)) item.Format = row.Format;
+                if (!string.IsNullOrWhiteSpace(row.Zone)) item.Zone = row.Zone;
+                if (!string.IsNullOrWhiteSpace(row.CadFilePath)) item.FilePath = row.CadFilePath;
+                if (!string.IsNullOrWhiteSpace(row.CadConfiguration)) item.ConfigurationName = row.CadConfiguration;
+            }
+            else
+            {
+                if (string.IsNullOrWhiteSpace(item.Format) && !string.IsNullOrWhiteSpace(row.Format)) item.Format = row.Format;
+                if (string.IsNullOrWhiteSpace(item.Zone) && !string.IsNullOrWhiteSpace(row.Zone)) item.Zone = row.Zone;
+                if (string.IsNullOrWhiteSpace(item.FilePath) && !string.IsNullOrWhiteSpace(row.CadFilePath)) item.FilePath = row.CadFilePath;
+            }
         }
 
         double qty = 1.0;

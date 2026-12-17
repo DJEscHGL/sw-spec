@@ -21,6 +21,7 @@ public sealed class DocumentTabViewModel : ViewModelBase
     private bool _isActive;
     private string _activeConfiguration;
     private SwAssemblySnapshot? _lastAssemblySnapshot;
+    private bool _mergeCommonDocumentation;
 
     public DocumentTabViewModel()
     {
@@ -47,6 +48,12 @@ public sealed class DocumentTabViewModel : ViewModelBase
     {
         get => _lastAssemblySnapshot;
         set => _lastAssemblySnapshot = value;
+    }
+
+    public bool MergeCommonDocumentation
+    {
+        get => _mergeCommonDocumentation;
+        set => _mergeCommonDocumentation = value;
     }
 
     public SpecificationDocument Document

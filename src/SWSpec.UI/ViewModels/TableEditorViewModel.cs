@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Windows.Input;
 using SWSpec.Core.Configuration;
 using SWSpec.Core.Enums;
@@ -462,6 +463,7 @@ public class TableEditorViewModel : ViewModelBase
         ToggleRowLockCommand            = new RelayCommand(ToggleRowLock);
         TogglePositionLockCommand       = new RelayCommand(TogglePositionLockOnSelectedRow, CanTogglePositionLock);
         TogglePageBreakCommand          = new RelayCommand(ToggleSectionPageBreak, CanToggleSectionPageBreak);
+        MergeDocumentationRowsCommand   = new RelayCommand(MergeSelectedDocumentationRows, CanMergeSelectedDocumentationRows);
         CopyRowsCommand                 = new RelayCommand(CopySelectedRowsToClipboard, HasAnySelectedRow);
         PasteRowsCommand                = new RelayCommand(PasteRowsFromClipboard);
         OpenSearchCommand               = new RelayCommand(OpenSearch);
@@ -641,6 +643,7 @@ public class TableEditorViewModel : ViewModelBase
     public ICommand ToggleRowLockCommand { get; }
     public ICommand TogglePositionLockCommand { get; }
     public ICommand TogglePageBreakCommand { get; }
+    public ICommand MergeDocumentationRowsCommand { get; }
     public ICommand CopyRowsCommand { get; }
     public ICommand PasteRowsCommand { get; }
     public ICommand OpenSearchCommand { get; }
@@ -1273,6 +1276,261 @@ public class TableEditorViewModel : ViewModelBase
         header.PageBreakBefore = !header.PageBreakBefore;
         OnPropertyChanged(nameof(SelectedPositionInfo));
         NotifyRowsChanged();
+    }
+
+    private bool CanMergeSelectedDocumentationRows() =>
+        GetEffectiveSelectedRows().Count(r => r.Kind == RowKind.Component && r.SectionType == SectionType.Documentation) >= 2;
+
+    /// <summary>
+    /// Объединяет выделенные строки раздела «Документация» (например, СБ разных исполнений)
+    /// в одну общую строку документации с переносом в постоянную часть при необходимости.
+    /// </summary>
+    public void MergeSelectedDocumentationRows()
+    {
+        RecomputeRowSections();
+        var targets = GetEffectiveSelectedRows()
+            .Where(r => r.Kind == RowKind.Component && r.SectionType == SectionType.Documentation)
+            .ToList();
+        if (targets.Count < 2)
+        {
+            return;
+        }
+
+        PushUndoSnapshot();
+
+        int varHeaderIdx = FindFirstRowIndex(r => r.Kind == RowKind.VariableDataHeader);
+
+        static bool HasExecutionSuffixBeforeSb(string? designation) =>
+            !string.IsNullOrWhiteSpace(designation) &&
+            Regex.IsMatch(designation.Trim(), @"-\d{2}(?:\s*СБ)?$", RegexOptions.IgnoreCase);
+
+        var keeper = targets
+            .OrderBy(r => varHeaderIdx >= 0 && Rows.IndexOf(r) > varHeaderIdx ? 1 : 0)
+            .ThenBy(r => HasExecutionSuffixBeforeSb(r.Designation) ? 1 : 0)
+            .ThenBy(r => (r.Designation ?? string.Empty).Trim().Length)
+            .ThenBy(r => Rows.IndexOf(r))
+            .First();
+
+        bool anyInVariableData = varHeaderIdx >= 0 && targets.Any(r => Rows.IndexOf(r) > varHeaderIdx);
+        var coveredSuffixes = new List<string>();
+
+        foreach (var row in targets)
+        {
+            if (string.IsNullOrWhiteSpace(keeper.Format) && !string.IsNullOrWhiteSpace(row.Format))
+                keeper.Format = row.Format;
+            if (string.IsNullOrWhiteSpace(keeper.Zone) && !string.IsNullOrWhiteSpace(row.Zone))
+                keeper.Zone = row.Zone;
+            if (string.IsNullOrWhiteSpace(keeper.CadFilePath) && !string.IsNullOrWhiteSpace(row.CadFilePath))
+                keeper.CadFilePath = row.CadFilePath;
+            if (string.IsNullOrWhiteSpace(keeper.CadConfiguration) && !string.IsNullOrWhiteSpace(row.CadConfiguration))
+                keeper.CadConfiguration = row.CadConfiguration;
+
+            var execSuffix = ResolveOwningExecutionSuffix(row);
+            if (!string.IsNullOrWhiteSpace(execSuffix) &&
+                !coveredSuffixes.Contains(execSuffix, StringComparer.OrdinalIgnoreCase))
+            {
+                coveredSuffixes.Add(execSuffix);
+            }
+        }
+
+        foreach (var row in targets)
+        {
+            if (!ReferenceEquals(row, keeper))
+            {
+                Rows.Remove(row);
+            }
+        }
+
+        if (anyInVariableData)
+        {
+            int currentVarIdx = FindFirstRowIndex(r => r.Kind == RowKind.VariableDataHeader);
+            if (currentVarIdx >= 0 && Rows.IndexOf(keeper) > currentVarIdx)
+            {
+                Rows.Remove(keeper);
+                keeper.ExecutionSuffix = null;
+                InsertIntoCommonDocumentationSection(keeper);
+            }
+            else
+            {
+                keeper.ExecutionSuffix = null;
+            }
+
+            CleanupEmptyVariableBlocks();
+
+            int remainingVarIdx = FindFirstRowIndex(r => r.Kind == RowKind.VariableDataHeader);
+            bool hasRemainingVariableDocs = remainingVarIdx >= 0 &&
+                Rows.Skip(remainingVarIdx + 1).Any(r => r.Kind == RowKind.Component && r.SectionType == SectionType.Documentation);
+
+            if (hasRemainingVariableDocs && string.IsNullOrWhiteSpace(keeper.Note) && coveredSuffixes.Count > 0)
+            {
+                var prefix = LocalizationManager.Instance.IsRussian ? "Исп. " : "Exec. ";
+                keeper.Note = prefix + string.Join(", ", coveredSuffixes);
+            }
+        }
+
+        var normalized = NormalizeSectionSpacing(
+            Rows.ToList(),
+            _paginationSettings.EmptyLinesAfterHeader,
+            _paginationSettings.EmptyLinesBetweenSections);
+        ReplaceAllRows(normalized);
+
+        SelectedRow = Rows.FirstOrDefault(r => string.Equals(r.Id, keeper.Id, StringComparison.Ordinal))
+            ?? Rows.FirstOrDefault(r => r.Kind == RowKind.Component && r.SectionType == SectionType.Documentation);
+    }
+
+    private int FindFirstRowIndex(Predicate<SpecificationRowViewModel> predicate)
+    {
+        for (int i = 0; i < Rows.Count; i++)
+        {
+            if (predicate(Rows[i]))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private string? ResolveOwningExecutionSuffix(SpecificationRowViewModel row)
+    {
+        if (!string.IsNullOrWhiteSpace(row.ExecutionSuffix))
+        {
+            return row.ExecutionSuffix.Trim();
+        }
+
+        int idx = Rows.IndexOf(row);
+        for (int i = idx - 1; i >= 0; i--)
+        {
+            if (Rows[i].Kind == RowKind.VariableDataHeader)
+            {
+                break;
+            }
+            if (Rows[i].Kind == RowKind.ConfigurationHeader)
+            {
+                return !string.IsNullOrWhiteSpace(Rows[i].ExecutionSuffix)
+                    ? Rows[i].ExecutionSuffix!.Trim()
+                    : Rows[i].Name?.Trim();
+            }
+        }
+
+        return null;
+    }
+
+    private void InsertIntoCommonDocumentationSection(SpecificationRowViewModel docRow)
+    {
+        AttachRow(docRow);
+        docRow.SectionType = SectionType.Documentation;
+
+        int varIdx = FindFirstRowIndex(r => r.Kind == RowKind.VariableDataHeader);
+        int searchLimit = varIdx >= 0 ? varIdx : Rows.Count;
+        int docHeaderIdx = -1;
+
+        for (int i = 0; i < searchLimit; i++)
+        {
+            if (Rows[i].Kind == RowKind.SectionHeader && Rows[i].SectionType == SectionType.Documentation)
+            {
+                docHeaderIdx = i;
+                break;
+            }
+        }
+
+        if (docHeaderIdx < 0)
+        {
+            var docHeader = SpecificationRowViewModel.FromCoreRow(
+                SpecificationRow.CreateSectionHeader(SectionType.Documentation, languageCode: LocalizationManager.Instance.CurrentLanguage));
+            AttachRow(docHeader);
+            Rows.Insert(0, docHeader);
+            Rows.Insert(1, docRow);
+            return;
+        }
+
+        int insertAt = docHeaderIdx + 1;
+        for (int i = docHeaderIdx + 1; i < searchLimit; i++)
+        {
+            if (Rows[i].IsSectionHeader)
+            {
+                break;
+            }
+            if (Rows[i].Kind is RowKind.Component or RowKind.WrappedContinuation)
+            {
+                insertAt = i + 1;
+            }
+        }
+
+        Rows.Insert(insertAt, docRow);
+    }
+
+    private void CleanupEmptyVariableBlocks()
+    {
+        int varIdx = FindFirstRowIndex(r => r.Kind == RowKind.VariableDataHeader);
+        if (varIdx < 0)
+        {
+            return;
+        }
+
+        // 1. Удаляем пустые подзаголовки разделов внутри «Переменные данные»
+        for (int i = Rows.Count - 1; i > varIdx; i--)
+        {
+            if (Rows[i].Kind != RowKind.SectionHeader) continue;
+
+            bool hasData = false;
+            for (int j = i + 1; j < Rows.Count; j++)
+            {
+                if (Rows[j].IsSectionHeader) break;
+                if (Rows[j].Kind is RowKind.Component or RowKind.WrappedContinuation)
+                {
+                    hasData = true;
+                    break;
+                }
+            }
+
+            if (!hasData)
+            {
+                Rows.RemoveAt(i);
+            }
+        }
+
+        // 2. Удаляем пустые заголовки исполнений, под которыми не осталось данных
+        varIdx = FindFirstRowIndex(r => r.Kind == RowKind.VariableDataHeader);
+        if (varIdx < 0) return;
+
+        for (int i = Rows.Count - 1; i > varIdx; i--)
+        {
+            if (Rows[i].Kind != RowKind.ConfigurationHeader) continue;
+
+            bool hasData = false;
+            for (int j = i + 1; j < Rows.Count; j++)
+            {
+                if (Rows[j].Kind is RowKind.ConfigurationHeader or RowKind.VariableDataHeader) break;
+                if (Rows[j].Kind is RowKind.Component or RowKind.WrappedContinuation)
+                {
+                    hasData = true;
+                    break;
+                }
+            }
+
+            if (!hasData)
+            {
+                Rows.RemoveAt(i);
+            }
+        }
+
+        // 3. Если в «Переменные данные для исполнений» не осталось ни одного компонента — удаляем сам заголовок блока
+        varIdx = FindFirstRowIndex(r => r.Kind == RowKind.VariableDataHeader);
+        if (varIdx >= 0)
+        {
+            bool anyVariableData = Rows.Skip(varIdx + 1)
+                .Any(r => r.Kind is RowKind.Component or RowKind.WrappedContinuation);
+            if (!anyVariableData)
+            {
+                for (int i = Rows.Count - 1; i >= varIdx; i--)
+                {
+                    if (Rows[i].Kind is RowKind.VariableDataHeader or RowKind.Blank or RowKind.ConfigurationHeader or RowKind.SectionHeader)
+                    {
+                        Rows.RemoveAt(i);
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -1999,6 +2257,7 @@ public class TableEditorViewModel : ViewModelBase
         (CopyRowsCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (TogglePositionLockCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (TogglePageBreakCommand as RelayCommand)?.RaiseCanExecuteChanged();
+        (MergeDocumentationRowsCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (OpenSelectedModelCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (OpenSelectedDrawingCommand as RelayCommand)?.RaiseCanExecuteChanged();
         (RevealSelectedFileCommand as RelayCommand)?.RaiseCanExecuteChanged();

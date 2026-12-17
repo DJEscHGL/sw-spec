@@ -9,6 +9,8 @@ using FluentAssertions;
 using SWSpec.Core.Enums;
 using SWSpec.Core.Models;
 using SWSpec.Core.Services;
+using SWSpec.UI.Behaviors;
+using SWSpec.UI.Controls;
 using SWSpec.UI.Services;
 using SWSpec.UI.ViewModels;
 using Xunit;
@@ -545,5 +547,177 @@ public sealed class Stage3To5FeaturesTests
         vm.TableEditor.SelectedRow!.Name.Should().Be("Деталь 1");
         vm.SheetPreview.CurrentPage.Should().Be(1);
         vm.SheetPreview.HighlightedRowId.Should().Be(vm.TableEditor.SelectedRow.Id);
+    }
+
+    [Fact]
+    public void GroupSpecification_MergeCommonDocumentationOption_ShouldCombineAssemblyDrawings()
+    {
+        var vm = new MainViewModel();
+        var configs = new List<ConfigurationData>
+        {
+            new() { Name = "00", Suffix = "00", IsBase = true, IncludeInSpecification = true },
+            new() { Name = "01", Suffix = "01", IsBase = false, IncludeInSpecification = true }
+        };
+
+        vm.ActiveTab.SnapshotsByConfig["00"] = new SwAssemblySnapshot
+        {
+            FilePath = @"C:\CAD\Asm.SLDASM",
+            ActiveConfiguration = "00",
+            Designation = "АБВГ.123456.001",
+            Name = "Узел привода",
+            Format = "А1",
+            Components = new List<SwComponentSnapshot>
+            {
+                new SwComponentSnapshot
+                {
+                    FilePath = @"C:\CAD\PartA.SLDPRT",
+                    Designation = "АБВГ.711111.001",
+                    Name = "Корпус",
+                    SectionRaw = "Детали",
+                    Quantity = 1
+                }
+            }
+        };
+
+        vm.ActiveTab.SnapshotsByConfig["01"] = new SwAssemblySnapshot
+        {
+            FilePath = @"C:\CAD\Asm.SLDASM",
+            ActiveConfiguration = "01",
+            Designation = "АБВГ.123456.001-01",
+            Name = "Узел привода",
+            Format = "А1",
+            Components = new List<SwComponentSnapshot>
+            {
+                new SwComponentSnapshot
+                {
+                    FilePath = @"C:\CAD\PartA.SLDPRT",
+                    Designation = "АБВГ.711111.001",
+                    Name = "Корпус",
+                    SectionRaw = "Детали",
+                    Quantity = 1
+                }
+            }
+        };
+
+        // Без объединения: в Варианте А создаются две отдельные строки СБ в блоках исполнений
+        vm.ApplySelectedConfigurations(configs, SpecificationFormType.GroupVariantA, mergeCommonDocumentation: false);
+        var unmergedDocs = vm.TableEditor.Rows
+            .Where(r => r.Kind == RowKind.Component && r.SectionType == SectionType.Documentation)
+            .ToList();
+        unmergedDocs.Should().HaveCount(2);
+        unmergedDocs.Should().Contain(r => r.Designation == "АБВГ.123456.001СБ");
+        unmergedDocs.Should().Contain(r => r.Designation == "АБВГ.123456.001-01СБ");
+
+        // С опцией объединения: одна общая строка СБ в постоянной части раздела «Документация»
+        vm.ApplySelectedConfigurations(configs, SpecificationFormType.GroupVariantA, mergeCommonDocumentation: true);
+        var mergedDocsA = vm.TableEditor.Rows
+            .Where(r => r.Kind == RowKind.Component && r.SectionType == SectionType.Documentation)
+            .ToList();
+        mergedDocsA.Should().ContainSingle();
+        mergedDocsA[0].Designation.Should().Be("АБВГ.123456.001СБ");
+        vm.TableEditor.Rows.Should().NotContain(r => r.Kind == RowKind.VariableDataHeader);
+
+        // И в Варианте Б также остаётся ровно одна строка СБ
+        vm.ApplySelectedConfigurations(configs, SpecificationFormType.GroupVariantB, mergeCommonDocumentation: true);
+        var mergedDocsB = vm.TableEditor.Rows
+            .Where(r => r.Kind == RowKind.Component && r.SectionType == SectionType.Documentation)
+            .ToList();
+        mergedDocsB.Should().ContainSingle();
+        mergedDocsB[0].Designation.Should().Be("АБВГ.123456.001СБ");
+    }
+
+    [Fact]
+    public void TableEditor_MergeSelectedDocumentationRows_ShouldCombineAndSupportPartialAndUndo()
+    {
+        // Сценарий 1: Вариант А с 2 исполнениями -> объединение СБ переносит строку в постоянную часть и убирает пустой блок переменных данных
+        var editor = new TableEditorViewModel();
+        editor.ClearAllRows();
+        editor.Rows.Add(SpecificationRowViewModel.CreateHeader(SectionType.Parts));
+        editor.Rows.Add(SpecificationRowViewModel.CreateBlank(SectionType.Parts));
+        editor.Rows.Add(SpecificationRowViewModel.CreateRow("А4", "", "1", "АБВГ.001", "Деталь", "1", "", "Детали"));
+        editor.Rows.Add(SpecificationRowViewModel.CreateBlank(SectionType.Parts));
+
+        editor.Rows.Add(SpecificationRowViewModel.FromCoreRow(SpecificationRow.CreateVariableDataHeader()));
+        editor.Rows.Add(SpecificationRowViewModel.FromCoreRow(SpecificationRow.CreateConfigurationHeader("АБВГ.100", "00")));
+        editor.Rows.Add(SpecificationRowViewModel.CreateHeader(SectionType.Documentation));
+        var sb00 = SpecificationRowViewModel.CreateRow("А1", "", "", "АБВГ.100 СБ", "Сборочный чертеж", "", "", "Документация");
+        sb00.ExecutionSuffix = "00";
+        editor.Rows.Add(sb00);
+
+        editor.Rows.Add(SpecificationRowViewModel.FromCoreRow(SpecificationRow.CreateConfigurationHeader("АБВГ.100-01", "01")));
+        editor.Rows.Add(SpecificationRowViewModel.CreateHeader(SectionType.Documentation));
+        var sb01 = SpecificationRowViewModel.CreateRow("А1", "", "", "АБВГ.100-01 СБ", "Сборочный чертеж", "", "", "Документация");
+        sb01.ExecutionSuffix = "01";
+        editor.Rows.Add(sb01);
+
+        editor.UpdateSelectedRows(new[] { sb00, sb01 });
+        editor.MergeDocumentationRowsCommand.CanExecute(null).Should().BeTrue();
+        editor.MergeDocumentationRowsCommand.Execute(null);
+
+        var docsAfter = editor.Rows.Where(r => r.Kind == RowKind.Component && r.SectionType == SectionType.Documentation).ToList();
+        docsAfter.Should().ContainSingle();
+        docsAfter[0].Designation.Should().Be("АБВГ.100 СБ");
+        docsAfter[0].Note.Should().BeEmpty();
+        editor.Rows.Should().NotContain(r => r.Kind == RowKind.VariableDataHeader);
+        editor.Rows[0].Kind.Should().Be(RowKind.SectionHeader);
+        editor.Rows[0].SectionType.Should().Be(SectionType.Documentation);
+
+        // Undo должен полностью вернуть исходные две строки СБ по исполнениям
+        editor.Undo();
+        editor.Rows.Where(r => r.Kind == RowKind.Component && r.SectionType == SectionType.Documentation).Should().HaveCount(2);
+        editor.Rows.Should().Contain(r => r.Kind == RowKind.VariableDataHeader);
+
+        // Сценарий 2: 3 исполнения (00, 01, 02) — объединяем 00 и 01, а 02 остаётся со своим СБ
+        editor.Rows.Add(SpecificationRowViewModel.FromCoreRow(SpecificationRow.CreateConfigurationHeader("АБВГ.100-02", "02")));
+        editor.Rows.Add(SpecificationRowViewModel.CreateHeader(SectionType.Documentation));
+        var sb02 = SpecificationRowViewModel.CreateRow("А1", "", "", "АБВГ.100-02 СБ", "Сборочный чертеж", "", "", "Документация");
+        sb02.ExecutionSuffix = "02";
+        editor.Rows.Add(sb02);
+
+        var r00 = editor.Rows.First(r => r.Designation == "АБВГ.100 СБ");
+        var r01 = editor.Rows.First(r => r.Designation == "АБВГ.100-01 СБ");
+        editor.UpdateSelectedRows(new[] { r00, r01 });
+        editor.MergeDocumentationRowsCommand.Execute(null);
+
+        var partialDocs = editor.Rows.Where(r => r.Kind == RowKind.Component && r.SectionType == SectionType.Documentation).ToList();
+        partialDocs.Should().HaveCount(2);
+        partialDocs.Should().Contain(r => r.Designation == "АБВГ.100 СБ" && r.Note.Contains("00") && r.Note.Contains("01"));
+        partialDocs.Should().Contain(r => r.Designation == "АБВГ.100-02 СБ");
+    }
+
+    [Fact]
+    public void SpecificationDataGrid_AutoFitTextBlock_ShouldShrinkToFitCellWidth()
+    {
+        RunSta(() =>
+        {
+            var tb = new System.Windows.Controls.TextBlock
+            {
+                Text = "Переменные данные для исполнений",
+                FontFamily = new System.Windows.Media.FontFamily("ГОСТ тип А, Segoe UI"),
+                FontSize = 18.0,
+                FontStyle = System.Windows.FontStyles.Italic,
+                FontWeight = System.Windows.FontWeights.Bold,
+                Width = 262.0,
+                Padding = new System.Windows.Thickness(2, 0, 2, 0)
+            };
+
+            TextBlockAutoFit.SetBaseFontSize(tb, 18.0);
+            TextBlockAutoFit.SetMinFontSize(tb, 9.5);
+            TextBlockAutoFit.SetFitToCellWidth(tb, true);
+            TextBlockAutoFit.UpdateFontSize(tb);
+
+            tb.FontSize.Should().BeLessThan(18.0);
+            tb.FontSize.Should().BeGreaterThanOrEqualTo(9.5);
+
+            var ft = new System.Windows.Media.FormattedText(
+                tb.Text,
+                System.Globalization.CultureInfo.CurrentUICulture,
+                System.Windows.FlowDirection.LeftToRight,
+                new System.Windows.Media.Typeface(tb.FontFamily, tb.FontStyle, tb.FontWeight, tb.FontStretch),
+                tb.FontSize,
+                System.Windows.Media.Brushes.Black,
+                1.0);
+            (ft.WidthIncludingTrailingWhitespace + tb.FontSize * 0.20).Should().BeLessThanOrEqualTo(262.0);
+        });
     }
 }

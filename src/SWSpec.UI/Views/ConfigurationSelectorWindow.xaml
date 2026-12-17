@@ -4,8 +4,8 @@
         xmlns:vm="clr-namespace:SWSpec.UI.ViewModels"
         xmlns:svc="clr-namespace:SWSpec.UI.Services"
         Title="{Binding [ConfigSelector.Title], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
-        Width="540" Height="540"
-        MinWidth="460" MinHeight="420"
+        Width="560" Height="590"
+        MinWidth="480" MinHeight="480"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         Icon="pack://application:,,,/SWSpec.UI;component/Assets/Icons/SWSpec.ico"
@@ -159,6 +159,14 @@
                              IsChecked="{Binding IsVariantB, Mode=TwoWay}"
                              Content="{Binding [ConfigSelector.VariantBDesc], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                              Margin="0,2" />
+                <Border Height="1"
+                        Background="{DynamicResource Brush.WinUI.CardBorder}"
+                        Margin="0,8,0,8" />
+                <CheckBox IsChecked="{Binding MergeCommonDocumentation, Mode=TwoWay}"
+                          ToolTip="{Binding [ConfigSelector.MergeCommonDocumentationTip], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}">
+                    <TextBlock Text="{Binding [ConfigSelector.MergeCommonDocumentation], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                               TextWrapping="Wrap" />
+                </CheckBox>
             </StackPanel>
         </Border>
 

@@ -86,16 +86,19 @@ public sealed class ConfigurationSelectorViewModel : ViewModelBase
 {
     private bool? _dialogResult;
     private SpecificationFormType _selectedGroupFormType = SpecificationFormType.GroupVariantA;
+    private bool _mergeCommonDocumentation;
 
     public ConfigurationSelectorViewModel(
         IEnumerable<string> configurationNames,
         string? activeConfigurationName = null,
-        SpecificationFormType initialGroupFormType = SpecificationFormType.GroupVariantA)
+        SpecificationFormType initialGroupFormType = SpecificationFormType.GroupVariantA,
+        bool initialMergeCommonDocumentation = false)
     {
         Configurations = new ObservableCollection<ConfigurationItemViewModel>();
         _selectedGroupFormType = initialGroupFormType is SpecificationFormType.GroupVariantB or SpecificationFormType.GroupVariantG
             ? SpecificationFormType.GroupVariantB
             : SpecificationFormType.GroupVariantA;
+        _mergeCommonDocumentation = initialMergeCommonDocumentation;
 
         var active = activeConfigurationName?.Trim() ?? string.Empty;
         var names = configurationNames?.ToList() ?? new List<string>();
@@ -194,6 +197,15 @@ public sealed class ConfigurationSelectorViewModel : ViewModelBase
         {
             if (value) SelectedGroupFormType = SpecificationFormType.GroupVariantB;
         }
+    }
+
+    /// <summary>
+    /// Объединять ли сборочные чертежи (СБ) выбранных исполнений в одну общую строку раздела «Документация».
+    /// </summary>
+    public bool MergeCommonDocumentation
+    {
+        get => _mergeCommonDocumentation;
+        set => SetProperty(ref _mergeCommonDocumentation, value);
     }
 
     /// <summary>

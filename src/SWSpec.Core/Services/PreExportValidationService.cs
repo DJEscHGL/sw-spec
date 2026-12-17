@@ -229,7 +229,7 @@ public sealed class PreExportValidationService
                value > 0;
     }
 
-    private static bool IsAssemblyDrawingRow(SpecificationRow row)
+    public static bool IsAssemblyDrawingRow(SpecificationRow row)
     {
         var desig = (row.Designation ?? string.Empty).Trim();
         var name = (row.Name ?? string.Empty).Trim();

@@ -268,7 +268,7 @@ public partial class MainWindow : Window
         var configs = vm.DocumentTree.Configurations;
         var active = vm.DocumentTree.SelectedConfiguration;
 
-        var selectorVm = new ConfigurationSelectorViewModel(configs, active, vm.CurrentFormType);
+        var selectorVm = new ConfigurationSelectorViewModel(configs, active, vm.CurrentFormType, vm.ActiveTab.MergeCommonDocumentation);
         var dialog = new ConfigurationSelectorWindow(selectorVm)
         {
             Owner = this
@@ -278,7 +278,7 @@ public partial class MainWindow : Window
         {
             var selected = selectorVm.GetSelectedConfigurations();
             var formType = selectorVm.GetEffectiveFormType();
-            await vm.ReloadMissingConfigurationsAndApplyAsync(selected, formType).ConfigureAwait(true);
+            await vm.ReloadMissingConfigurationsAndApplyAsync(selected, formType, selectorVm.MergeCommonDocumentation).ConfigureAwait(true);
         }
     }
 

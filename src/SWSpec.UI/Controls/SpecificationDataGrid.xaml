@@ -5,6 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:vm="clr-namespace:SWSpec.UI.ViewModels"
              xmlns:svc="clr-namespace:SWSpec.UI.Services"
+             xmlns:beh="clr-namespace:SWSpec.UI.Behaviors"
              mc:Ignorable="d"
              d:DesignHeight="600" d:DesignWidth="900"
              d:DataContext="{d:DesignInstance Type=vm:TableEditorViewModel}">
@@ -81,6 +82,8 @@
                           Command="{Binding TogglePositionLockCommand}" />
                 <MenuItem Header="{Binding [ContextMenu.ToggleSectionPageBreak], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                           Command="{Binding TogglePageBreakCommand}" />
+                <MenuItem Header="{Binding [ContextMenu.MergeDocumentationRows], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
+                          Command="{Binding MergeDocumentationRowsCommand}" />
                 <MenuItem Header="{Binding [ContextMenu.FileNameAsProp], Source={x:Static svc:LocalizationManager.Instance}, Mode=OneWay}"
                           Command="{Binding ApplyFileNameAsPropertiesCommand}">
                     <MenuItem.Icon>
@@ -382,6 +385,7 @@
                             <Style TargetType="TextBlock">
                                 <Setter Property="HorizontalAlignment" Value="Center" />
                                 <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="beh:TextBlockAutoFit.FitToCellWidth" Value="True" />
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -394,6 +398,7 @@
                             <Style TargetType="TextBlock">
                                 <Setter Property="HorizontalAlignment" Value="Center" />
                                 <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="beh:TextBlockAutoFit.FitToCellWidth" Value="True" />
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -407,6 +412,7 @@
                                 <Setter Property="HorizontalAlignment" Value="Center" />
                                 <Setter Property="VerticalAlignment" Value="Center" />
                                 <Setter Property="FontWeight" Value="SemiBold" />
+                                <Setter Property="beh:TextBlockAutoFit.FitToCellWidth" Value="True" />
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -418,7 +424,8 @@
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
                                 <Setter Property="VerticalAlignment" Value="Center" />
-                                <Setter Property="Padding" Value="6,0,0,0" />
+                                <Setter Property="Padding" Value="6,0,4,0" />
+                                <Setter Property="beh:TextBlockAutoFit.FitToCellWidth" Value="True" />
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -430,11 +437,12 @@
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
                                 <Setter Property="VerticalAlignment" Value="Center" />
-                                <Setter Property="Padding" Value="6,0,0,0" />
+                                <Setter Property="Padding" Value="6,0,4,0" />
+                                <Setter Property="beh:TextBlockAutoFit.FitToCellWidth" Value="True" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding IsSectionHeader}" Value="True">
                                         <Setter Property="HorizontalAlignment" Value="Center" />
-                                        <Setter Property="Padding" Value="0" />
+                                        <Setter Property="Padding" Value="2,0,2,0" />
                                         <Setter Property="FontWeight" Value="Bold" />
                                         <Setter Property="TextDecorations" Value="Underline" />
                                     </DataTrigger>
@@ -451,6 +459,7 @@
                             <Style TargetType="TextBlock">
                                 <Setter Property="HorizontalAlignment" Value="Center" />
                                 <Setter Property="VerticalAlignment" Value="Center" />
+                                <Setter Property="beh:TextBlockAutoFit.FitToCellWidth" Value="True" />
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>
@@ -462,7 +471,8 @@
                         <DataGridTextColumn.ElementStyle>
                             <Style TargetType="TextBlock">
                                 <Setter Property="VerticalAlignment" Value="Center" />
-                                <Setter Property="Padding" Value="4,0,0,0" />
+                                <Setter Property="Padding" Value="4,0,4,0" />
+                                <Setter Property="beh:TextBlockAutoFit.FitToCellWidth" Value="True" />
                             </Style>
                         </DataGridTextColumn.ElementStyle>
                     </DataGridTextColumn>

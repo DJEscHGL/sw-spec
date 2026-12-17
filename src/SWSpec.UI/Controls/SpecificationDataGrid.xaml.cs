@@ -83,6 +83,7 @@ public partial class SpecificationDataGrid : UserControl
         var centerStyle = new Style(typeof(TextBlock));
         centerStyle.Setters.Add(new Setter(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center));
         centerStyle.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center));
+        centerStyle.Setters.Add(new Setter(Behaviors.TextBlockAutoFit.FitToCellWidthProperty, true));
 
         foreach (var cfg in _hookedVm.ExecutionConfigurations)
         {
